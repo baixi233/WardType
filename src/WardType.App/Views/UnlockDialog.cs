@@ -98,6 +98,33 @@ public sealed class UnlockDialog : Window
         _helloBtn.IsVisible = controller.QuickUnlock.HasBiometricConfigured && controller.Platform.BiometricConsent.IsSupported;
         _helloBtn.Click += async (_, _) => await TryWindowsHelloAsync();
 
+        var savedCredBtn = UiControls.ActionButton("已存凭据解锁", UiIcons.Bolt);
+        savedCredBtn.IsVisible = controller.SavedCredentials.HasSavedCredentials;
+        savedCredBtn.Click += async (_, _) =>
+        {
+            SetControlsEnabled(false);
+            _errorText.IsVisible = false;
+            string? capturedStatus = null;
+            void OnStatus(string msg) => capturedStatus = msg;
+            _controller.StatusMessageChanged += OnStatus;
+            try
+            {
+                bool ok = await _controller.UnlockWithSavedCredentialsAsync();
+                if (ok && _controller.IsUnlocked)
+                {
+                    UnlockedSuccessfully = true;
+                    Close(true);
+                    return;
+                }
+                ShowError(capturedStatus ?? "已存凭据解锁未成功。");
+            }
+            finally
+            {
+                _controller.StatusMessageChanged -= OnStatus;
+                SetControlsEnabled(true);
+            }
+        };
+
         _toggleModeBtn = UiControls.ActionButton("改用主密码");
         _toggleModeBtn.IsVisible = controller.QuickUnlock.HasPinConfigured;
         _toggleModeBtn.Click += (_, _) =>
@@ -121,6 +148,7 @@ public sealed class UnlockDialog : Window
         };
 
         var leftActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        leftActions.Children.Add(savedCredBtn);
         leftActions.Children.Add(_helloBtn);
         leftActions.Children.Add(_toggleModeBtn);
         Grid.SetColumn(leftActions, 0);

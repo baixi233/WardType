@@ -186,12 +186,34 @@ public sealed class QuickAccessWindow : Window
             }
         };
 
-        var unlockActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,8,Auto,*,Auto") };
-        Grid.SetColumn(_unlockHelloBtn, 0);
-        Grid.SetColumn(_unlockTogglePinBtn, 2);
-        Grid.SetColumn(_unlockSubmitBtn, 4);
-        unlockActions.Children.Add(_unlockHelloBtn);
-        unlockActions.Children.Add(_unlockTogglePinBtn);
+        var unlockSavedBtn = UiControls.ActionButton("已存凭据解锁", UiIcons.Bolt);
+        unlockSavedBtn.IsVisible = controller.SavedCredentials.HasSavedCredentials;
+        unlockSavedBtn.Click += async (_, _) =>
+        {
+            _submittingOrModal = true;
+            try
+            {
+                bool ok = await _controller.UnlockWithSavedCredentialsAsync();
+                if (ok && _controller.IsUnlocked)
+                {
+                    SyncFullViewState();
+                    _searchBox?.Focus();
+                }
+            }
+            finally { _submittingOrModal = false; }
+        };
+
+        var unlockLeftBtns = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { unlockSavedBtn, _unlockHelloBtn, _unlockTogglePinBtn }
+        };
+
+        var unlockActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        Grid.SetColumn(unlockLeftBtns, 0);
+        Grid.SetColumn(_unlockSubmitBtn, 2);
+        unlockActions.Children.Add(unlockLeftBtns);
         unlockActions.Children.Add(_unlockSubmitBtn);
 
         _lockedPane = new Border

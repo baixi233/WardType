@@ -91,6 +91,13 @@ public sealed class UiHeadlessRenderTests
             quickFrame!.Save(Path.Combine(previewDir, "preview-quick-access.png"));
         quickWin.Close();
 
+        // Render native AccountLoginDialog
+        var loginDlg = new AccountLoginDialog(controller);
+        loginDlg.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotNull(loginDlg.CaptureRenderedFrame());
+        loginDlg.Close();
+
         mainWin.RequestRealExit();
         if (File.Exists(tempSettings)) File.Delete(tempSettings);
     }
@@ -132,6 +139,8 @@ public sealed class UiHeadlessRenderTests
         public Task<VaultStatus> StatusAsync(CancellationToken token) => Task.FromResult(VaultStatus.SignedIn);
         public Task SetServerAsync(string server, CancellationToken token) => Task.CompletedTask;
         public Task SignInAsync(CancellationToken token) => Task.CompletedTask;
+        public Task SignInAndUnlockWithPasswordAsync(string email, string masterPassword, string? totpCode, CancellationToken token) { _unlocked = true; return Task.CompletedTask; }
+        public Task SignInAndUnlockWithApiKeyAsync(string clientId, string clientSecret, string masterPassword, CancellationToken token) { _unlocked = true; return Task.CompletedTask; }
         public Task UnlockAsync(string masterPassword, CancellationToken token) { _unlocked = true; return Task.CompletedTask; }
         public Task UnlockWithSessionAsync(string sessionKey, CancellationToken token) { _unlocked = true; return Task.CompletedTask; }
         public Task LogoutAsync(CancellationToken token) { _unlocked = false; return Task.CompletedTask; }

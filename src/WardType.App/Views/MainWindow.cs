@@ -84,6 +84,8 @@ public sealed class MainWindow : Window
     private Button _clearPinBtn = null!;
     private TextBlock _helloStatusLabel = null!;
     private Button _toggleHelloBtn = null!;
+    private TextBlock _savedCredStatusLabel = null!;
+    private Button _clearSavedCredBtn = null!;
     private ComboBox _autoLockCombo = null!;
     private NumericUpDown _tabDelayInput = null!;
     private NumericUpDown _charIntervalInput = null!;
@@ -1574,26 +1576,40 @@ public sealed class MainWindow : Window
 
         _clipboardTtlInput = new NumericUpDown { Minimum = 5, Maximum = 300, Increment = 5, Width = 150, FormatString = "0" };
 
+        _savedCredStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
+        var editCredFormBtn = UiControls.ActionButton("配置 / 更新账号凭据…", UiIcons.Key);
+        editCredFormBtn.Click += async (_, _) => await OpenAccountLoginFormAsync();
+        _clearSavedCredBtn = UiControls.ActionButton("清除本机凭据", danger: true);
+        _clearSavedCredBtn.Click += (_, _) =>
+        {
+            _controller.SavedCredentials.Clear();
+            _footerStatusText.Text = "已清除本机加密保存的登录凭据。";
+            RefreshSettingsControls();
+        };
+
+        var lockGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,16,*"),
+            Children =
+            {
+                new StackPanel { Children = { UiControls.SectionLabel("自动锁定策略"), _autoLockCombo } },
+                new StackPanel { Children = { UiControls.SectionLabel("剪贴板密码自动清空（秒）"), _clipboardTtlInput } }
+            }
+        };
+        Grid.SetColumn((Control)lockGrid.Children[1], 2);
+
         var securityCard = UiControls.Card(new StackPanel
         {
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = "快捷解锁与安全防护", FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                new TextBlock { Text = "账号凭据、快捷解锁与安全防护", FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _savedCredStatusLabel, editCredFormBtn, _clearSavedCredBtn } },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _pinStatusLabel, setPinBtn, _clearPinBtn } },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _helloStatusLabel, _toggleHelloBtn } },
-                new Grid
-                {
-                    ColumnDefinitions = new ColumnDefinitions("*,16,*"),
-                    Children =
-                    {
-                        new StackPanel { Children = { UiControls.SectionLabel("自动锁定策略"), _autoLockCombo } },
-                        new StackPanel { Children = { UiControls.SectionLabel("剪贴板密码自动清空（秒）"), _clipboardTtlInput } }
-                    }
-                }
+                lockGrid
             }
         });
-        Grid.SetColumn((Control)((Grid)((StackPanel)securityCard.Child!).Children[3]).Children[1], 2);
 
         // 3. Auto-Type & Server Card
         _tabDelayInput = new NumericUpDown { Minimum = 50, Maximum = 3000, Increment = 20, Width = 150, FormatString = "0" };
@@ -1680,6 +1696,13 @@ public sealed class MainWindow : Window
             Foreground = _controller.HotkeyAvailable ? UiPalette.InkPrimary : UiPalette.DangerText,
             FontWeight = FontWeight.SemiBold
         };
+
+        bool hasSavedCreds = _controller.SavedCredentials.HasSavedCredentials;
+        var loadedCred = hasSavedCreds ? _controller.SavedCredentials.TryLoad() : null;
+        _savedCredStatusLabel.Text = loadedCred != null
+            ? $"本机加密凭据：已保存（{loadedCred.DisplayIdentity}）"
+            : "本机加密凭据：未保存";
+        _clearSavedCredBtn.IsVisible = hasSavedCreds;
 
         bool hasPin = _controller.QuickUnlock.HasPinConfigured;
         _pinStatusLabel.Text = hasPin ? "快捷 PIN：已启用" : "快捷 PIN：未设置";
@@ -1863,6 +1886,15 @@ public sealed class MainWindow : Window
 
         if (_controller.AccountStatus == VaultStatus.SignedIn)
         {
+            // One-click automatic unlock if user stored local DPAPI credentials without a manual PIN/Hello gate
+            if (_controller.SavedCredentials.HasSavedCredentials &&
+                !_controller.QuickUnlock.HasPinConfigured &&
+                !_controller.QuickUnlock.HasBiometricConfigured)
+            {
+                bool autoOk = await _controller.UnlockWithSavedCredentialsAsync();
+                if (autoOk) return;
+            }
+
             var dlg = new UnlockDialog(_controller);
             _activeSensitiveDialog = dlg;
             try
@@ -1876,7 +1908,29 @@ public sealed class MainWindow : Window
             return;
         }
 
-        await _controller.SignInFlowAsync();
+        await OpenAccountLoginFormAsync();
+    }
+
+    private async Task OpenAccountLoginFormAsync()
+    {
+        if (string.IsNullOrEmpty(_controller.CliPath))
+        {
+            SwitchPage(1);
+            _footerStatusText.Text = "请先下载或选择官方 Bitwarden CLI 核心，再填写连接凭据。";
+            return;
+        }
+
+        var loginDlg = new AccountLoginDialog(_controller);
+        _activeSensitiveDialog = loginDlg;
+        try
+        {
+            await loginDlg.ShowDialog<bool>(this);
+            RefreshSettingsControls();
+        }
+        finally
+        {
+            _activeSensitiveDialog = null;
+        }
     }
 
     private async Task OpenEntryEditorAsync(LoginDetails? existing)

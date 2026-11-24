@@ -188,4 +188,43 @@ public sealed class CandidateRankerAndSecurityTests
             if (Directory.Exists(portableDirB)) Directory.Delete(portableDirB, true);
         }
     }
+
+    [Fact]
+    public void SavedCredentialStore_Encrypts_And_RoundTrips_ApiKey_And_MasterPassword()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "vt-cred-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new SavedCredentialStore(tempDir);
+            Assert.False(store.HasSavedCredentials);
+
+            store.Save(new SavedAccountCredentials
+            {
+                Mode = AccountLoginMode.ApiKey,
+                Server = "https://vault.bitwarden.com",
+                ClientId = "user.11111111-2222-3333-4444-555555555555",
+                ClientSecret = "super_secret_api_key_token",
+                MasterPassword = "MyStrongMasterPassword!2026"
+            });
+
+            Assert.True(store.HasSavedCredentials);
+            string rawBytesAsText = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(tempDir, "credentials.bin")));
+            Assert.DoesNotContain("MyStrongMasterPassword!2026", rawBytesAsText, StringComparison.Ordinal);
+            Assert.DoesNotContain("super_secret_api_key_token", rawBytesAsText, StringComparison.Ordinal);
+
+            var loaded = store.TryLoad();
+            Assert.NotNull(loaded);
+            Assert.Equal(AccountLoginMode.ApiKey, loaded!.Mode);
+            Assert.Equal("user.11111111-2222-3333-4444-555555555555", loaded.ClientId);
+            Assert.Equal("super_secret_api_key_token", loaded.ClientSecret);
+            Assert.Equal("MyStrongMasterPassword!2026", loaded.MasterPassword);
+
+            store.Clear();
+            Assert.False(store.HasSavedCredentials);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
+    }
 }

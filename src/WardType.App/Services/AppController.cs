@@ -22,6 +22,7 @@ public sealed class AppController : IDisposable
 {
     public Preferences Preferences { get; }
     public QuickUnlockStore QuickUnlock { get; }
+    public SavedCredentialStore SavedCredentials { get; }
     public PlatformServices Platform { get; }
     public ClipboardGuard ClipboardGuard { get; } = new();
 
@@ -46,6 +47,7 @@ public sealed class AppController : IDisposable
     {
         Preferences = customPreferences ?? Preferences.Load();
         QuickUnlock = new QuickUnlockStore(Preferences.DataDirectory);
+        SavedCredentials = new SavedCredentialStore(Preferences.DataDirectory);
         Platform = customPlatform ?? PlatformServices.CreateDefault();
 
         _cliPath = !string.IsNullOrWhiteSpace(Preferences.Cli) && File.Exists(Preferences.Cli)
@@ -131,13 +133,137 @@ public sealed class AppController : IDisposable
             }
 
             _accountStatus = await _vault.StatusAsync(token);
+
+            // If user opted in to encrypted local credentials and did not set a PIN/Biometric lock gate,
+            // automatically authenticate/unlock in the background on startup!
+            if (!_vault.Unlocked &&
+                SavedCredentials.HasSavedCredentials &&
+                !QuickUnlock.HasPinConfigured &&
+                !QuickUnlock.HasBiometricConfigured)
+            {
+                var saved = SavedCredentials.TryLoad();
+                if (saved != null)
+                {
+                    try
+                    {
+                        ReportStatus("正在使用本机加密凭据自动连接并解锁保管库…");
+                        await AuthenticateOrUnlockWithSavedCoreAsync(saved, totpCode: null, forceFreshLogin: _accountStatus == VaultStatus.SignedOut, token);
+                        ReportStatus($"已自动连接并解锁保管库（共 {_entries.Count} 条登录记录）。");
+                        return;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        ReportStatus($"自动连接未成功：{ex.Message}");
+                        return;
+                    }
+                }
+            }
+
             ReportStatus(_accountStatus == VaultStatus.SignedOut
-                ? "核心就绪。点击「连接账号」通过官方 CLI 完成首次登录。"
+                ? "核心就绪。点击「连接账号」填写凭据即可静默登录并解锁。"
                 : "账号已连接，解锁后即可搜索和快捷填充。");
         });
     }
 
-    public async Task SignInFlowAsync()
+    public async Task<bool> ConnectAndUnlockWithFormAsync(
+        SavedAccountCredentials credentials,
+        string? totpCode,
+        bool saveEncryptedLocally)
+    {
+        bool ok = false;
+        await RunExclusiveAsync(async token =>
+        {
+            ReportStatus("正在配置服务器并向 Bitwarden CLI 验证凭据…");
+            Preferences.Server = credentials.Server;
+            Preferences.Save();
+
+            await AuthenticateOrUnlockWithSavedCoreAsync(credentials, totpCode, forceFreshLogin: true, token);
+
+            if (saveEncryptedLocally)
+                SavedCredentials.Save(credentials);
+            else
+                SavedCredentials.Clear();
+
+            string? session = _vault.ExportSessionKey();
+            if (!string.IsNullOrEmpty(session))
+                QuickUnlock.RefreshWrappedSessionsIfPresent(session!);
+
+            ok = true;
+            ReportStatus($"账号已连接并解锁（共 {_entries.Count} 条登录记录）。");
+        });
+        return ok;
+    }
+
+    public async Task<bool> UnlockWithSavedCredentialsAsync()
+    {
+        bool ok = false;
+        await RunExclusiveAsync(async token =>
+        {
+            var saved = SavedCredentials.TryLoad()
+                ?? throw new VaultException("本机保存的加密凭据无法读取或已失效，请重新填写账号连接表单。");
+
+            ReportStatus("正在使用本机加密凭据解锁保管库…");
+            var currentStatus = await _vault.StatusAsync(token);
+            await AuthenticateOrUnlockWithSavedCoreAsync(
+                saved,
+                totpCode: null,
+                forceFreshLogin: currentStatus == VaultStatus.SignedOut,
+                token);
+
+            ok = true;
+            ReportStatus($"保管库已解锁（共 {_entries.Count} 条登录记录）。");
+        });
+        return ok;
+    }
+
+    private async Task AuthenticateOrUnlockWithSavedCoreAsync(
+        SavedAccountCredentials creds,
+        string? totpCode,
+        bool forceFreshLogin,
+        CancellationToken token)
+    {
+        if (forceFreshLogin)
+        {
+            await _vault.SetServerAsync(creds.Server, token);
+            if (creds.Mode == AccountLoginMode.ApiKey)
+            {
+                await _vault.SignInAndUnlockWithApiKeyAsync(creds.ClientId, creds.ClientSecret, creds.MasterPassword, token);
+            }
+            else
+            {
+                await _vault.SignInAndUnlockWithPasswordAsync(creds.Email, creds.MasterPassword, totpCode, token);
+            }
+        }
+        else
+        {
+            try
+            {
+                await _vault.UnlockAsync(creds.MasterPassword, token);
+            }
+            catch (VaultException)
+            {
+                // Session on CLI may have expired; fall back to full silent re-login once
+                await _vault.SetServerAsync(creds.Server, token);
+                if (creds.Mode == AccountLoginMode.ApiKey)
+                    await _vault.SignInAndUnlockWithApiKeyAsync(creds.ClientId, creds.ClientSecret, creds.MasterPassword, token);
+                else
+                    await _vault.SignInAndUnlockWithPasswordAsync(creds.Email, creds.MasterPassword, totpCode, token);
+            }
+        }
+
+        _accountStatus = VaultStatus.SignedIn;
+        try
+        {
+            await _vault.SyncAsync(token);
+        }
+        catch
+        {
+            // Allow offline cached vault access if sync cannot reach server transiently
+        }
+        await ReloadVaultEntriesCoreAsync(token);
+    }
+
+    public async Task InteractiveTerminalSignInAsync()
     {
         await RunExclusiveAsync(async token =>
         {
@@ -284,7 +410,8 @@ public sealed class AppController : IDisposable
             Preferences.Bindings.Clear();
             Preferences.Save();
             QuickUnlock.ClearAll();
-            ReportStatus("已退出当前 Bitwarden 账号。");
+            SavedCredentials.Clear();
+            ReportStatus("已退出当前 Bitwarden 账号并清除本机凭据。");
         });
     }
 

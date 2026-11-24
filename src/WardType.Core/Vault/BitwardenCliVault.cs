@@ -139,6 +139,87 @@ public sealed class BitwardenCliVault : IVault
         throw new VaultException("请先在终端使用当前配置目录完成 bw login。");
     }
 
+    public async Task SignInAndUnlockWithPasswordAsync(
+        string email,
+        string masterPassword,
+        string? totpCode,
+        CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            throw new VaultException("请输入 Bitwarden 账号邮箱。");
+        if (string.IsNullOrEmpty(masterPassword))
+            throw new VaultException("请输入 Bitwarden 主密码。");
+
+        Lock();
+        if (await StatusAsync(token) == VaultStatus.SignedIn)
+        {
+            await RunCliAsync(new[] { "logout" }, token);
+        }
+
+        var loginArgs = new List<string>
+        {
+            "login",
+            email.Trim(),
+            "--passwordenv",
+            "WARDTYPE_LOGIN_PASSWORD",
+            "--raw"
+        };
+
+        if (!string.IsNullOrWhiteSpace(totpCode))
+        {
+            loginArgs.Add("--method");
+            loginArgs.Add("0");
+            loginArgs.Add("--code");
+            loginArgs.Add(totpCode!.Trim());
+        }
+
+        string rawSession = (await RunCliAsync(
+            loginArgs.ToArray(),
+            token,
+            extraEnv: new Dictionary<string, string>
+            {
+                ["WARDTYPE_LOGIN_PASSWORD"] = masterPassword
+            })).Trim();
+
+        if (!string.IsNullOrEmpty(rawSession) && rawSession.IndexOfAny(new[] { ' ', '\r', '\n', '\t' }) < 0)
+        {
+            Interlocked.Exchange(ref _sessionKey, rawSession);
+        }
+        else
+        {
+            await UnlockAsync(masterPassword, token);
+        }
+    }
+
+    public async Task SignInAndUnlockWithApiKeyAsync(
+        string clientId,
+        string clientSecret,
+        string masterPassword,
+        CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
+            throw new VaultException("请填写完整的 Client ID 与 Client Secret。");
+        if (string.IsNullOrEmpty(masterPassword))
+            throw new VaultException("请输入 Bitwarden 主密码。");
+
+        Lock();
+        if (await StatusAsync(token) == VaultStatus.SignedIn)
+        {
+            await RunCliAsync(new[] { "logout" }, token);
+        }
+
+        await RunCliAsync(
+            new[] { "login", "--apikey" },
+            token,
+            extraEnv: new Dictionary<string, string>
+            {
+                ["BW_CLIENTID"] = clientId.Trim(),
+                ["BW_CLIENTSECRET"] = clientSecret.Trim()
+            });
+
+        await UnlockAsync(masterPassword, token);
+    }
+
     public async Task UnlockAsync(string masterPassword, CancellationToken token)
     {
         if (string.IsNullOrEmpty(masterPassword))
@@ -514,7 +595,8 @@ public sealed class BitwardenCliVault : IVault
         CancellationToken token,
         string? sessionKey = null,
         string? passwordEnvValue = null,
-        string? standardInput = null)
+        string? standardInput = null,
+        IReadOnlyDictionary<string, string>? extraEnv = null)
     {
         EnsureCliAvailable();
 
@@ -524,6 +606,11 @@ public sealed class BitwardenCliVault : IVault
         var psi = CreateCliStartInfo(args.Concat(new[] { "--nointeraction" }).ToArray());
         if (sessionKey != null) psi.Environment["BW_SESSION"] = sessionKey;
         if (passwordEnvValue != null) psi.Environment["WARDTYPE_UNLOCK_PASSWORD"] = passwordEnvValue;
+        if (extraEnv != null)
+        {
+            foreach (var kv in extraEnv)
+                psi.Environment[kv.Key] = kv.Value;
+        }
 
         using var process = Process.Start(psi)
             ?? throw new VaultException("无法启动 Bitwarden CLI 进程。");
@@ -562,6 +649,31 @@ public sealed class BitwardenCliVault : IVault
         if (process.ExitCode != 0)
         {
             string combined = $"{stderr} {stdout}".Trim();
+            if (args[0] == "login")
+            {
+                if (combined.Contains("device", StringComparison.OrdinalIgnoreCase) ||
+                    combined.Contains("verification", StringComparison.OrdinalIgnoreCase) ||
+                    combined.Contains("captcha", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new VaultException("官方云触发了新设备邮件或验证码拦截。请改选上方「API Key + 主密码」方式登录（网页端 Settings → Security → Keys 查看 API Key，可免新设备验证直接连接）。");
+                }
+
+                if (combined.Contains("two-step", StringComparison.OrdinalIgnoreCase) ||
+                    combined.Contains("Two-step", StringComparison.Ordinal) ||
+                    combined.Contains("code is required", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new VaultException("该账号开启了两步验证 (2FA)，请填入当前 6 位动态验证码，或改用「API Key + 主密码」方式登录。");
+                }
+
+                if (combined.Contains("Username or password", StringComparison.OrdinalIgnoreCase) ||
+                    combined.Contains("invalid_grant", StringComparison.OrdinalIgnoreCase) ||
+                    combined.Contains("client_id", StringComparison.OrdinalIgnoreCase) ||
+                    combined.Contains("client_secret", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new VaultException("账号凭据验证未通过，请核对服务器地址、API Key / 邮箱与主密码是否正确。");
+                }
+            }
+
             if (args[0] == "unlock")
                 throw new VaultException("主密码不正确，或账号登录已过期。");
 
@@ -608,6 +720,7 @@ public sealed class BitwardenCliVault : IVault
         psi.Environment.Remove("BW_CLIENTSECRET");
         psi.Environment.Remove("BITWARDENCLI_DEBUG");
         psi.Environment.Remove("WARDTYPE_UNLOCK_PASSWORD");
+        psi.Environment.Remove("WARDTYPE_LOGIN_PASSWORD");
     }
 
     private void EnsureCliAvailable()

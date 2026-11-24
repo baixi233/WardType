@@ -142,6 +142,19 @@ public interface IVault : IDisposable
     Task<VaultStatus> StatusAsync(CancellationToken token);
     Task SetServerAsync(string server, CancellationToken token);
     Task SignInAsync(CancellationToken token);
+
+    /// <summary>
+    /// Non-interactively authenticates and unlocks the vault using Email + Master Password (+ optional TOTP code)
+    /// without spawning any console window.
+    /// </summary>
+    Task SignInAndUnlockWithPasswordAsync(string email, string masterPassword, string? totpCode, CancellationToken token);
+
+    /// <summary>
+    /// Non-interactively authenticates via Bitwarden Personal API Key (BW_CLIENTID / BW_CLIENTSECRET)
+    /// and immediately unlocks the vault using the Master Password without spawning any console window.
+    /// </summary>
+    Task SignInAndUnlockWithApiKeyAsync(string clientId, string clientSecret, string masterPassword, CancellationToken token);
+
     Task UnlockAsync(string masterPassword, CancellationToken token);
     Task UnlockWithSessionAsync(string sessionKey, CancellationToken token);
     Task LogoutAsync(CancellationToken token);
