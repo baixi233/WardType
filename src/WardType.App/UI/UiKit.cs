@@ -192,69 +192,15 @@ public static class UiPalette
 
     public static WindowIcon CreateBrandWindowIcon()
     {
-        const int size = 64;
-        using var bmp = new WriteableBitmap(new PixelSize(size, size), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-        using (var fb = bmp.Lock())
+        using var iconStream = typeof(UiPalette).Assembly.GetManifestResourceStream("WardType.Assets.WardType.ico");
+        if (iconStream != null)
         {
-            byte[] pixels = new byte[size * size * 4];
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    // Rounded super-ellipse mask
-                    double nx = (x + 0.5 - size / 2.0) / (size / 2.0 - 2.0);
-                    double ny = (y + 0.5 - size / 2.0) / (size / 2.0 - 2.0);
-                    double dist = Math.Pow(Math.Abs(nx), 3.6) + Math.Pow(Math.Abs(ny), 3.6);
-                    if (dist > 1.0) continue;
-
-                    // Gradient from #3B82F6 (top-left) to #1D4ED8 (bottom-right)
-                    double t = (x + y) / (double)(2 * size);
-                    byte r = (byte)(59 * (1 - t) + 29 * t);
-                    byte g = (byte)(130 * (1 - t) + 78 * t);
-                    byte b = (byte)(246 * (1 - t) + 216 * t);
-
-                    // Draw crisp white lock/key glyph inside
-                    bool white = false;
-                    // Shackle arc
-                    double sx = x - 32.0;
-                    double sy = y - 24.0;
-                    double sr = Math.Sqrt(sx * sx + sy * sy);
-                    if (y <= 27 && sr >= 8.5 && sr <= 12.5) white = true;
-                    if (y >= 23 && y <= 29 && ((x >= 20 && x <= 24) || (x >= 40 && x <= 44))) white = true;
-
-                    // Lock body rounded box
-                    if (x >= 16 && x <= 48 && y >= 28 && y <= 49)
-                    {
-                        bool cornerCut = (x < 19 && y < 31) || (x > 45 && y < 31) || (x < 19 && y > 46) || (x > 45 && y > 46);
-                        if (!cornerCut) white = true;
-                    }
-
-                    // Keyhole cutout inside lock body
-                    double kx = x - 32.0;
-                    double ky = y - 36.5;
-                    if (kx * kx + ky * ky <= 11.0) white = false;
-                    if (x >= 30 && x <= 34 && y >= 37 && y <= 44) white = false;
-
-                    int idx = (y * size + x) * 4;
-                    if (white)
-                    {
-                        pixels[idx] = 255;
-                        pixels[idx + 1] = 255;
-                        pixels[idx + 2] = 255;
-                        pixels[idx + 3] = 255;
-                    }
-                    else
-                    {
-                        pixels[idx] = b;
-                        pixels[idx + 1] = g;
-                        pixels[idx + 2] = r;
-                        pixels[idx + 3] = 255;
-                    }
-                }
-            }
-            System.Runtime.InteropServices.Marshal.Copy(pixels, 0, fb.Address, pixels.Length);
+            return new WindowIcon(iconStream);
         }
 
+        // Fallback minimal solid blue icon if embedded resource is absent
+        const int size = 32;
+        using var bmp = new WriteableBitmap(new PixelSize(size, size), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         using var ms = new MemoryStream();
         bmp.Save(ms);
         ms.Position = 0;
