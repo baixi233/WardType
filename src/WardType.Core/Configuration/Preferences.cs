@@ -15,9 +15,10 @@ public enum HotkeyModifiers : uint
 }
 
 /// <summary>
-/// Persists user settings in portable mode inside the unified 'data/' directory alongside WardType.exe
-/// (data/settings.json, data/credentials.bin, data/quick-pin.bin, data/core/, data/vault/, data/locales/),
-/// so backing up or migrating the entire WardType state only requires copying the single 'data/' folder.
+/// Persists user settings inside the unified 'WardTypeData/' directory alongside WardType.exe
+/// (WardTypeData/settings.json, WardTypeData/credentials.bin, WardTypeData/quick-pin.bin,
+/// WardTypeData/core/, WardTypeData/vault/, WardTypeData/locales/),
+/// so backing up or migrating the entire WardType state only requires copying the single 'WardTypeData/' folder.
 /// </summary>
 public sealed class Preferences
 {
@@ -50,7 +51,7 @@ public sealed class Preferences
         set => HotkeyModifiersRaw = (uint)value;
     }
 
-    private static int _legacyMigrationAttempted;
+    public const string DataFolderName = "WardTypeData";
 
     /// <summary>
     /// True when running as a standalone WardType executable (not under dotnet / testhost).
@@ -88,9 +89,9 @@ public sealed class Preferences
     /// <summary>
     /// Unified portable data directory storing settings.json, credentials.bin, quick-pin.bin,
     /// core/, vault/, and optional locales/:
-    /// - Windows / Linux / standalone binary: <c>&lt;AppDirectory&gt;/data</c>
+    /// - Windows / Linux / standalone binary: <c>&lt;AppDirectory&gt;/WardTypeData</c>
     /// - macOS <c>.app</c> bundle (<c>.../WardType.app/Contents/MacOS</c>):
-    ///   <c>~/Library/Application Support/WardType/data</c> (keeps the signed .app bundle immutable).
+    ///   <c>~/Library/Application Support/WardType/WardTypeData</c> (keeps the signed .app bundle immutable).
     /// </summary>
     public static string DataDirectory => ResolveDataDirectory(AppDirectory, OperatingSystem.IsMacOS());
 
@@ -103,10 +104,10 @@ public sealed class Preferences
                 ? userHomeDir
                 : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (!string.IsNullOrWhiteSpace(home))
-                return Path.Combine(home, "Library", "Application Support", "WardType", "data");
+                return Path.Combine(home, "Library", "Application Support", "WardType", DataFolderName);
         }
 
-        return Path.Combine(appDir, "data");
+        return Path.Combine(appDir, DataFolderName);
     }
 
     public static string CliDataDirectory => Path.Combine(DataDirectory, "vault");
@@ -116,117 +117,6 @@ public sealed class Preferences
     public static string LocalesDirectory => Path.Combine(DataDirectory, "locales");
 
     public static string SettingsFilePath => Path.Combine(DataDirectory, "settings.json");
-
-    /// <summary>
-    /// Automatically migrates legacy root-level portable files/folders (settings.json, credentials.bin,
-    /// quick-pin.bin, core/, vault/, locales/) next to WardType.exe into the unified 'data/' directory once per process.
-    /// Safe no-op under dotnet test / testhost.
-    /// </summary>
-    public static bool EnsurePortableDataDirectoryMigrated()
-    {
-        if (!IsRunningStandaloneExecutable)
-            return false;
-        if (Interlocked.Exchange(ref _legacyMigrationAttempted, 1) != 0)
-            return false;
-
-        return MigrateLegacyPortableLayout(AppDirectory, DataDirectory);
-    }
-
-    /// <summary>
-    /// Moves legacy root-level portable runtime files and folders from <paramref name="appDir"/>
-    /// into <paramref name="dataDir"/> when present in the old layout and absent in the target layout.
-    /// </summary>
-    public static bool MigrateLegacyPortableLayout(string appDir, string dataDir)
-    {
-        if (string.IsNullOrWhiteSpace(appDir) || string.IsNullOrWhiteSpace(dataDir))
-            return false;
-
-        string fullAppDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(appDir));
-        string fullDataDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataDir));
-        StringComparison pathComparison = OperatingSystem.IsWindows()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
-
-        if (string.Equals(fullAppDir, fullDataDir, pathComparison))
-            return false;
-
-        string[] legacyFiles = { "settings.json", "credentials.bin", "quick-pin.bin", "quick-bio.bin" };
-        string[] legacyDirs = { "core", "vault", "locales" };
-
-        bool anyToMove =
-            legacyFiles.Any(f => File.Exists(Path.Combine(fullAppDir, f)) && !File.Exists(Path.Combine(fullDataDir, f))) ||
-            legacyDirs.Any(d => Directory.Exists(Path.Combine(fullAppDir, d)) && !Directory.Exists(Path.Combine(fullDataDir, d)));
-
-        if (!anyToMove)
-            return false;
-
-        Directory.CreateDirectory(fullDataDir);
-
-        bool movedAny = false;
-        bool movedSettings = false;
-
-        foreach (string file in legacyFiles)
-        {
-            string src = Path.Combine(fullAppDir, file);
-            string dst = Path.Combine(fullDataDir, file);
-            if (!File.Exists(src) || File.Exists(dst)) continue;
-            try
-            {
-                File.Move(src, dst);
-                movedAny = true;
-                if (string.Equals(file, "settings.json", StringComparison.OrdinalIgnoreCase))
-                    movedSettings = true;
-            }
-            catch
-            {
-                // Keep going so one locked file never blocks migrating the remaining portable data.
-            }
-        }
-
-        foreach (string dir in legacyDirs)
-        {
-            string src = Path.Combine(fullAppDir, dir);
-            string dst = Path.Combine(fullDataDir, dir);
-            if (!Directory.Exists(src) || Directory.Exists(dst)) continue;
-            try
-            {
-                Directory.Move(src, dst);
-                movedAny = true;
-            }
-            catch
-            {
-                // Ignore if destination already exists or directory is locked.
-            }
-        }
-
-        // If a migrated settings.json stored an absolute Cli path pointing into the old appDir\core\ folder,
-        // update it to the new dataDir\core\ location and re-save as a clean relative path.
-        if (movedSettings)
-        {
-            try
-            {
-                string migratedSettingsPath = Path.Combine(fullDataDir, "settings.json");
-                var loaded = Load(migratedSettingsPath);
-                if (!string.IsNullOrWhiteSpace(loaded.Cli) && Path.IsPathRooted(loaded.Cli))
-                {
-                    string oldCorePrefix = Path.Combine(fullAppDir, "core") + Path.DirectorySeparatorChar;
-                    string fullCli = Path.GetFullPath(loaded.Cli);
-                    if (fullCli.StartsWith(oldCorePrefix, pathComparison))
-                    {
-                        string relativeInsideCore = fullCli.Substring(oldCorePrefix.Length);
-                        loaded.Cli = Path.Combine(fullDataDir, "core", relativeInsideCore);
-                        loaded.Save(migratedSettingsPath);
-                    }
-                }
-            }
-            catch
-            {
-                // Non-fatal: runtime fallback locates managed core automatically.
-            }
-        }
-
-        return movedAny;
-    }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {

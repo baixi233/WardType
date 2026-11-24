@@ -42,7 +42,7 @@ desktop.ini
 *.bak
 
 # Portable runtime data (if launched directly from root)
-/data/
+/WardTypeData/
 /core/
 /vault/
 /locales/

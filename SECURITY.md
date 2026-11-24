@@ -6,10 +6,10 @@
 
 1. **Zero Master Password Disk Persistence (Opt-in Credentials Separated)**
    - Your Bitwarden Master Password is never logged or written to disk during normal Master Password or Quick PIN unlock flows. It is passed strictly via scrubbed environment variables directly to the local official Bitwarden CLI (`bw`) to obtain an in-memory session key.
-   - Optional local saved credentials (`data/credentials.bin`) and built-in Quick PIN session wrappers (`data/quick-pin.bin`) are opt-in and protected with:
+   - Optional local saved credentials (`WardTypeData/credentials.bin`) and built-in Quick PIN session wrappers (`WardTypeData/quick-pin.bin`) are opt-in and protected with:
      - **AES-256-GCM** + **PBKDF2-SHA256 (210,000 iterations)** for Quick PIN, automatically wiped after 3 consecutive failed attempts
      - **Windows DPAPI** (`ProtectedData`, `DataProtectionScope.CurrentUser` with WardType-specific entropy) outer protection on Windows
-   - All local secrets, settings, CLI cores, and caches stay strictly inside a single unified `data/` directory (alongside `WardType.exe` on Windows, or `~/Library/Application Support/WardType/data` when running inside a macOS `WardType.app` bundle: `data/settings.json`, `data/credentials.bin`, `data/quick-pin.bin`, `data/vault/`, `data/core/`, optional `data/locales/`) with **zero telemetry or third-party analytics**.
+   - All local secrets, settings, CLI cores, and caches stay strictly inside a single unified `WardTypeData/` directory (alongside `WardType.exe` on Windows, or `~/Library/Application Support/WardType/WardTypeData` when running inside a macOS `WardType.app` bundle: `WardTypeData/settings.json`, `WardTypeData/credentials.bin`, `WardTypeData/quick-pin.bin`, `WardTypeData/vault/`, `WardTypeData/core/`, optional `WardTypeData/locales/`) with **zero telemetry or third-party analytics**.
 
 2. **Supply-Chain Verification for Bitwarden CLI (`bw`)**
    - Every downloaded CLI archive is checked against expected ZIP byte length and **SHA-256 digest** before extraction.

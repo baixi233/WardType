@@ -1864,8 +1864,8 @@ public sealed class MainWindow : Window
                     new TextBlock
                     {
                         Text = I18n.S(
-                            "1. 程序已内置简中 / 繁中 / 英文 / 日文 4 套常用语言，默认不会在硬盘生成 data/locales/ 目录。",
-                            "1. Four common languages (zh-CN, zh-TW, en-US, ja-JP) are built directly into WardType; no data/locales/ folder is created until needed."),
+                            "1. 程序已内置简中 / 繁中 / 英文 / 日文 4 套常用语言，默认不会在硬盘生成 WardTypeData/locales/ 目录。",
+                            "1. Four common languages (zh-CN, zh-TW, en-US, ja-JP) are built directly into WardType; no WardTypeData/locales/ folder is created until needed."),
                         FontSize = 12,
                         Foreground = UiPalette.InkSecondary,
                         TextWrapping = TextWrapping.Wrap
@@ -1873,8 +1873,8 @@ public sealed class MainWindow : Window
                     new TextBlock
                     {
                         Text = I18n.S(
-                            "2. 如需扩展其他语言，点击「打开语言包目录」（自动创建目录）或手动新建 data/locales/，放入单语言 .json 文件（推荐 BCP-47 命名如 ko-KR.json、de-DE.json，含 code、name、translations 字段；如需参考结构可点右上角「导出参考模板」）。",
-                            "2. To add another language, click 'Open Locales Folder' (creates the folder on demand) or create data/locales/ manually, and drop a standalone .json pack inside (BCP-47 names like ko-KR.json / de-DE.json recommended, with 'code', 'name', 'translations'; click 'Export Templates' if you want a sample)."),
+                            "2. 如需扩展其他语言，点击「打开语言包目录」（自动创建目录）或手动新建 WardTypeData/locales/，放入单语言 .json 文件（推荐 BCP-47 命名如 ko-KR.json、de-DE.json，含 code、name、translations 字段；如需参考结构可点右上角「导出参考模板」）。",
+                            "2. To add another language, click 'Open Locales Folder' (creates the folder on demand) or create WardTypeData/locales/ manually, and drop a standalone .json pack inside (BCP-47 names like ko-KR.json / de-DE.json recommended, with 'code', 'name', 'translations'; click 'Export Templates' if you want a sample)."),
                         FontSize = 12,
                         Foreground = UiPalette.InkSecondary,
                         TextWrapping = TextWrapping.Wrap
@@ -1916,8 +1916,8 @@ public sealed class MainWindow : Window
                 new TextBlock
                 {
                     Text = I18n.S(
-                        "默认自动跟随系统语言。支持将独立的单语言 JSON 包放入 data/locales/ 目录扩展更多语言。",
-                        "Defaults to your OS language. Drop standalone single-language JSON files into the data/locales/ folder to add or customize languages."),
+                        "默认自动跟随系统语言。支持将独立的单语言 JSON 包放入 WardTypeData/locales/ 目录扩展更多语言。",
+                        "Defaults to your OS language. Drop standalone single-language JSON files into the WardTypeData/locales/ folder to add or customize languages."),
                     FontSize = 12,
                     Foreground = UiPalette.InkMuted,
                     TextWrapping = TextWrapping.Wrap

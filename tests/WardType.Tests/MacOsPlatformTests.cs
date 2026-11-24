@@ -70,15 +70,15 @@ public sealed class MacOsPlatformTests
             isMacOs: true,
             userHomeDir: "/Users/alice");
         Assert.Equal(
-            Path.Combine("/Users/alice", "Library", "Application Support", "WardType", "data"),
+            Path.Combine("/Users/alice", "Library", "Application Support", "WardType", "WardTypeData"),
             macBundleData);
 
-        // Standalone non-bundle binary on macOS or Windows keeps portable <AppDir>/data
+        // Standalone non-bundle binary on macOS or Windows keeps portable <AppDir>/WardTypeData
         string standaloneMac = Preferences.ResolveDataDirectory("/opt/wardtype", isMacOs: true, userHomeDir: "/Users/alice");
-        Assert.Equal(Path.Combine("/opt/wardtype", "data"), standaloneMac);
+        Assert.Equal(Path.Combine("/opt/wardtype", "WardTypeData"), standaloneMac);
 
         string winPortable = Preferences.ResolveDataDirectory(@"C:\Tools\WardType", isMacOs: false);
-        Assert.Equal(Path.Combine(@"C:\Tools\WardType", "data"), winPortable);
+        Assert.Equal(Path.Combine(@"C:\Tools\WardType", "WardTypeData"), winPortable);
     }
 
     [Fact]
