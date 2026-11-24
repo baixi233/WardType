@@ -34,7 +34,6 @@ public sealed class QuickAccessWindow : Window
     private readonly TextBlock _unlockTitle;
     private readonly TextBox _unlockSecretBox;
     private readonly Button _unlockTogglePinBtn;
-    private readonly Button _unlockHelloBtn;
     private readonly Button _unlockSubmitBtn;
     private bool _unlockUsingPin;
 
@@ -205,11 +204,9 @@ public sealed class QuickAccessWindow : Window
             CornerRadius = new CornerRadius(8),
             VerticalContentAlignment = VerticalAlignment.Center
         };
-        _unlockHelloBtn = UiControls.ActionButton("Windows Hello", UiIcons.Key);
         _unlockTogglePinBtn = UiControls.ActionButton(I18n.S("切换主密码", "Master Password"));
         _unlockSubmitBtn = UiControls.ActionButton(I18n.S("解锁并继续", "Unlock"), UiIcons.Unlock, primary: true);
 
-        _unlockHelloBtn.Click += async (_, _) => await InlineHelloUnlockAsync();
         _unlockTogglePinBtn.Click += (_, _) =>
         {
             _unlockUsingPin = !_unlockUsingPin;
@@ -248,7 +245,7 @@ public sealed class QuickAccessWindow : Window
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
-            Children = { unlockSavedBtn, _unlockHelloBtn, _unlockTogglePinBtn }
+            Children = { unlockSavedBtn, _unlockTogglePinBtn }
         };
 
         var unlockActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
@@ -492,7 +489,6 @@ public sealed class QuickAccessWindow : Window
                 : I18n.S("改用快捷 PIN", "Use Quick PIN"),
             Foreground = UiPalette.InkPrimary
         };
-        _unlockHelloBtn.IsVisible = _controller.QuickUnlock.HasBiometricConfigured && _controller.Platform.BiometricConsent.IsSupported;
     }
 
     private void RefreshCandidateList()
@@ -714,24 +710,6 @@ public sealed class QuickAccessWindow : Window
             {
                 SyncInlineUnlockLabels();
                 _unlockSecretBox.Focus();
-            }
-        }
-        finally
-        {
-            _submittingOrModal = false;
-        }
-    }
-
-    private async Task InlineHelloUnlockAsync()
-    {
-        _submittingOrModal = true;
-        try
-        {
-            bool ok = await _controller.UnlockWithBiometricAsync();
-            if (ok && _controller.IsUnlocked)
-            {
-                SyncFullViewState();
-                _searchBox.Focus();
             }
         }
         finally

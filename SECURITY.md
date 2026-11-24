@@ -5,10 +5,10 @@
 ## Security Guarantees & Design Boundaries
 
 1. **Zero Master Password Disk Persistence (Opt-in Credentials Separated)**
-   - Your Bitwarden Master Password is never logged or written to disk during normal Master Password / Quick PIN / Windows Hello unlock flows. It is passed strictly via scrubbed environment variables directly to the local official Bitwarden CLI (`bw`) to obtain an in-memory session key.
-   - Optional local saved credentials (`credentials.bin`) and Quick PIN / Windows Hello session wrappers (`quick-pin.bin` / `quick-bio.bin`) are opt-in and protected with:
-     - **Windows DPAPI** (`ProtectedData`, `DataProtectionScope.CurrentUser` with WardType-specific entropy)
+   - Your Bitwarden Master Password is never logged or written to disk during normal Master Password or Quick PIN unlock flows. It is passed strictly via scrubbed environment variables directly to the local official Bitwarden CLI (`bw`) to obtain an in-memory session key.
+   - Optional local saved credentials (`credentials.bin`) and built-in Quick PIN session wrappers (`quick-pin.bin`) are opt-in and protected with:
      - **AES-256-GCM** + **PBKDF2-SHA256 (210,000 iterations)** for Quick PIN, automatically wiped after 3 consecutive failed attempts
+     - **Windows DPAPI** (`ProtectedData`, `DataProtectionScope.CurrentUser` with WardType-specific entropy) outer protection on Windows
    - All local secrets and cache stay strictly inside the portable executable directory (`settings.json`, `vault/`, `core/`, `locales/`) with **zero telemetry or third-party analytics**.
 
 2. **Supply-Chain Verification for Bitwarden CLI (`bw`)**

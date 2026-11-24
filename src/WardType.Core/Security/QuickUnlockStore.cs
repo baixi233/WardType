@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -7,33 +6,31 @@ using WardType.Core.Localization;
 namespace WardType.Core.Security;
 
 /// <summary>
-/// Manages local Quick PIN and Biometric (Windows Hello) wrapped vault session keys.
-/// Session blobs are kept only in local user profile (encrypted via PBKDF2-SHA256 + AES-256-GCM + OS DPAPI)
-/// and wiped after 3 failed PIN attempts or upon explicit account logout.
+/// Manages built-in cross-platform Quick PIN wrapped vault session keys.
+/// Session blobs are encrypted locally via PBKDF2-SHA256 (210,000 iterations) + AES-256-GCM
+/// (with optional Windows DPAPI outer envelope) and automatically wiped after 3 failed PIN attempts or logout.
 /// </summary>
 public sealed class QuickUnlockStore
 {
     private const int Pbkdf2Iterations = 210_000;
     private const int MaxPinFailures = 3;
     private readonly string _pinFilePath;
-    private readonly string _biometricFilePath;
+    private readonly string _legacyBiometricFilePath;
 
     public QuickUnlockStore(string dataDirectory)
     {
         _pinFilePath = Path.Combine(dataDirectory, "quick-pin.bin");
-        _biometricFilePath = Path.Combine(dataDirectory, "quick-bio.bin");
+        _legacyBiometricFilePath = Path.Combine(dataDirectory, "quick-bio.bin");
     }
 
     public bool HasPinConfigured => File.Exists(_pinFilePath);
 
-    public bool HasBiometricConfigured => File.Exists(_biometricFilePath);
-
     public void EnrollPin(string pin, string sessionKey)
     {
         if (string.IsNullOrWhiteSpace(pin) || pin.Length < 4)
-            throw new ArgumentException("快捷 PIN 长度至少为 4 位。", nameof(pin));
+            throw new ArgumentException(I18n.S("快捷 PIN 长度至少为 4 位。", "Quick PIN must be at least 4 characters."), nameof(pin));
         if (string.IsNullOrWhiteSpace(sessionKey))
-            throw new ArgumentException("无效的会话密钥。", nameof(sessionKey));
+            throw new ArgumentException(I18n.S("无效的会话密钥。", "Invalid session key."), nameof(sessionKey));
 
         byte[] salt = RandomNumberGenerator.GetBytes(16);
         byte[] nonce = RandomNumberGenerator.GetBytes(12);
@@ -112,50 +109,6 @@ public sealed class QuickUnlockStore
         }
     }
 
-    public void EnrollBiometricSession(string sessionKey)
-    {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            throw new PlatformNotSupportedException("当前系统暂未配置生物识别密钥容器。");
-
-        byte[] plain = Encoding.UTF8.GetBytes(sessionKey);
-        try
-        {
-            byte[] wrapped = ProtectOsBytes(plain);
-            Directory.CreateDirectory(Path.GetDirectoryName(_biometricFilePath)!);
-            File.WriteAllBytes(_biometricFilePath, wrapped);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(plain);
-        }
-    }
-
-    public string ReadBiometricSessionAfterConsent()
-    {
-        if (!File.Exists(_biometricFilePath))
-            throw new InvalidOperationException("尚未开启 Windows Hello 快捷解锁。");
-
-        byte[] wrapped = File.ReadAllBytes(_biometricFilePath);
-        byte[] plain = UnprotectOsBytes(wrapped);
-        try
-        {
-            return Encoding.UTF8.GetString(plain);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(plain);
-        }
-    }
-
-    public void RefreshWrappedSessionsIfPresent(string newSessionKey)
-    {
-        if (HasBiometricConfigured && RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            try { EnrollBiometricSession(newSessionKey); }
-            catch { ClearBiometric(); }
-        }
-    }
-
     public void ClearPin()
     {
         if (File.Exists(_pinFilePath))
@@ -164,18 +117,13 @@ public sealed class QuickUnlockStore
         }
     }
 
-    public void ClearBiometric()
-    {
-        if (File.Exists(_biometricFilePath))
-        {
-            try { File.Delete(_biometricFilePath); } catch { }
-        }
-    }
-
     public void ClearAll()
     {
         ClearPin();
-        ClearBiometric();
+        if (File.Exists(_legacyBiometricFilePath))
+        {
+            try { File.Delete(_legacyBiometricFilePath); } catch { }
+        }
     }
 
     private static void WriteProtectedJson<T>(string path, T value)

@@ -98,13 +98,3 @@ public interface ICoreSignatureVerifier
 {
     void VerifyPublisher(string executablePath, CancellationToken token);
 }
-
-/// <summary>
-/// OS biometric / device-PIN user presence verifier (e.g. Windows Hello, macOS Touch ID).
-/// </summary>
-public interface IBiometricConsentProvider
-{
-    bool IsSupported { get; }
-    Task<bool> CheckAvailabilityAsync(CancellationToken token);
-    Task<bool> RequestConsentAsync(string promptMessage, CancellationToken token);
-}

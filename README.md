@@ -41,8 +41,8 @@
   - 支持**双设备并发编辑安全合并**：增删桌面规则前自动同步拉取最新条目合并差异，完整保留其他设备刚修改的新密码、网站 URI 匹配方式、TOTP 密钥与自定义字段；完整编辑检测到远端版本冲突时主动中止覆盖。
 - **🚀 Bitwarden CLI 集成**
   - WardType 通过官方 Bitwarden CLI 访问保管库，并在锁定时关闭本地会话。
-- **🔐 快捷 PIN 与 Windows Hello 解锁**
-  - 支持本地快捷 PIN（`PBKDF2-SHA256` 210,000 次迭代 + `AES-256-GCM` + `Windows DPAPI` 保护，连续输错 3 次自动擦除）与 **Windows Hello 生物识别解锁**；唤起快捷填充面板时可直接内联解锁，不丢失原目标窗口焦点。
+- **🔐 跨平台内置快捷 PIN 与加密凭据解锁**
+  - 支持软件内置快捷 PIN（`PBKDF2-SHA256` 210,000 次迭代 + `AES-256-GCM` 加密，连续输错 3 次自动擦除）及主密码 / 本机加密保存凭据解锁；不依赖系统级生物识别 API，跨平台体验完全一致，唤起快捷填充面板时可直接内联解锁，不丢失原目标窗口焦点。
 - **🛡️ 现代桌面框架兼容与输入安全防线**
   - 完美兼容 **Electron / Tauri / WPF / Qt / Avalonia** 等单窗口句柄（Single-HWND）渲染应用的 `Tab` 焦点跳转；支持可调单字符输入间隔防丢字。
   - 输入前等待修饰键释放并二次复核窗口焦点；**输入期间一旦检测到用户点击鼠标、按 `Esc` 或物理按键干预，立即中止填充**；自动识别管理员权限（UIPI 隔离）窗口并给出安全复制引导。
@@ -122,7 +122,7 @@ flowchart LR
     end
 
     subgraph OS["平台系统集成层"]
-        Win["Windows (Win32 / SendInput / WTS / Hello / Authenticode)"]
+        Win["Windows (Win32 / SendInput / WTS / Authenticode)"]
         Mac["macOS (NSWorkspace / Accessibility - 规划中)"]
         Linux["Linux (X11 / Wayland - 规划中)"]
     end
@@ -144,7 +144,7 @@ flowchart LR
 
 1. **运行程序**：运行 `WardType.exe`（需要系统已安装 [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)；支持命令行参数 `WardType.exe --tray` 静默启动到系统托盘）。
 2. **准备核心**：打开左侧「**核心管理**」，点击「获取版本列表」并选择最新版本点「下载并启用」（可填入如 `https://proxy.example.com/` 的 HTTPS 加速前缀，查询失败会自动回退直连）；若本机已安装官方 CLI，也可直接点击「选择本地 bw.exe」。
-3. **连接与解锁**：点击左侧「**连接账号**」打开原生登录表单（支持切换官方云 US / EU 或自建 Vaultwarden，支持 **API Key + 主密码** 免邮件验证登录及 **邮箱 + 主密码 + 2FA** 登录，全程后台静默执行不弹黑框）；可勾选「加密保存凭据到本机」（DPAPI + AES-256 绑定当前系统账户），实现下次启动自动连接与一键解锁，也可搭配快捷 PIN 或 Windows Hello 保护。
+3. **连接与解锁**：点击左侧「**连接账号**」打开原生登录表单（支持切换官方云 US / EU 或自建 Vaultwarden，支持 **API Key + 主密码** 免邮件验证登录及 **邮箱 + 主密码 + 2FA** 登录，全程后台静默执行不弹黑框）；可勾选「加密保存凭据到本机」（绑定当前系统账户加密保存），实现下次启动自动连接与一键解锁，也可搭配软件内置快捷 PIN 保护。
 4. **绑定与自动填充**：
    - 在主界面选中条目，按住「**按住拖到目标窗口**」拖向桌面软件松开即可完成规则绑定；
    - 将光标放入任意桌面软件的登录输入框，按下 **`Ctrl + Alt + Space`** 唤起快捷填充面板，按 **`Enter`** 即可自动完成输入。
@@ -194,8 +194,8 @@ dotnet test WardType.sln --configuration Release
 
 | 阶段 | 平台范围 | 状态与验收重点 |
 | :--- | :--- | :--- |
-| **Phase 1** | **Windows** | **已实现** — 完整支持现代 Avalonia 主从界面、Spotlight 快捷填充、按住拖动窗口探测（含 UWP 穿透）、`wardtype://` 精确与正则规则同步、双设备并发合并与冲突保护、自定义热键录制、Windows Hello / PIN 解锁。 |
-| **Phase 2** | **macOS** | **规划中** — 复用共享界面与 `WardType.Core`，接入 `NSRunningApplication`（Bundle ID / 应用名称）、Accessibility API（窗口标题读取与键盘注入）、全局快捷键、辅助功能权限拒绝提示与恢复引导，以及 Keychain Touch ID 解锁。 |
+| **Phase 1** | **Windows** | **已实现** — 完整支持现代 Avalonia 主从界面、Spotlight 快捷填充、按住拖动窗口探测（含 UWP 穿透）、`wardtype://` 精确与正则规则同步、双设备并发合并与冲突保护、自定义热键录制、内置快捷 PIN 解锁。 |
+| **Phase 2** | **macOS** | **规划中** — 复用共享界面、`WardType.Core` 与内置快捷 PIN 解锁，接入 `NSRunningApplication`（Bundle ID / 应用名称）、Accessibility API（窗口标题读取与键盘注入）、全局快捷键与辅助功能权限恢复引导。 |
 | **Phase 3** | **Linux** | **规划中** — 率先发布跨平台保管库管理与快捷搜索能力；按 X11 与各主流 Wayland 合成器环境分阶段验证全局热键、活动窗口识别与输入注入支持范围。 |
 
 ---

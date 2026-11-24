@@ -16,7 +16,6 @@ public sealed class PlatformServices : IDisposable
     public required IGlobalHotkeyPlatform HotkeyService { get; init; }
     public required ISessionLockMonitor SessionMonitor { get; init; }
     public required ICoreSignatureVerifier? SignatureVerifier { get; init; }
-    public required IBiometricConsentProvider BiometricConsent { get; init; }
     public Action<nint>? BindMainWindowHandle { get; init; }
 
     public static PlatformServices CreateDefault()
@@ -31,7 +30,6 @@ public sealed class PlatformServices : IDisposable
                 HotkeyService = winHook,
                 SessionMonitor = winHook,
                 SignatureVerifier = new Win32AuthenticodeVerifier(),
-                BiometricConsent = new WindowsHelloConsentProvider(),
                 BindMainWindowHandle = hwnd =>
                 {
                     winHook.AttachToWindow(hwnd);
@@ -48,8 +46,7 @@ public sealed class PlatformServices : IDisposable
             AutoTypeInjector = new FallbackAutoTypeInjector(),
             HotkeyService = noopHook,
             SessionMonitor = noopHook,
-            SignatureVerifier = null,
-            BiometricConsent = new NoOpBiometricConsentProvider()
+            SignatureVerifier = null
         };
     }
 
@@ -82,12 +79,5 @@ public sealed class PlatformServices : IDisposable
         public void Unregister() { }
         public void Start() { }
         public void Dispose() { }
-    }
-
-    private sealed class NoOpBiometricConsentProvider : IBiometricConsentProvider
-    {
-        public bool IsSupported => false;
-        public Task<bool> CheckAvailabilityAsync(CancellationToken token) => Task.FromResult(false);
-        public Task<bool> RequestConsentAsync(string promptMessage, CancellationToken token) => Task.FromResult(false);
     }
 }

@@ -734,9 +734,9 @@ public static class I18n
         Seed("正在下载 Bitwarden CLI v{0} · {1}%", "Downloading Bitwarden CLI v{0} · {1}%", "Bitwarden CLI v{0} をダウンロード中 · {1}%");
 
         // Settings Page & Language Pack Management
-        Seed("自定义全局快捷键、界面语言包、Windows Hello / PIN 快捷解锁、输入节奏及服务器地址。",
-            "Configure interface language packs, global shortcut, Windows Hello / PIN Quick Unlock, Auto-Type timing, and server URL.",
-            "表示言語パック、グローバルホットキー、Windows Hello / PIN クイック解除、自動入力タイミング、サーバー URL を設定します。");
+        Seed("自定义全局快捷键、界面语言包、内置快捷 PIN 解锁、输入节奏及服务器地址。",
+            "Configure interface language packs, global shortcut, built-in Quick PIN unlock, Auto-Type timing, and server URL.",
+            "表示言語パック、グローバルホットキー、内蔵クイック PIN 解除、自動入力タイミング、サーバー URL を設定します。");
         Seed("界面语言与单语言包扩展 (i18n)", "Interface Language & Single-Language Packs (i18n)", "表示言語と単一言語パック拡張 (i18n)");
         Seed("默认自动跟随系统语言。支持将独立的单语言 JSON 包放入 locales/ 目录扩展更多语言。",
             "Defaults to your OS language. Drop standalone single-language JSON files into the locales/ folder to add or customize languages.",
@@ -791,12 +791,6 @@ public static class I18n
         Seed("已清除本地快捷 PIN。", "Cleared local Quick PIN.", "ローカルのクイック PIN を消去しました。");
         Seed("快捷 PIN：已启用", "Quick PIN: Enabled", "クイック PIN：有効");
         Seed("快捷 PIN：未设置", "Quick PIN: Not set", "クイック PIN：未設定");
-        Seed("开启 Windows Hello", "Enable Windows Hello", "Windows Hello を有効化");
-        Seed("关闭 Windows Hello", "Disable Windows Hello", "Windows Hello を無効化");
-        Seed("Windows Hello：已开启", "Windows Hello: Enabled", "Windows Hello：有効");
-        Seed("Windows Hello：未开启", "Windows Hello: Disabled", "Windows Hello：無効");
-        Seed("已关闭 Windows Hello 快捷解锁。", "Disabled Windows Hello Quick Unlock.", "Windows Hello クイック解除を無効にしました。");
-        Seed("请先解锁保管库，再开启 Windows Hello 快捷解锁。", "Please unlock the vault before enabling Windows Hello.", "先に保管庫のロックを解除してから Windows Hello を有効にしてください。");
         Seed("自动锁定策略", "Auto-Lock Policy", "自動ロックポリシー");
         Seed("后台定时自动同步", "Background Auto-Sync", "バックグラウンド自動同期");
         Seed("关闭自动同步（仅手动）", "Off (Manual Sync Only)", "オフ（手動同期のみ）");

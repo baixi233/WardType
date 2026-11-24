@@ -109,8 +109,6 @@ public sealed class MainWindow : Window
     private bool _recordingHotkey;
     private TextBlock _pinStatusLabel = null!;
     private Button _clearPinBtn = null!;
-    private TextBlock _helloStatusLabel = null!;
-    private Button _toggleHelloBtn = null!;
     private TextBlock _savedCredStatusLabel = null!;
     private Button _clearSavedCredBtn = null!;
     private ComboBox _autoLockCombo = null!;
@@ -2002,28 +2000,6 @@ public sealed class MainWindow : Window
             RefreshSettingsControls();
         };
 
-        _helloStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
-        _toggleHelloBtn = UiControls.ActionButton(I18n.S("开启 Windows Hello", "Enable Windows Hello"));
-        _toggleHelloBtn.IsVisible = _controller.Platform.BiometricConsent.IsSupported;
-        _toggleHelloBtn.Click += async (_, _) =>
-        {
-            if (_controller.QuickUnlock.HasBiometricConfigured)
-            {
-                _controller.QuickUnlock.ClearBiometric();
-                _footerStatusText.Text = I18n.S("已关闭 Windows Hello 快捷解锁。", "Disabled Windows Hello Quick Unlock.");
-            }
-            else
-            {
-                if (!_controller.IsUnlocked)
-                {
-                    _footerStatusText.Text = I18n.S("请先解锁保管库，再开启 Windows Hello 快捷解锁。", "Please unlock the vault before enabling Windows Hello.");
-                    return;
-                }
-                await _controller.EnrollBiometricAsync();
-            }
-            RefreshSettingsControls();
-        };
-
         _autoLockCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 };
         _autoLockCombo.Items.Add(I18n.S("1 分钟闲置后锁定", "After 1 minute of inactivity"));
         _autoLockCombo.Items.Add(I18n.S("5 分钟闲置后锁定", "After 5 minutes of inactivity"));
@@ -2072,7 +2048,6 @@ public sealed class MainWindow : Window
                 new TextBlock { Text = I18n.S("账号凭据、快捷解锁与安全防护", "Account Credentials, Quick Unlock & Security"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _savedCredStatusLabel, editCredFormBtn, _clearSavedCredBtn } },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _pinStatusLabel, setPinBtn, _clearPinBtn } },
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _helloStatusLabel, _toggleHelloBtn } },
                 lockGrid
             }
         });
@@ -2183,8 +2158,8 @@ public sealed class MainWindow : Window
                         new TextBlock
                         {
                             Text = I18n.S(
-                                "自定义全局快捷键、界面语言包、Windows Hello / PIN 快捷解锁、输入节奏及服务器地址。",
-                                "Configure interface language packs, global shortcut, Windows Hello / PIN Quick Unlock, Auto-Type timing, and server URL."),
+                                "自定义全局快捷键、界面语言包、内置快捷 PIN 解锁、输入节奏及服务器地址。",
+                                "Configure interface language packs, global shortcut, built-in Quick PIN unlock, Auto-Type timing, and server URL."),
                             FontSize = 13,
                             Foreground = UiPalette.InkMuted
                         }
@@ -2246,18 +2221,6 @@ public sealed class MainWindow : Window
             ? I18n.S("快捷 PIN：已启用", "Quick PIN: Enabled")
             : I18n.S("快捷 PIN：未设置", "Quick PIN: Not set");
         _clearPinBtn.IsVisible = hasPin;
-
-        bool hasBio = _controller.QuickUnlock.HasBiometricConfigured;
-        _helloStatusLabel.Text = hasBio
-            ? I18n.S("Windows Hello：已开启", "Windows Hello: Enabled")
-            : I18n.S("Windows Hello：未开启", "Windows Hello: Disabled");
-        _toggleHelloBtn.Content = new TextBlock
-        {
-            Text = hasBio
-                ? I18n.S("关闭 Windows Hello", "Disable Windows Hello")
-                : I18n.S("开启 Windows Hello", "Enable Windows Hello"),
-            Foreground = UiPalette.InkPrimary
-        };
 
         _autoLockCombo.SelectedIndex = p.AutoLockMinutes switch
         {
@@ -2510,10 +2473,9 @@ public sealed class MainWindow : Window
 
         if (_controller.AccountStatus == VaultStatus.SignedIn)
         {
-            // One-click automatic unlock if user stored local DPAPI credentials without a manual PIN/Hello gate
+            // One-click automatic unlock if user stored local encrypted credentials without a manual PIN gate
             if (_controller.SavedCredentials.HasSavedCredentials &&
-                !_controller.QuickUnlock.HasPinConfigured &&
-                !_controller.QuickUnlock.HasBiometricConfigured)
+                !_controller.QuickUnlock.HasPinConfigured)
             {
                 bool autoOk = await _controller.UnlockWithSavedCredentialsAsync();
                 if (autoOk) return;

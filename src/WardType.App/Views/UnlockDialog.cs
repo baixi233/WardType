@@ -10,7 +10,7 @@ using WardType.Core.Localization;
 namespace WardType.App.Views;
 
 /// <summary>
-/// Clean modal unlock &amp; PIN enrollment dialogs supporting Master Password, Quick PIN, Saved Credentials, and Windows Hello.
+/// Clean modal unlock &amp; PIN enrollment dialogs supporting Master Password, built-in Quick PIN, and Saved Credentials.
 /// </summary>
 public sealed class UnlockDialog : Window
 {
@@ -21,7 +21,6 @@ public sealed class UnlockDialog : Window
     private readonly TextBlock _errorText;
     private readonly Button _submitBtn;
     private readonly Button _toggleModeBtn;
-    private readonly Button _helloBtn;
     private bool _usingPinMode;
 
     public bool UnlockedSuccessfully { get; private set; }
@@ -94,10 +93,6 @@ public sealed class UnlockDialog : Window
             IsVisible = false
         };
 
-        _helloBtn = UiControls.ActionButton("Windows Hello", UiIcons.Key);
-        _helloBtn.IsVisible = controller.QuickUnlock.HasBiometricConfigured && controller.Platform.BiometricConsent.IsSupported;
-        _helloBtn.Click += async (_, _) => await TryWindowsHelloAsync();
-
         var savedCredBtn = UiControls.ActionButton(I18n.S("已存凭据解锁", "Saved Login"), UiIcons.Bolt);
         savedCredBtn.IsVisible = controller.SavedCredentials.HasSavedCredentials;
         savedCredBtn.Click += async (_, _) =>
@@ -149,7 +144,6 @@ public sealed class UnlockDialog : Window
 
         var leftActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         leftActions.Children.Add(savedCredBtn);
-        leftActions.Children.Add(_helloBtn);
         leftActions.Children.Add(_toggleModeBtn);
         Grid.SetColumn(leftActions, 0);
         Grid.SetColumn(cancelBtn, 2);
@@ -261,32 +255,6 @@ public sealed class UnlockDialog : Window
         }
     }
 
-    private async Task TryWindowsHelloAsync()
-    {
-        SetControlsEnabled(false);
-        _errorText.IsVisible = false;
-        string? capturedStatus = null;
-        void OnStatus(string msg) => capturedStatus = msg;
-        _controller.StatusMessageChanged += OnStatus;
-
-        try
-        {
-            bool ok = await _controller.UnlockWithBiometricAsync();
-            if (ok && _controller.IsUnlocked)
-            {
-                UnlockedSuccessfully = true;
-                Close(true);
-                return;
-            }
-            ShowError(capturedStatus ?? I18n.S("Windows Hello 验证未通过。", "Windows Hello verification did not succeed."));
-        }
-        finally
-        {
-            _controller.StatusMessageChanged -= OnStatus;
-            SetControlsEnabled(true);
-        }
-    }
-
     private void ShowError(string message)
     {
         _errorText.Text = message;
@@ -298,7 +266,6 @@ public sealed class UnlockDialog : Window
         _secretBox.IsEnabled = enabled;
         _submitBtn.IsEnabled = enabled;
         _toggleModeBtn.IsEnabled = enabled;
-        _helloBtn.IsEnabled = enabled;
     }
 }
 

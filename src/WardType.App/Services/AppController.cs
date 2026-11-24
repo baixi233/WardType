@@ -167,7 +167,7 @@ public sealed class AppController : IDisposable
         sb.AppendLine($"AutoLockMinutes: {Preferences.AutoLockMinutes}, AutoSyncMinutes: {Preferences.AutoSyncMinutes}, ClipboardClearSeconds: {Preferences.ClipboardClearSeconds}");
         sb.AppendLine($"TabDelayMs: {Preferences.Delay}, CharIntervalMs: {Preferences.KeyPressIntervalMs}, AutoSubmit: {Preferences.AutoSubmitEnter}, CopyTotpAfterFill: {Preferences.CopyTotpAfterAutofill}");
         sb.AppendLine($"Hotkey: {Preferences.HotkeyLabel} (registered={_hotkeyAvailable})");
-        sb.AppendLine($"QuickUnlock: pin={QuickUnlock.HasPinConfigured}, biometric={QuickUnlock.HasBiometricConfigured}, savedCred={SavedCredentials.HasSavedCredentials}");
+        sb.AppendLine($"QuickUnlock: pin={QuickUnlock.HasPinConfigured}, savedCred={SavedCredentials.HasSavedCredentials}");
         return sb.ToString();
     }
 
@@ -241,12 +241,11 @@ public sealed class AppController : IDisposable
 
             _accountStatus = await _vault.StatusAsync(token);
 
-            // If user opted in to encrypted local credentials and did not set a PIN/Biometric lock gate,
+            // If user opted in to encrypted local credentials and did not set a PIN lock gate,
             // automatically authenticate/unlock in the background on startup!
             if (!_vault.Unlocked &&
                 SavedCredentials.HasSavedCredentials &&
-                !QuickUnlock.HasPinConfigured &&
-                !QuickUnlock.HasBiometricConfigured)
+                !QuickUnlock.HasPinConfigured)
             {
                 var saved = SavedCredentials.TryLoad();
                 if (saved != null)
@@ -290,10 +289,6 @@ public sealed class AppController : IDisposable
                 SavedCredentials.Save(credentials);
             else
                 SavedCredentials.Clear();
-
-            string? session = _vault.ExportSessionKey();
-            if (!string.IsNullOrEmpty(session))
-                QuickUnlock.RefreshWrappedSessionsIfPresent(session!);
 
             ok = true;
             ReportStatus(I18n.S($"账号已连接并解锁（共 {_entries.Count} 条登录记录）。", $"Account connected and unlocked ({_entries.Count} logins)."));
@@ -401,10 +396,6 @@ public sealed class AppController : IDisposable
                 throw;
             }
 
-            string? session = _vault.ExportSessionKey();
-            if (!string.IsNullOrEmpty(session))
-                QuickUnlock.RefreshWrappedSessionsIfPresent(session!);
-
             ok = true;
             ReportStatus(I18n.S($"保管库已解锁（共 {_entries.Count} 条登录记录）。", $"Vault unlocked ({_entries.Count} logins)."));
         });
@@ -435,31 +426,6 @@ public sealed class AppController : IDisposable
         return ok;
     }
 
-    public async Task<bool> UnlockWithBiometricAsync()
-    {
-        bool ok = false;
-        await RunExclusiveAsync(async token =>
-        {
-            if (!QuickUnlock.HasBiometricConfigured)
-                throw new VaultException(I18n.S("尚未开启 Windows Hello 快捷解锁。", "Windows Hello Quick Unlock is not enabled."));
-
-            ReportStatus(I18n.S("正在请求 Windows Hello 身份验证…", "Requesting Windows Hello verification…"));
-            bool verified = await Platform.BiometricConsent.RequestConsentAsync(
-                I18n.S("验证身份以解锁 WardType 保管库", "Verify your identity to unlock WardType"),
-                token);
-            if (!verified)
-                throw new VaultException(I18n.S("Windows Hello 验证已取消或未通过。", "Windows Hello verification was canceled or failed."));
-
-            string sessionKey = QuickUnlock.ReadBiometricSessionAfterConsent();
-            await _vault.UnlockWithSessionAsync(sessionKey, token);
-            _accountStatus = VaultStatus.SignedIn;
-            await ReloadVaultEntriesCoreAsync(token);
-            ok = true;
-            ReportStatus(I18n.S("已通过 Windows Hello 解锁保管库。", "Vault unlocked with Windows Hello."));
-        });
-        return ok;
-    }
-
     public void EnrollQuickPin(string pin)
     {
         string? session = _vault.ExportSessionKey()
@@ -467,31 +433,6 @@ public sealed class AppController : IDisposable
         QuickUnlock.EnrollPin(pin, session);
         ReportStatus(I18n.S("本地快捷 PIN 已启用。", "Local Quick PIN enabled."));
         StateChanged?.Invoke();
-    }
-
-    public async Task<bool> EnrollBiometricAsync()
-    {
-        string? session = _vault.ExportSessionKey()
-            ?? throw new VaultException(I18n.S("请先解锁保管库，再开启 Windows Hello。", "Please unlock the vault before enabling Windows Hello."));
-
-        bool ok = false;
-        await RunExclusiveAsync(async token =>
-        {
-            bool available = await Platform.BiometricConsent.CheckAvailabilityAsync(token);
-            if (!available)
-                throw new VaultException(I18n.S("当前设备未配置可用的 Windows Hello。", "Windows Hello is not available on this device."));
-
-            bool verified = await Platform.BiometricConsent.RequestConsentAsync(
-                I18n.S("确认开启 WardType 的 Windows Hello 快捷解锁", "Confirm enabling Windows Hello Quick Unlock for WardType"),
-                token);
-            if (!verified)
-                throw new VaultException(I18n.S("未完成 Windows Hello 验证。", "Windows Hello verification was not completed."));
-
-            QuickUnlock.EnrollBiometricSession(session);
-            ok = true;
-            ReportStatus(I18n.S("Windows Hello 快捷解锁已开启。", "Windows Hello Quick Unlock enabled."));
-        });
-        return ok;
     }
 
     public void LockVault(string? reason = null, IClipboard? clipboardToScrub = null)

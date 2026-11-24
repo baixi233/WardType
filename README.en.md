@@ -33,8 +33,8 @@
 - **📋 Custom Fields (`{FIELD:Name}`), Folders, Favorites & Auto-Sync**
   - View, reveal, copy, and edit Bitwarden custom fields directly; reference them in custom Auto-Type sequences via `{FIELD:FieldName}`.
   - Filter logins by **All / Favorites / With Rules** or Bitwarden **Folders**, with optional silent background auto-sync.
-- **🔐 Quick PIN, Windows Hello & Portable Storage**
-  - `PBKDF2-SHA256` (210k) + `AES-256-GCM` + `Windows DPAPI` Quick Unlock (wipes after 3 wrong attempts) and Windows Hello support.
+- **🔐 Built-in Quick PIN, Saved Credentials & Portable Storage**
+  - Cross-platform built-in Quick PIN (`PBKDF2-SHA256` 210k + `AES-256-GCM`, automatically wiped after 3 wrong attempts) and Master Password / encrypted saved-credential unlock without OS biometric lock-in.
   - Portable green storage: `settings.json`, `core/`, `vault/`, `locales/` live directly alongside `WardType.exe`.
 - **🎨 Light / Dark Mode, i18n Single-Language Packs & Password Generator**
   - Built-in **System / Light / Dark** appearance theme switching.
