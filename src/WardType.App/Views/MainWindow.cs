@@ -45,6 +45,8 @@ public sealed class MainWindow : Window
     private readonly TextBlock _navVaultLabel;
     private readonly Button _navCoreBtn;
     private readonly TextBlock _navCoreLabel;
+    private readonly Button _navShortcutsBtn;
+    private readonly TextBlock _navShortcutsLabel;
     private readonly Button _navSettingsBtn;
     private readonly TextBlock _navSettingsLabel;
     private readonly Button _navGeneratorBtn;
@@ -52,11 +54,12 @@ public sealed class MainWindow : Window
     private readonly TextBlock _railBottomTitle;
     private readonly TextBlock _railHotkeyLabel;
     private readonly TextBlock _railChangeHotkeyLabel;
-    private int _activePageIndex; // 0=Vault, 1=Core, 2=Settings
+    private int _activePageIndex; // 0=Vault, 1=Core, 2=Shortcuts, 3=Settings
 
     // Pages
     private readonly Grid _vaultPage;
     private readonly ScrollViewer _corePage;
+    private readonly ScrollViewer _shortcutsPage;
     private readonly ScrollViewer _settingsPage;
     private readonly TextBlock _footerStatusText;
 
@@ -100,14 +103,21 @@ public sealed class MainWindow : Window
     private Button _cancelCoreTransferBtn = null!;
     private CancellationTokenSource? _coreTransferCts;
 
+    // Shortcuts Page Controls
+    private readonly Dictionary<string, Button> _shortcutRecordButtons = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Button> _shortcutResetButtons = new(StringComparer.OrdinalIgnoreCase);
+    private Border? _globalHotkeyStatusPill;
+    private TextBlock? _globalHotkeyStatusText;
+    private Border? _shortcutsFeedbackBanner;
+    private TextBlock? _shortcutsFeedbackText;
+    private Button? _resetAllShortcutsBtn;
+    private string? _recordingShortcutActionId;
+
     // Settings Page Controls
     private ComboBox _languageCombo = null!;
     private ComboBox _themeCombo = null!;
     private bool _suppressLanguageSelectionEvent;
     private bool _suppressThemeSelectionEvent;
-    private Button _recordHotkeyBtn = null!;
-    private TextBlock _hotkeyFeedbackText = null!;
-    private bool _recordingHotkey;
     private TextBlock _pinStatusLabel = null!;
     private Button _clearPinBtn = null!;
     private TextBlock _savedCredStatusLabel = null!;
@@ -147,6 +157,8 @@ public sealed class MainWindow : Window
             out _navVaultLabel,
             out _navCoreBtn,
             out _navCoreLabel,
+            out _navShortcutsBtn,
+            out _navShortcutsLabel,
             out _navSettingsBtn,
             out _navSettingsLabel,
             out _navGeneratorBtn,
@@ -188,6 +200,7 @@ public sealed class MainWindow : Window
 
         _vaultPage = BuildVaultMasterDetailPage();
         _corePage = BuildCoreManagerPage();
+        _shortcutsPage = BuildShortcutsPage();
         _settingsPage = BuildSettingsPage();
 
         _footerStatusText = new TextBlock
@@ -213,7 +226,7 @@ public sealed class MainWindow : Window
             RowDefinitions = new RowDefinitions("*,Auto"),
             Children =
             {
-                new Panel { Children = { _vaultPage, _corePage, _settingsPage } }
+                new Panel { Children = { _vaultPage, _corePage, _shortcutsPage, _settingsPage } }
             }
         };
         Grid.SetRow(footerBar, 1);
@@ -251,6 +264,7 @@ public sealed class MainWindow : Window
             }
             SwitchPage(0);
             RefreshCoreLists();
+            RefreshShortcutsPage();
             RefreshSettingsControls();
             await _controller.InitializeStatusAsync();
         };
@@ -331,6 +345,8 @@ public sealed class MainWindow : Window
         out TextBlock navVaultLabel,
         out Button navCore,
         out TextBlock navCoreLabel,
+        out Button navShortcuts,
+        out TextBlock navShortcutsLabel,
         out Button navSettings,
         out TextBlock navSettingsLabel,
         out Button navGenerator,
@@ -424,7 +440,8 @@ public sealed class MainWindow : Window
 
         navVault = CreateRailNavButton(I18n.S("保管库", "Vault"), UiIcons.Vault, () => SwitchPage(0), out navVaultLabel);
         navCore = CreateRailNavButton(I18n.S("核心管理", "Core CLI"), UiIcons.Cpu, () => SwitchPage(1), out navCoreLabel);
-        navSettings = CreateRailNavButton(I18n.S("偏好设置", "Settings"), UiIcons.Settings, () => SwitchPage(2), out navSettingsLabel);
+        navShortcuts = CreateRailNavButton(I18n.S("快捷键", "Shortcuts"), UiIcons.Keyboard, () => SwitchPage(2), out navShortcutsLabel);
+        navSettings = CreateRailNavButton(I18n.S("偏好设置", "Settings"), UiIcons.Settings, () => SwitchPage(3), out navSettingsLabel);
         navGenerator = CreateRailNavButton(I18n.S("密码生成器", "Password Generator"), UiIcons.Sparkles, async () => await OpenPasswordGeneratorAsync(), out navGeneratorLabel);
 
         bottomTitle = new TextBlock { Text = I18n.S("全局快捷填充", "Global Auto-Type"), FontSize = 11, Foreground = UiPalette.RailTextMuted };
@@ -478,7 +495,7 @@ public sealed class MainWindow : Window
         };
         Grid.SetRow(brandRow, 0);
         Grid.SetRow(statusCard, 1);
-        var navStack = new StackPanel { Spacing = 4, Children = { navVault, navCore, navSettings, new Border { Height = 1, Background = UiPalette.RailBorder, Margin = new Thickness(6, 6) }, navGenerator } };
+        var navStack = new StackPanel { Spacing = 4, Children = { navVault, navCore, navShortcuts, navSettings, new Border { Height = 1, Background = UiPalette.RailBorder, Margin = new Thickness(6, 6) }, navGenerator } };
         Grid.SetRow(navStack, 2);
         Grid.SetRow(bottomCard, 3);
         railGrid.Children.Add(brandRow);
@@ -1727,7 +1744,424 @@ public sealed class MainWindow : Window
     }
 
     // =========================================================================
-    // Page 3: Settings, Language Packs, Hotkey Recorder & Quick Unlock
+    // Page 3: Centralized Shortcut Manager (Global / Quick Access / Main Window)
+    // =========================================================================
+    private ScrollViewer BuildShortcutsPage()
+    {
+        var viewer = new ScrollViewer
+        {
+            Padding = new Thickness(28, 22)
+        };
+        PopulateShortcutsPage(viewer);
+        return viewer;
+    }
+
+    private void PopulateShortcutsPage(ScrollViewer viewer)
+    {
+        _shortcutRecordButtons.Clear();
+        _shortcutResetButtons.Clear();
+        _recordingShortcutActionId = null;
+
+        _resetAllShortcutsBtn = UiControls.ActionButton(
+            I18n.S("全部恢复默认", "Reset All Defaults"),
+            UiIcons.Refresh,
+            padding: new Thickness(12, 6));
+        _resetAllShortcutsBtn.Click += (_, _) =>
+        {
+            _recordingShortcutActionId = null;
+            bool ok = _controller.ResetAllShortcuts(out var warning);
+            if (ok)
+                SetShortcutsFeedback(I18n.S("所有快捷键已恢复为默认组合。", "All shortcuts restored to defaults."), isError: false, isRecording: false);
+            else
+                SetShortcutsFeedback(warning ?? I18n.S("部分全局快捷键被其他软件占用。", "Default global shortcut is currently occupied."), isError: true, isRecording: false);
+            RefreshShortcutsPage();
+        };
+
+        var headerGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,12,Auto"),
+            Children =
+            {
+                new StackPanel
+                {
+                    Spacing = 3,
+                    Children =
+                    {
+                        new TextBlock { Text = I18n.S("快捷键管理", "Shortcut Manager"), FontSize = 22, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                        new TextBlock
+                        {
+                            Text = I18n.S(
+                                "集中查看、自定义与重置全局唤起、快捷填充面板与主窗口的全部快捷键；支持冲突自动检测。",
+                                "View, customize, and reset all Global, Quick Access, and Main Window shortcuts in one place with automatic conflict checks."),
+                            FontSize = 13,
+                            Foreground = UiPalette.InkMuted,
+                            TextWrapping = TextWrapping.Wrap
+                        }
+                    }
+                }
+            }
+        };
+        Grid.SetColumn(_resetAllShortcutsBtn, 2);
+        _resetAllShortcutsBtn.VerticalAlignment = VerticalAlignment.Center;
+        headerGrid.Children.Add(_resetAllShortcutsBtn);
+
+        _shortcutsFeedbackText = new TextBlock
+        {
+            FontSize = 12.5,
+            Foreground = UiPalette.Accent,
+            TextWrapping = TextWrapping.Wrap
+        };
+        _shortcutsFeedbackBanner = new Border
+        {
+            Background = UiPalette.AccentSoftBg,
+            BorderBrush = UiPalette.AccentSoftBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(14, 9),
+            IsVisible = false,
+            Child = _shortcutsFeedbackText
+        };
+
+        // Card 1: Global System Shortcut
+        _globalHotkeyStatusText = new TextBlock { FontSize = 11, FontWeight = FontWeight.SemiBold };
+        _globalHotkeyStatusPill = new Border
+        {
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8, 2),
+            BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _globalHotkeyStatusText
+        };
+
+        var globalRows = new StackPanel { Spacing = 8 };
+        foreach (var def in ShortcutCatalog.GetByScope(ShortcutScope.Global))
+            globalRows.Children.Add(BuildShortcutRow(def, _globalHotkeyStatusPill));
+
+        var globalCard = UiControls.Card(new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                new StackPanel
+                {
+                    Spacing = 2,
+                    Children =
+                    {
+                        new TextBlock { Text = I18n.S("全局系统快捷键", "Global System Shortcut"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                        new TextBlock
+                        {
+                            Text = I18n.S("在任意桌面软件前台按下均可唤起，与其他软件冲突时会自动保留原热键。", "Active system-wide across all apps; automatically rolls back if occupied by another app."),
+                            FontSize = 12,
+                            Foreground = UiPalette.InkMuted
+                        }
+                    }
+                },
+                globalRows
+            }
+        });
+
+        // Card 2: Quick Access Panel Shortcuts
+        var quickRows = new StackPanel { Spacing = 8 };
+        foreach (var def in ShortcutCatalog.GetByScope(ShortcutScope.QuickAccess))
+            quickRows.Children.Add(BuildShortcutRow(def));
+
+        var fixedKeysStrip = new Border
+        {
+            Background = UiPalette.SubtleSurfaceBg,
+            BorderBrush = UiPalette.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 8),
+            Child = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = I18n.S("固定导航键：", "Fixed navigation: "),
+                        FontSize = 11.5,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = UiPalette.InkSecondary,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 0, 8, 0)
+                    },
+                    BuildFixedShortcutChip("Enter", I18n.S("智能填充", "Smart Fill")),
+                    BuildFixedShortcutChip("↑ / ↓", I18n.S("切换候选", "Select Item")),
+                    BuildFixedShortcutChip("Esc", I18n.S("关闭 / 中止填充", "Close / Abort"))
+                }
+            }
+        };
+
+        var quickCard = UiControls.Card(new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                new StackPanel
+                {
+                    Spacing = 2,
+                    Children =
+                    {
+                        new TextBlock { Text = I18n.S("快捷填充面板快捷键", "Quick Access Panel Shortcuts"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                        new TextBlock
+                        {
+                            Text = I18n.S("在 Spotlight 快捷填充面板打开时生效，点击右侧按键块即可直接录制修改。", "Active while Quick Access is open. Click any shortcut badge on the right to record a new key combo."),
+                            FontSize = 12,
+                            Foreground = UiPalette.InkMuted
+                        }
+                    }
+                },
+                quickRows,
+                fixedKeysStrip
+            }
+        });
+
+        // Card 3: Main Window Productivity Shortcuts
+        var mainRows = new StackPanel { Spacing = 8 };
+        foreach (var def in ShortcutCatalog.GetByScope(ShortcutScope.MainWindow))
+            mainRows.Children.Add(BuildShortcutRow(def));
+
+        var mainCard = UiControls.Card(new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                new StackPanel
+                {
+                    Spacing = 2,
+                    Children =
+                    {
+                        new TextBlock { Text = I18n.S("主窗口效率快捷键", "Main Window Shortcuts"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                        new TextBlock
+                        {
+                            Text = I18n.S("在 WardType 主界面聚焦时生效，加快搜索、新建、同步与锁定操作。", "Active while the WardType main window is focused for faster search, sync, and locking."),
+                            FontSize = 12,
+                            Foreground = UiPalette.InkMuted
+                        }
+                    }
+                },
+                mainRows
+            }
+        });
+
+        viewer.Content = new StackPanel
+        {
+            MaxWidth = 780,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Spacing = 18,
+            Children =
+            {
+                headerGrid,
+                _shortcutsFeedbackBanner,
+                globalCard,
+                quickCard,
+                mainCard
+            }
+        };
+
+        RefreshShortcutsPage();
+    }
+
+    private Border BuildShortcutRow(ShortcutDefinition def, Control? statusBadge = null)
+    {
+        var titleRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = def.DisplayTitle,
+                    FontSize = 13.5,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = UiPalette.InkPrimary,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            }
+        };
+        if (statusBadge != null)
+            titleRow.Children.Add(statusBadge);
+
+        var infoStack = new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                titleRow,
+                new TextBlock
+                {
+                    Text = def.DisplayDescription,
+                    FontSize = 11.5,
+                    Foreground = UiPalette.InkMuted,
+                    TextWrapping = TextWrapping.Wrap
+                }
+            }
+        };
+
+        var recordBtn = UiControls.ActionButton(
+            _controller.Preferences.GetShortcutLabel(def.Id),
+            padding: new Thickness(12, 6));
+        recordBtn.MinWidth = 178;
+        recordBtn.Click += (_, _) =>
+        {
+            if (string.Equals(_recordingShortcutActionId, def.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                _recordingShortcutActionId = null;
+                if (_shortcutsFeedbackBanner != null) _shortcutsFeedbackBanner.IsVisible = false;
+            }
+            else
+            {
+                _recordingShortcutActionId = def.Id;
+                SetShortcutsFeedback(
+                    I18n.Format(
+                        "正在录制「{0}」：请直接按下新组合键（支持 Ctrl / Alt / Shift / Win + 字母、数字、空格、回车或功能键；按 Esc 取消）。",
+                        "Recording '{0}': press a new key combination now (Ctrl / Alt / Shift / Win + key; press Esc to cancel).",
+                        def.DisplayTitle),
+                    isError: false,
+                    isRecording: true);
+            }
+            RefreshShortcutsPage();
+        };
+
+        var resetBtn = UiControls.ActionButton(I18n.S("重置", "Reset"), padding: new Thickness(10, 6));
+        resetBtn.Click += (_, _) =>
+        {
+            _recordingShortcutActionId = null;
+            if (_controller.TryResetShortcut(def.Id, out var err))
+            {
+                SetShortcutsFeedback(
+                    I18n.Format("已将「{0}」恢复默认快捷键 {1}。", "Restored '{0}' to default ({1}).", def.DisplayTitle, def.DefaultBinding.FormatLabel()),
+                    isError: false,
+                    isRecording: false);
+            }
+            else if (!string.IsNullOrEmpty(err))
+            {
+                SetShortcutsFeedback(err, isError: true, isRecording: false);
+            }
+            RefreshShortcutsPage();
+        };
+
+        _shortcutRecordButtons[def.Id] = recordBtn;
+        _shortcutResetButtons[def.Id] = resetBtn;
+
+        var actionsPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { recordBtn, resetBtn }
+        };
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,Auto") };
+        Grid.SetColumn(infoStack, 0);
+        Grid.SetColumn(actionsPanel, 2);
+        grid.Children.Add(infoStack);
+        grid.Children.Add(actionsPanel);
+
+        return new Border
+        {
+            Background = UiPalette.SubtleSurfaceBg,
+            BorderBrush = UiPalette.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(13, 10),
+            Child = grid
+        };
+    }
+
+    private static Control BuildFixedShortcutChip(string keycap, string actionLabel) =>
+        new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 5,
+            Margin = new Thickness(0, 0, 14, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                UiControls.Pill(keycap, UiPalette.CardBg, UiPalette.BorderStrong, UiPalette.InkPrimary, 11),
+                new TextBlock { Text = actionLabel, FontSize = 11.5, Foreground = UiPalette.InkMuted, VerticalAlignment = VerticalAlignment.Center }
+            }
+        };
+
+    private void SetShortcutsFeedback(string message, bool isError, bool isRecording)
+    {
+        if (_shortcutsFeedbackBanner == null || _shortcutsFeedbackText == null) return;
+        _shortcutsFeedbackText.Text = message;
+        if (isError)
+        {
+            _shortcutsFeedbackBanner.Background = UiPalette.DangerBg;
+            _shortcutsFeedbackBanner.BorderBrush = UiPalette.DangerBorder;
+            _shortcutsFeedbackText.Foreground = UiPalette.DangerText;
+        }
+        else if (isRecording)
+        {
+            _shortcutsFeedbackBanner.Background = UiPalette.AccentSoftBg;
+            _shortcutsFeedbackBanner.BorderBrush = UiPalette.AccentSoftBorder;
+            _shortcutsFeedbackText.Foreground = UiPalette.Accent;
+        }
+        else
+        {
+            _shortcutsFeedbackBanner.Background = UiPalette.EmeraldBg;
+            _shortcutsFeedbackBanner.BorderBrush = UiPalette.EmeraldBorder;
+            _shortcutsFeedbackText.Foreground = UiPalette.EmeraldText;
+        }
+        _shortcutsFeedbackBanner.IsVisible = true;
+    }
+
+    private void RefreshShortcutsPage()
+    {
+        var p = _controller.Preferences;
+        if (_globalHotkeyStatusPill != null && _globalHotkeyStatusText != null)
+        {
+            bool ok = _controller.HotkeyAvailable;
+            _globalHotkeyStatusText.Text = ok ? I18n.S("已生效", "Active") : I18n.S("被占用", "Conflict");
+            _globalHotkeyStatusText.Foreground = ok ? UiPalette.EmeraldText : UiPalette.DangerText;
+            _globalHotkeyStatusPill.Background = ok ? UiPalette.EmeraldBg : UiPalette.DangerBg;
+            _globalHotkeyStatusPill.BorderBrush = ok ? UiPalette.EmeraldBorder : UiPalette.DangerBorder;
+        }
+
+        foreach (var def in ShortcutCatalog.All)
+        {
+            bool isRecordingThis = string.Equals(_recordingShortcutActionId, def.Id, StringComparison.OrdinalIgnoreCase);
+            bool customized = p.IsShortcutCustomized(def.Id);
+
+            if (_shortcutRecordButtons.TryGetValue(def.Id, out var btn))
+            {
+                string label = p.GetShortcutLabel(def.Id);
+                bool conflict = def.Scope == ShortcutScope.Global && !_controller.HotkeyAvailable;
+                btn.BorderBrush = isRecordingThis ? UiPalette.Accent : (conflict ? UiPalette.DangerBorder : UiPalette.BorderStrong);
+                btn.Content = new TextBlock
+                {
+                    Text = isRecordingThis
+                        ? I18n.S("按下新组合键 (Esc 取消)…", "Press keys (Esc to cancel)…")
+                        : label,
+                    FontFamily = isRecordingThis ? FontFamily.Default : new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+                    FontWeight = FontWeight.SemiBold,
+                    FontSize = 12.5,
+                    Foreground = isRecordingThis ? UiPalette.Accent : (conflict ? UiPalette.DangerText : UiPalette.InkPrimary),
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+            }
+
+            if (_shortcutResetButtons.TryGetValue(def.Id, out var resetBtn))
+            {
+                resetBtn.IsEnabled = customized;
+                resetBtn.Opacity = customized ? 1.0 : 0.45;
+            }
+        }
+
+        if (_resetAllShortcutsBtn != null)
+        {
+            bool anyCustom = p.HasAnyCustomizedShortcut();
+            _resetAllShortcutsBtn.IsEnabled = anyCustom;
+        }
+    }
+
+    // =========================================================================
+    // Page 4: Settings, Language Packs & Quick Unlock
     // =========================================================================
     private ScrollViewer BuildSettingsPage()
     {
@@ -1966,60 +2400,7 @@ public sealed class MainWindow : Window
             }
         });
 
-        // 1. Global Hotkey Recorder Card
-        _recordHotkeyBtn = UiControls.ActionButton(_controller.Preferences.HotkeyLabel, UiIcons.Bolt);
-        _recordHotkeyBtn.MinWidth = 220;
-        _recordHotkeyBtn.Click += (_, _) =>
-        {
-            _recordingHotkey = !_recordingHotkey;
-            if (_recordingHotkey)
-            {
-                _recordHotkeyBtn.Content = new TextBlock
-                {
-                    Text = I18n.S("请直接按下新组合键（Esc 取消）…", "Press new key combination now (Esc to cancel)…"),
-                    Foreground = UiPalette.Accent,
-                    FontWeight = FontWeight.SemiBold
-                };
-                _hotkeyFeedbackText.Text = I18n.S(
-                    "支持 Ctrl / Alt / Shift / Win 搭配任意字母、数字、空格或功能键。",
-                    "Hold Ctrl / Alt / Shift / Win with any letter, number, Space, or function key.");
-            }
-            else
-            {
-                RefreshSettingsControls();
-            }
-        };
-
-        var resetHotkeyBtn = UiControls.ActionButton(I18n.S("恢复默认 (Ctrl + Alt + Space)", "Reset Default (Ctrl + Alt + Space)"));
-        resetHotkeyBtn.Click += (_, _) =>
-        {
-            _recordingHotkey = false;
-            bool ok = _controller.TryChangeGlobalHotkey(HotkeyModifiers.Control | HotkeyModifiers.Alt, 0x20);
-            _hotkeyFeedbackText.Text = ok
-                ? I18n.S("已恢复默认全局快捷键。", "Restored default global shortcut.")
-                : I18n.S("Ctrl + Alt + Space 当前被其他软件占用。", "Ctrl + Alt + Space is currently used by another application.");
-            RefreshSettingsControls();
-        };
-
-        _hotkeyFeedbackText = new TextBlock
-        {
-            FontSize = 12,
-            Foreground = UiPalette.InkMuted,
-            TextWrapping = TextWrapping.Wrap
-        };
-
-        var hotkeyCard = UiControls.Card(new StackPanel
-        {
-            Spacing = 10,
-            Children =
-            {
-                new TextBlock { Text = I18n.S("全局快捷填充热键", "Global Auto-Type Shortcut"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _recordHotkeyBtn, resetHotkeyBtn } },
-                _hotkeyFeedbackText
-            }
-        });
-
-        // 2. Quick Unlock & Security Card
+        // 1. Quick Unlock & Security Card
         _pinStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
         var setPinBtn = UiControls.ActionButton(I18n.S("设置 / 修改快捷 PIN", "Set / Change Quick PIN"), UiIcons.Key);
         setPinBtn.Click += async (_, _) =>
@@ -2237,7 +2618,6 @@ public sealed class MainWindow : Window
                     }
                 },
                 languageCard,
-                hotkeyCard,
                 securityCard,
                 behaviorCard
             }
@@ -2270,15 +2650,6 @@ public sealed class MainWindow : Window
         {
             _suppressLanguageSelectionEvent = false;
         }
-
-        _recordHotkeyBtn.Content = new TextBlock
-        {
-            Text = _controller.HotkeyAvailable
-                ? I18n.Format("当前热键：{0}（点击更换）", "Active shortcut: {0} (Click to change)", p.HotkeyLabel)
-                : I18n.Format("{0}（被占用，点击更换）", "{0} (Occupied, click to change)", p.HotkeyLabel),
-            Foreground = _controller.HotkeyAvailable ? UiPalette.InkPrimary : UiPalette.DangerText,
-            FontWeight = FontWeight.SemiBold
-        };
 
         bool hasSavedCreds = _controller.SavedCredentials.HasSavedCredentials;
         var loadedCred = hasSavedCreds ? _controller.SavedCredentials.TryLoad() : null;
@@ -2396,6 +2767,7 @@ public sealed class MainWindow : Window
         // 1. Update Navigation Rail
         _navVaultLabel.Text = I18n.S("保管库", "Vault");
         _navCoreLabel.Text = I18n.S("核心管理", "Core CLI");
+        _navShortcutsLabel.Text = I18n.S("快捷键", "Shortcuts");
         _navSettingsLabel.Text = I18n.S("偏好设置", "Settings");
         _navGeneratorLabel.Text = I18n.S("密码生成器", "Password Generator");
         _railBottomTitle.Text = I18n.S("全局快捷填充", "Global Auto-Type");
@@ -2419,113 +2791,151 @@ public sealed class MainWindow : Window
         // Force master ListBox item templates to re-render badges
         _entriesListBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LoginSummary>(BuildMasterListRow);
 
-        // 3. Re-populate Core Manager & Settings pages
+        // 3. Re-populate Core Manager, Shortcuts & Settings pages
         PopulateCoreManagerPage(_corePage);
+        PopulateShortcutsPage(_shortcutsPage);
         PopulateSettingsPage(_settingsPage);
 
         // 4. Refresh live state across all panes
         OnControllerStateChanged();
         RenderInspectorPane();
         RefreshCoreLists();
+        RefreshShortcutsPage();
         RefreshSettingsControls();
     }
 
     // =========================================================================
     // Hotkey Recording, Navigation & Lifecycle Sync
     // =========================================================================
-    private void OnWindowPreviewKeyDown(object? sender, KeyEventArgs e)
+    private async void OnWindowPreviewKeyDown(object? sender, KeyEventArgs e)
     {
         _controller.TouchActivity();
 
-        if (!_recordingHotkey) return;
-
-        e.Handled = true;
-        if (e.Key == Key.Escape)
+        if (!string.IsNullOrEmpty(_recordingShortcutActionId))
         {
-            _recordingHotkey = false;
-            _hotkeyFeedbackText.Text = I18n.S("已取消修改快捷键。", "Shortcut change canceled.");
-            RefreshSettingsControls();
+            e.Handled = true;
+            if (e.Key == Key.Escape)
+            {
+                _recordingShortcutActionId = null;
+                SetShortcutsFeedback(I18n.S("已取消录制快捷键。", "Shortcut recording canceled."), isError: false, isRecording: false);
+                RefreshShortcutsPage();
+                return;
+            }
+
+            if (AvaloniaShortcutHelper.IsPureModifierKey(e.Key))
+                return;
+
+            if (!AvaloniaShortcutHelper.TryExtractShortcut(e, out var mods, out uint vk))
+            {
+                SetShortcutsFeedback(
+                    I18n.S(
+                        "请至少按住一个修饰键（Ctrl / Alt / Shift / Win）并搭配普通按键。",
+                        "Please hold at least one modifier key (Ctrl / Alt / Shift / Win) with a regular key."),
+                    isError: true,
+                    isRecording: false);
+                return;
+            }
+
+            string targetActionId = _recordingShortcutActionId!;
+            _recordingShortcutActionId = null;
+            string attemptedLabel = Preferences.FormatHotkey(mods, vk);
+            bool updated = _controller.TryChangeShortcut(targetActionId, mods, vk, out var err);
+            if (updated)
+            {
+                var def = ShortcutCatalog.Find(targetActionId);
+                SetShortcutsFeedback(
+                    I18n.Format("已将「{0}」快捷键更新为 {1}。", "Updated '{0}' shortcut to {1}.", def?.DisplayTitle ?? targetActionId, attemptedLabel),
+                    isError: false,
+                    isRecording: false);
+            }
+            else
+            {
+                SetShortcutsFeedback(err ?? I18n.S("无法更新快捷键。", "Unable to update shortcut."), isError: true, isRecording: false);
+            }
+            RefreshShortcutsPage();
             return;
         }
 
-        // Ignore pure modifier presses while user is still holding Ctrl/Alt/Shift
-        if (e.Key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
-            or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
+        // Main Window customizable shortcuts (ignored while a modal dialog is open)
+        if (_activeSensitiveDialog is { IsVisible: true })
+            return;
+
+        var prefs = _controller.Preferences;
+        if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.MainSearch), e))
         {
+            e.Handled = true;
+            SwitchPage(0);
+            if (_controller.IsUnlocked)
+            {
+                _vaultSearchBox.Focus();
+                _vaultSearchBox.SelectAll();
+            }
             return;
         }
 
-        var mods = HotkeyModifiers.None;
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) mods |= HotkeyModifiers.Control;
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Alt)) mods |= HotkeyModifiers.Alt;
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) mods |= HotkeyModifiers.Shift;
-        if (e.KeyModifiers.HasFlag(KeyModifiers.Meta)) mods |= HotkeyModifiers.Win;
-
-        uint vk = MapAvaloniaKeyToWin32Vk(e.Key);
-        if (mods == HotkeyModifiers.None || vk == 0)
+        if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.MainNewEntry), e))
         {
-            _hotkeyFeedbackText.Text = I18n.S(
-                "请至少按住一个修饰键（Ctrl / Alt / Shift / Win）并搭配普通按键。",
-                "Please hold at least one modifier key (Ctrl / Alt / Shift / Win) with a regular key.");
+            if (_controller.IsUnlocked && !_controller.IsBusy)
+            {
+                e.Handled = true;
+                await OpenEntryEditorAsync(existing: null);
+            }
             return;
         }
 
-        _recordingHotkey = false;
-        string attemptedLabel = Preferences.FormatHotkey(mods, vk);
-        bool registered = _controller.TryChangeGlobalHotkey(mods, vk);
-        if (registered)
+        if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.MainSyncVault), e))
         {
-            _hotkeyFeedbackText.Text = I18n.Format("已成功切换全局快捷键为 {0}。", "Global shortcut changed to {0}.", attemptedLabel);
+            if (_controller.IsUnlocked && !_controller.IsBusy)
+            {
+                e.Handled = true;
+                await _controller.SyncVaultAsync();
+            }
+            return;
         }
-        else
+
+        if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.MainLockVault), e))
         {
-            _hotkeyFeedbackText.Text = I18n.Format(
-                "组合键 {0} 已被其他程序占用，已自动保留原快捷键 {1}。",
-                "Shortcut {0} is in use by another app; kept previous shortcut {1}.",
-                attemptedLabel,
-                _controller.Preferences.HotkeyLabel);
+            if (_controller.IsUnlocked)
+            {
+                e.Handled = true;
+                _controller.LockVault(I18n.S("已通过快捷键锁定保管库。", "Vault locked via keyboard shortcut."), Clipboard);
+            }
+            return;
         }
-        RefreshSettingsControls();
+
+        if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.MainPasswordGenerator), e))
+        {
+            e.Handled = true;
+            await OpenPasswordGeneratorAsync();
+        }
     }
-
-    private static uint MapAvaloniaKeyToWin32Vk(Key key) => key switch
-    {
-        Key.Space => 0x20,
-        Key.Tab => 0x09,
-        Key.Enter => 0x0D,
-        Key.OemTilde => 0xC0,
-        Key.OemMinus => 0xBD,
-        Key.OemPlus => 0xBB,
-        Key.OemOpenBrackets => 0xDB,
-        Key.OemCloseBrackets => 0xDD,
-        Key.OemPipe => 0xDC,
-        Key.OemSemicolon => 0xBA,
-        Key.OemQuotes => 0xDE,
-        Key.OemComma => 0xBC,
-        Key.OemPeriod => 0xBE,
-        Key.OemQuestion => 0xBF,
-        >= Key.D0 and <= Key.D9 => (uint)('0' + (key - Key.D0)),
-        >= Key.A and <= Key.Z => (uint)('A' + (key - Key.A)),
-        >= Key.F1 and <= Key.F12 => (uint)(0x70 + (key - Key.F1)),
-        _ => 0
-    };
 
     private void SwitchPage(int index)
     {
+        if (_activePageIndex != index && _recordingShortcutActionId != null)
+        {
+            _recordingShortcutActionId = null;
+            if (_shortcutsFeedbackBanner != null) _shortcutsFeedbackBanner.IsVisible = false;
+        }
+
         _activePageIndex = index;
         _vaultPage.IsVisible = index == 0;
         _corePage.IsVisible = index == 1;
-        _settingsPage.IsVisible = index == 2;
+        _shortcutsPage.IsVisible = index == 2;
+        _settingsPage.IsVisible = index == 3;
 
         _navVaultBtn.Classes.Set("active", index == 0);
         _navCoreBtn.Classes.Set("active", index == 1);
-        _navSettingsBtn.Classes.Set("active", index == 2);
+        _navShortcutsBtn.Classes.Set("active", index == 2);
+        _navSettingsBtn.Classes.Set("active", index == 3);
         _navVaultBtn.Background = index == 0 ? UiPalette.RailActiveBg : Brushes.Transparent;
         _navCoreBtn.Background = index == 1 ? UiPalette.RailActiveBg : Brushes.Transparent;
-        _navSettingsBtn.Background = index == 2 ? UiPalette.RailActiveBg : Brushes.Transparent;
+        _navShortcutsBtn.Background = index == 2 ? UiPalette.RailActiveBg : Brushes.Transparent;
+        _navSettingsBtn.Background = index == 3 ? UiPalette.RailActiveBg : Brushes.Transparent;
 
         if (index == 1) RefreshCoreLists();
-        if (index == 2) RefreshSettingsControls();
+        if (index == 2) RefreshShortcutsPage();
+        if (index == 3) RefreshSettingsControls();
     }
 
     private async Task PrimaryAccountOrUnlockActionAsync()
@@ -2793,6 +3203,8 @@ public sealed class MainWindow : Window
         if (_activePageIndex == 1)
             RefreshCoreLists();
         if (_activePageIndex == 2)
+            RefreshShortcutsPage();
+        if (_activePageIndex == 3)
             RefreshSettingsControls();
     }
 

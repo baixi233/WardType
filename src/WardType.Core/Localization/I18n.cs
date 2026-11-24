@@ -932,6 +932,48 @@ public static class I18n
         Seed("bw 的 macOS 代码签名发布者与 Bitwarden Inc. 不符，核心已拒绝安装。",
             "bw macOS code signing authority does not match Bitwarden Inc.; installation refused.",
             "bw の macOS 署名発行者が Bitwarden Inc. と一致しないため、インストールを中止しました。");
+
+        // Shortcut Manager Page
+        Seed("快捷键", "Shortcuts", "ショートカット");
+        Seed("快捷键管理", "Shortcut Manager", "ショートカット管理");
+        Seed("全部恢复默认", "Reset All Defaults", "すべて既定に戻す");
+        Seed("集中查看、自定义与重置全局唤起、快捷填充面板与主窗口的全部快捷键；支持冲突自动检测。",
+            "View, customize, and reset all Global, Quick Access, and Main Window shortcuts in one place with automatic conflict checks.",
+            "グローバル起動・クイック入力パネル・メインウィンドウの全ショートカットを一元管理し、競合を自動検出します。");
+        Seed("全局系统快捷键", "Global System Shortcut", "グローバルシステムショートカット");
+        Seed("在任意桌面软件前台按下均可唤起，与其他软件冲突时会自动保留原热键。",
+            "Active system-wide across all apps; automatically rolls back if occupied by another app.",
+            "どのデスクトップアプリからでも起動可能。他アプリと競合時は元のキーを自動保持します。");
+        Seed("快捷填充面板快捷键", "Quick Access Panel Shortcuts", "クイック入力パネルのショートカット");
+        Seed("在 Spotlight 快捷填充面板打开时生效，点击右侧按键块即可直接录制修改。",
+            "Active while Quick Access is open. Click any shortcut badge on the right to record a new key combo.",
+            "クイック入力パネル表示中に有効です。右側のキー表示をクリックして変更できます。");
+        Seed("主窗口效率快捷键", "Main Window Shortcuts", "メインウィンドウのショートカット");
+        Seed("在 WardType 主界面聚焦时生效，加快搜索、新建、同步与锁定操作。",
+            "Active while the WardType main window is focused for faster search, sync, and locking.",
+            "WardType メインウィンドウがアクティブな時に有効です。検索・新規・同期・ロックを高速化します。");
+        Seed("固定导航键：", "Fixed navigation: ", "固定ナビゲーションキー：");
+        Seed("智能填充", "Smart Fill", "スマート入力");
+        Seed("切换候选", "Select Item", "候補を選択");
+        Seed("关闭 / 中止填充", "Close / Abort", "閉じる / 中止");
+        Seed("已生效", "Active", "有効");
+        Seed("被占用", "Conflict", "競合");
+        Seed("重置", "Reset", "リセット");
+        Seed("按下新组合键 (Esc 取消)…", "Press keys (Esc to cancel)…", "キーを入力 (Esc でキャンセル)…");
+        Seed("已取消录制快捷键。", "Shortcut recording canceled.", "ショートカットの録音をキャンセルしました。");
+        Seed("所有快捷键已恢复默认设置。", "All shortcuts have been restored to defaults.", "すべてのショートカットを既定値に戻しました。");
+        Seed("唤起全局快捷填充面板", "Open Global Quick Access Panel", "グローバルクイック入力を開く");
+        Seed("填充并自动回车提交", "Fill & Submit (Append Enter)", "入力して Enter 送信");
+        Seed("仅填充用户名", "Type Username Only", "ユーザー名のみ入力");
+        Seed("仅填充密码", "Type Password Only", "パスワードのみ入力");
+        Seed("仅填充动态验证码 (TOTP)", "Type 2FA TOTP Code Only", "2FA ワンタイムコード (TOTP) のみ入力");
+        Seed("安全复制密码（限时清空）", "Ephemeral Secure Copy Password", "パスワードを安全コピー（自動消去）");
+        Seed("关联当前窗口为桌面规则", "Bind Current Window as Desktop Rule", "現在のウィンドウをデスクトップルールに関連付け");
+        Seed("聚焦保管库搜索框", "Focus Vault Search", "保管庫検索にフォーカス");
+        Seed("新建登录条目", "New Login Item", "ログイン項目を新規作成");
+        Seed("立即同步保管库", "Sync Vault Now", "今すぐ保管庫を同期");
+        Seed("立即锁定保管库", "Lock Vault Immediately", "今すぐ保管庫をロック");
+        Seed("打开密码生成器", "Open Password Generator", "パスワード生成器を開く");
     }
 
     private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>

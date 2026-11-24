@@ -25,8 +25,8 @@
 
 ## ✨ Key Features
 
-- **⚡ Spotlight-Grade Global Quick Access Panel**
-  - Press the global hotkey (default `Ctrl + Alt + Space`, with interactive hotkey recording and automatic conflict rollback) to immediately capture the foreground target window and input focus.
+- **⚡ Spotlight-Grade Global Quick Access Panel & Centralized Shortcut Manager**
+  - Press the global hotkey (default `Ctrl + Alt + Space`) to immediately capture the foreground target window and input focus, or manage **every Global, Quick Access, and Main Window shortcut** from the dedicated **Shortcuts** page with interactive key recording, automatic conflict detection/rollback, and one-click reset.
   - Automatically extracts the target process icon, executable name, and window title, prioritizing matched entries with a pure keyboard workflow:
     - `Enter`: Smart Fill (default `Username → Tab → Password`, or the rule's custom keystroke sequence)
     - `Ctrl + Enter`: Fill and automatically press `Enter` to submit login

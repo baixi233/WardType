@@ -44,6 +44,11 @@ public sealed class Preferences
 
     public Dictionary<string, string> Bindings { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// User-customized in-app shortcuts keyed by <see cref="ShortcutIds"/> (only non-default overrides are stored).
+    /// </summary>
+    public Dictionary<string, ShortcutBinding> Shortcuts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     [JsonIgnore]
     public HotkeyModifiers Modifiers
     {
@@ -220,7 +225,83 @@ public sealed class Preferences
         Bindings = new Dictionary<string, string>(
             Bindings ?? new Dictionary<string, string>(),
             StringComparer.OrdinalIgnoreCase);
+
+        var cleanShortcuts = new Dictionary<string, ShortcutBinding>(StringComparer.OrdinalIgnoreCase);
+        if (Shortcuts != null)
+        {
+            foreach (var kv in Shortcuts)
+            {
+                if (ShortcutCatalog.Find(kv.Key) != null && kv.Value is { IsValid: true })
+                {
+                    cleanShortcuts[kv.Key] = new ShortcutBinding(kv.Value.Modifiers, kv.Value.VirtualKey);
+                }
+            }
+        }
+        Shortcuts = cleanShortcuts;
     }
+
+    public ShortcutBinding GetShortcut(string actionId)
+    {
+        if (string.Equals(actionId, ShortcutIds.GlobalQuickAccess, StringComparison.OrdinalIgnoreCase))
+            return new ShortcutBinding(Modifiers, HotkeyVirtualKey);
+
+        if (Shortcuts.TryGetValue(actionId, out var custom) && custom is { IsValid: true })
+            return new ShortcutBinding(custom.Modifiers, custom.VirtualKey);
+
+        var def = ShortcutCatalog.Find(actionId);
+        return def != null ? def.DefaultBinding : new ShortcutBinding();
+    }
+
+    public string GetShortcutLabel(string actionId, bool? macStyle = null)
+    {
+        if (string.Equals(actionId, ShortcutIds.GlobalQuickAccess, StringComparison.OrdinalIgnoreCase))
+            return FormatHotkey(Modifiers, HotkeyVirtualKey, macStyle);
+
+        return GetShortcut(actionId).FormatLabel(macStyle);
+    }
+
+    public bool IsShortcutCustomized(string actionId)
+    {
+        var def = ShortcutCatalog.Find(actionId);
+        if (def == null) return false;
+        var active = GetShortcut(actionId);
+        return active.Modifiers != def.DefaultModifiers || active.VirtualKey != def.DefaultVirtualKey;
+    }
+
+    public bool HasAnyCustomizedShortcut() =>
+        ShortcutCatalog.All.Any(d => IsShortcutCustomized(d.Id));
+
+    public ShortcutDefinition? FindConflictingShortcut(string actionId, HotkeyModifiers modifiers, uint virtualKey)
+    {
+        var targetDef = ShortcutCatalog.Find(actionId);
+        if (targetDef == null || targetDef.Scope == ShortcutScope.Global)
+            return null;
+
+        foreach (var peer in ShortcutCatalog.GetByScope(targetDef.Scope))
+        {
+            if (string.Equals(peer.Id, actionId, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (GetShortcut(peer.Id).Matches(modifiers, virtualKey))
+                return peer;
+        }
+
+        return null;
+    }
+
+    public void SetAppShortcut(string actionId, HotkeyModifiers modifiers, uint virtualKey)
+    {
+        var def = ShortcutCatalog.Find(actionId);
+        if (def == null || def.Scope == ShortcutScope.Global) return;
+
+        if (modifiers == def.DefaultModifiers && virtualKey == def.DefaultVirtualKey)
+            Shortcuts.Remove(actionId);
+        else
+            Shortcuts[actionId] = new ShortcutBinding(modifiers, virtualKey);
+    }
+
+    public void ResetAppShortcut(string actionId) => Shortcuts.Remove(actionId);
+
+    public void ResetAllAppShortcuts() => Shortcuts.Clear();
 
     public static string FormatHotkey(HotkeyModifiers modifiers, uint virtualKey, bool? macStyle = null)
     {

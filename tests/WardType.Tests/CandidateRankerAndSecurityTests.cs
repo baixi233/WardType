@@ -293,4 +293,62 @@ public sealed class CandidateRankerAndSecurityTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
         }
     }
+
+    [Fact]
+    public void ShortcutCatalog_And_Preferences_Manage_Conflicts_Persistence_And_Reset()
+    {
+        // Every default shortcut must be valid and have zero intra-scope collisions
+        var fresh = new WardType.Core.Configuration.Preferences();
+        foreach (var def in WardType.Core.Configuration.ShortcutCatalog.All)
+        {
+            var binding = fresh.GetShortcut(def.Id);
+            Assert.True(binding.IsValid, $"Default shortcut {def.Id} must be valid.");
+            Assert.False(fresh.IsShortcutCustomized(def.Id));
+            Assert.Null(fresh.FindConflictingShortcut(def.Id, binding.Modifiers, binding.VirtualKey));
+        }
+
+        // Same-scope conflict detection: QuickTypePassword defaults to Ctrl+P, so binding QuickTypeUsername to Ctrl+P conflicts!
+        var conflict = fresh.FindConflictingShortcut(
+            WardType.Core.Configuration.ShortcutIds.QuickTypeUsername,
+            WardType.Core.Configuration.HotkeyModifiers.Control,
+            0x50); // P
+        Assert.NotNull(conflict);
+        Assert.Equal(WardType.Core.Configuration.ShortcutIds.QuickTypePassword, conflict!.Id);
+
+        // Different scope (MainWindow vs QuickAccess) should NOT conflict
+        var crossScope = fresh.FindConflictingShortcut(
+            WardType.Core.Configuration.ShortcutIds.MainSearch,
+            WardType.Core.Configuration.HotkeyModifiers.Control,
+            0x50); // Ctrl+P is in QuickAccess, not MainWindow
+        Assert.Null(crossScope);
+
+        // Save & reload customized shortcut
+        string tempDir = Path.Combine(Path.GetTempPath(), "vt-shortcuts-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string settingsPath = Path.Combine(tempDir, "settings.json");
+            fresh.SetAppShortcut(
+                WardType.Core.Configuration.ShortcutIds.QuickCopyPassword,
+                WardType.Core.Configuration.HotkeyModifiers.Control | WardType.Core.Configuration.HotkeyModifiers.Alt,
+                0x43); // Ctrl+Alt+C
+            Assert.True(fresh.IsShortcutCustomized(WardType.Core.Configuration.ShortcutIds.QuickCopyPassword));
+            Assert.True(fresh.HasAnyCustomizedShortcut());
+            fresh.Save(settingsPath);
+
+            var reloaded = WardType.Core.Configuration.Preferences.Load(settingsPath);
+            var loadedBinding = reloaded.GetShortcut(WardType.Core.Configuration.ShortcutIds.QuickCopyPassword);
+            Assert.Equal(WardType.Core.Configuration.HotkeyModifiers.Control | WardType.Core.Configuration.HotkeyModifiers.Alt, loadedBinding.Modifiers);
+            Assert.Equal((uint)0x43, loadedBinding.VirtualKey);
+
+            // Reset single shortcut back to default
+            reloaded.ResetAppShortcut(WardType.Core.Configuration.ShortcutIds.QuickCopyPassword);
+            Assert.False(reloaded.IsShortcutCustomized(WardType.Core.Configuration.ShortcutIds.QuickCopyPassword));
+            Assert.False(reloaded.HasAnyCustomizedShortcut());
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
+    }
 }

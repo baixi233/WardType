@@ -10,6 +10,7 @@ using WardType.App.Platform.Windows;
 using WardType.App.Services;
 using WardType.App.UI;
 using WardType.Core.AutoType;
+using WardType.Core.Configuration;
 using WardType.Core.Localization;
 using WardType.Core.Platform;
 using WardType.Core.Rules;
@@ -338,13 +339,21 @@ public sealed class QuickAccessWindow : Window
             Child = new Grid { Children = { _candidatesList, _emptyResultsText } }
         };
 
+        var prefs = controller.Preferences;
+        string fillSubmitKey = prefs.GetShortcutLabel(ShortcutIds.QuickFillSubmit);
+        string userKey = prefs.GetShortcutLabel(ShortcutIds.QuickTypeUsername);
+        string passKey = prefs.GetShortcutLabel(ShortcutIds.QuickTypePassword);
+        string totpKey = prefs.GetShortcutLabel(ShortcutIds.QuickTypeTotp);
+        string copyKey = prefs.GetShortcutLabel(ShortcutIds.QuickCopyPassword);
+        string bindKey = prefs.GetShortcutLabel(ShortcutIds.QuickBindRule);
+
         _presetCombo = new ComboBox { Width = 192, Height = 34 };
         _presetCombo.Items.Add(I18n.S("智能填充（用户 → 密码）", "Smart Fill (User → Pass)"));
         _presetCombo.Items.Add(I18n.S("填充并登录（附 Enter）", "Fill & Submit (Enter)"));
-        _presetCombo.Items.Add(I18n.S("只填用户名 (Ctrl+U)", "Username Only (Ctrl+U)"));
-        _presetCombo.Items.Add(I18n.S("只填密码 (Ctrl+P)", "Password Only (Ctrl+P)"));
-        _presetCombo.Items.Add(I18n.S("只填验证码 (Ctrl+T)", "TOTP Only (Ctrl+T)"));
-        _presetCombo.SelectedIndex = controller.Preferences.AutoSubmitEnter ? 1 : 0;
+        _presetCombo.Items.Add(I18n.Format("只填用户名 ({0})", "Username Only ({0})", userKey));
+        _presetCombo.Items.Add(I18n.Format("只填密码 ({0})", "Password Only ({0})", passKey));
+        _presetCombo.Items.Add(I18n.Format("只填验证码 ({0})", "TOTP Only ({0})", totpKey));
+        _presetCombo.SelectedIndex = prefs.AutoSubmitEnter ? 1 : 0;
 
         _rememberLocalCheck = new CheckBox
         {
@@ -354,19 +363,22 @@ public sealed class QuickAccessWindow : Window
         };
 
         _bindWindowRuleBtn = UiControls.ActionButton(I18n.S("关联窗口", "Bind App"), UiIcons.Crosshair, padding: new Thickness(10, 6));
-        ToolTip.SetTip(_bindWindowRuleBtn, I18n.S(
-            "把当前捕获的窗口添加为该条目的同步桌面规则 (Ctrl+B)",
-            "Bind current window as a synced desktop rule for this item (Ctrl+B)"));
+        ToolTip.SetTip(_bindWindowRuleBtn, I18n.Format(
+            "把当前捕获的窗口添加为该条目的同步桌面规则 ({0})",
+            "Bind current window as a synced desktop rule for this item ({0})",
+            bindKey));
         _bindWindowRuleBtn.Click += async (_, _) => await OpenBindRuleEditorAsync();
 
         _copyPasswordBtn = UiControls.ActionButton(I18n.S("复制密码", "Copy Pass"), UiIcons.Copy, padding: new Thickness(10, 6));
-        ToolTip.SetTip(_copyPasswordBtn, I18n.S(
-            $"复制密码并在 {controller.Preferences.ClipboardClearSeconds} 秒后自动清空剪贴板 (Ctrl+Shift+C)",
-            $"Copy password and auto-clear clipboard after {controller.Preferences.ClipboardClearSeconds}s (Ctrl+Shift+C)"));
+        ToolTip.SetTip(_copyPasswordBtn, I18n.Format(
+            "复制密码并在 {0} 秒后自动清空剪贴板 ({1})",
+            "Copy password and auto-clear clipboard after {0}s ({1})",
+            prefs.ClipboardClearSeconds,
+            copyKey));
         _copyPasswordBtn.Click += async (_, _) => await CopySelectedSecretAsync(copyPassword: true);
 
         _fillPrimaryBtn = UiControls.ActionButton(I18n.S("立即填充 ↵", "Autofill ↵"), UiIcons.Bolt, primary: true, padding: new Thickness(15, 7));
-        _fillPrimaryBtn.Click += async (_, _) => await TriggerSelectedFillAsync((FillPreset)_presetCombo.SelectedIndex);
+        _fillPrimaryBtn.Click += async (_, _) => await TriggerSelectedFillAsync((FillPreset)Math.Clamp(_presetCombo.SelectedIndex, 0, 4));
 
         var controlsRow = new Grid
         {
@@ -386,11 +398,13 @@ public sealed class QuickAccessWindow : Window
 
         var shortcutHintBar = new TextBlock
         {
-            Text = I18n.S(
-                "快捷键：↵ 智能填充  ·  Ctrl+↵ 填充并提交  ·  Ctrl+U 用户名  ·  Ctrl+P 密码  ·  Ctrl+T 验证码  ·  Ctrl+B 绑定窗口",
-                "Shortcuts: ↵ Fill  ·  Ctrl+↵ Fill & Submit  ·  Ctrl+U User  ·  Ctrl+P Pass  ·  Ctrl+T TOTP  ·  Ctrl+B Bind Rule"),
+            Text = I18n.Format(
+                "快捷键：↵ 智能填充  ·  {0} 提交  ·  {1} 用户名  ·  {2} 密码  ·  {3} 验证码  ·  {4} 绑定窗口",
+                "Shortcuts: ↵ Fill  ·  {0} Submit  ·  {1} User  ·  {2} Pass  ·  {3} TOTP  ·  {4} Bind",
+                fillSubmitKey, userKey, passKey, totpKey, bindKey),
             FontSize = 11,
-            Foreground = UiPalette.InkMuted
+            Foreground = UiPalette.InkMuted,
+            TextTrimming = TextTrimming.CharacterEllipsis
         };
 
         _unlockedPane = new StackPanel
@@ -674,47 +688,53 @@ public sealed class QuickAccessWindow : Window
             return;
         }
 
-        bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control) ||
-                    (OperatingSystem.IsMacOS() && e.KeyModifiers.HasFlag(KeyModifiers.Meta));
-        bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        if (SelectedCandidate == null) return;
 
-        if (e.Key == Key.Enter && SelectedCandidate != null)
+        var prefs = _controller.Preferences;
+
+        if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.QuickFillSubmit), e))
         {
             e.Handled = true;
-            var preset = ctrl ? FillPreset.FillAndSubmit : (FillPreset)Math.Clamp(_presetCombo.SelectedIndex, 0, 4);
-            await TriggerSelectedFillAsync(preset);
+            await TriggerSelectedFillAsync(FillPreset.FillAndSubmit);
             return;
         }
 
-        if (ctrl && !shift && e.Key == Key.U && SelectedCandidate != null)
+        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None)
+        {
+            e.Handled = true;
+            await TriggerSelectedFillAsync((FillPreset)Math.Clamp(_presetCombo.SelectedIndex, 0, 4));
+            return;
+        }
+
+        if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.QuickTypeUsername), e))
         {
             e.Handled = true;
             await TriggerSelectedFillAsync(FillPreset.UsernameOnly);
             return;
         }
 
-        if (ctrl && !shift && e.Key == Key.P && SelectedCandidate != null)
+        if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.QuickTypePassword), e))
         {
             e.Handled = true;
             await TriggerSelectedFillAsync(FillPreset.PasswordOnly);
             return;
         }
 
-        if (ctrl && !shift && e.Key == Key.T && SelectedCandidate != null)
+        if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.QuickTypeTotp), e))
         {
             e.Handled = true;
             await TriggerSelectedFillAsync(FillPreset.TotpOnly);
             return;
         }
 
-        if (ctrl && shift && e.Key == Key.C && SelectedCandidate != null)
+        if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.QuickCopyPassword), e))
         {
             e.Handled = true;
             await CopySelectedSecretAsync(copyPassword: true);
             return;
         }
 
-        if (ctrl && !shift && e.Key == Key.B && SelectedCandidate != null)
+        if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.QuickBindRule), e))
         {
             e.Handled = true;
             await OpenBindRuleEditorAsync();

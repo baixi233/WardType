@@ -133,6 +133,91 @@ public sealed class AppController : IDisposable
         return true;
     }
 
+    public bool TryChangeShortcut(string actionId, HotkeyModifiers modifiers, uint virtualKey, out string? errorMessage)
+    {
+        errorMessage = null;
+        var def = ShortcutCatalog.Find(actionId);
+        if (def == null)
+        {
+            errorMessage = I18n.S("未知的快捷键操作项。", "Unknown shortcut action.");
+            return false;
+        }
+
+        if (modifiers == HotkeyModifiers.None || virtualKey == 0)
+        {
+            errorMessage = I18n.S(
+                "请至少按住一个修饰键（Ctrl / Alt / Shift / Win）并搭配普通按键。",
+                "Please hold at least one modifier key (Ctrl / Alt / Shift / Win) with a regular key.");
+            return false;
+        }
+
+        string label = Preferences.FormatHotkey(modifiers, virtualKey);
+
+        if (def.Scope == ShortcutScope.Global)
+        {
+            if (TryChangeGlobalHotkey(modifiers, virtualKey))
+                return true;
+
+            errorMessage = I18n.Format(
+                "组合键 {0} 已被其他程序占用，已自动保留原快捷键 {1}。",
+                "Shortcut {0} is in use by another app; kept previous shortcut {1}.",
+                label,
+                Preferences.HotkeyLabel);
+            return false;
+        }
+
+        var conflict = Preferences.FindConflictingShortcut(actionId, modifiers, virtualKey);
+        if (conflict != null)
+        {
+            errorMessage = I18n.Format(
+                "快捷键 {0} 与同一作用域下的「{1}」冲突，请更换其他组合键。",
+                "Shortcut {0} conflicts with '{1}' in the same scope. Choose another combination.",
+                label,
+                conflict.DisplayTitle);
+            return false;
+        }
+
+        Preferences.SetAppShortcut(actionId, modifiers, virtualKey);
+        Preferences.Save();
+        ReportStatus(I18n.Format("已将「{0}」快捷键更新为 {1}。", "Updated '{0}' shortcut to {1}.", def.DisplayTitle, label));
+        StateChanged?.Invoke();
+        return true;
+    }
+
+    public bool TryResetShortcut(string actionId, out string? errorMessage)
+    {
+        errorMessage = null;
+        var def = ShortcutCatalog.Find(actionId);
+        if (def == null) return false;
+
+        return TryChangeShortcut(actionId, def.DefaultModifiers, def.DefaultVirtualKey, out errorMessage);
+    }
+
+    public bool ResetAllShortcuts(out string? warningMessage)
+    {
+        warningMessage = null;
+        Preferences.ResetAllAppShortcuts();
+
+        var globalDef = ShortcutCatalog.Find(ShortcutIds.GlobalQuickAccess)!;
+        bool globalOk = TryChangeGlobalHotkey(globalDef.DefaultModifiers, globalDef.DefaultVirtualKey);
+        Preferences.Save();
+
+        if (!globalOk)
+        {
+            warningMessage = I18n.Format(
+                "应用内快捷键已全部恢复默认，但默认全局快捷键 {0} 当前被其他程序占用。",
+                "In-app shortcuts restored to defaults, but default global shortcut {0} is currently occupied by another app.",
+                globalDef.DefaultBinding.FormatLabel());
+            ReportStatus(warningMessage);
+            StateChanged?.Invoke();
+            return false;
+        }
+
+        ReportStatus(I18n.S("所有快捷键已恢复默认设置。", "All shortcuts have been restored to defaults."));
+        StateChanged?.Invoke();
+        return true;
+    }
+
     public void ChangeLanguage(string languageCode)
     {
         Preferences.Language = I18n.NormalizeCode(languageCode);
