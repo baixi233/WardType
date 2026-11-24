@@ -57,4 +57,10 @@ if ($running) {
     -o $output --nologo
 if ($LASTEXITCODE -ne 0) { throw 'WardType publish failed.' }
 
-Get-Item -LiteralPath (Join-Path $output 'WardType.exe') | Select-Object FullName, Length, LastWriteTime
+& $targetExe --export-locales
+$localesDir = Join-Path $output 'locales'
+$zipPath = Join-Path $output 'WardType-1.0.0-win-x64.zip'
+if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+Compress-Archive -Path $targetExe, $localesDir -DestinationPath $zipPath -Force
+
+Get-Item -LiteralPath $targetExe, $zipPath | Select-Object FullName, Length, LastWriteTime

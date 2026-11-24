@@ -1,0 +1,98 @@
+using System.Globalization;
+using System.Text;
+using WardType.Core.Localization;
+using Xunit;
+
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace WardType.Tests;
+
+public sealed class I18nLanguagePackTests
+{
+    [Fact]
+    public void Auto_Mode_Detects_Common_System_Languages_And_Switches_Live()
+    {
+        try
+        {
+            I18n.ResetToBuiltInPacks();
+
+            I18n.Configure(I18n.AutoCode, new CultureInfo("zh-CN"));
+            Assert.Equal(I18n.ZhCnCode, I18n.ActiveCode);
+            Assert.Equal("保管库", I18n.S("保管库", "Vault"));
+
+            I18n.Configure(I18n.AutoCode, new CultureInfo("zh-TW"));
+            Assert.Equal(I18n.ZhTwCode, I18n.ActiveCode);
+            Assert.Equal("保管庫", I18n.S("保管库", "Vault"));
+
+            I18n.Configure(I18n.AutoCode, new CultureInfo("en-US"));
+            Assert.Equal(I18n.EnUsCode, I18n.ActiveCode);
+            Assert.Equal("Vault", I18n.S("保管库", "Vault"));
+
+            I18n.Configure(I18n.AutoCode, new CultureInfo("ja-JP"));
+            Assert.Equal(I18n.JaJpCode, I18n.ActiveCode);
+            Assert.Equal("保管庫 (Vault)", I18n.S("保管库", "Vault"));
+        }
+        finally
+        {
+            I18n.ResetToBuiltInPacks();
+            I18n.Configure(I18n.ZhCnCode);
+        }
+    }
+
+    [Fact]
+    public void Exports_BuiltIn_SingleLanguage_Packs_And_Loads_Custom_External_Pack()
+    {
+        string tempLocalesDir = Path.Combine(Path.GetTempPath(), "vt-locales-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            I18n.ResetToBuiltInPacks();
+
+            // 1. Export the 4 default built-in common single-language packs
+            var exported = I18n.ExportDefaultLanguagePacks(tempLocalesDir, overwrite: true);
+            Assert.Equal(4, exported.Count);
+            Assert.True(File.Exists(Path.Combine(tempLocalesDir, "zh-CN.json")));
+            Assert.True(File.Exists(Path.Combine(tempLocalesDir, "zh-TW.json")));
+            Assert.True(File.Exists(Path.Combine(tempLocalesDir, "en-US.json")));
+            Assert.True(File.Exists(Path.Combine(tempLocalesDir, "ja-JP.json")));
+
+            // 2. Drop a standalone custom single-language pack (German: de-DE.json) into locales/
+            string dePackPath = Path.Combine(tempLocalesDir, "de-DE.json");
+            string deJson = """
+            {
+              "code": "de-DE",
+              "name": "Deutsch (German)",
+              "translations": {
+                "保管库": "Tresor",
+                "核心管理": "CLI-Verwaltung",
+                "偏好设置": "Einstellungen",
+                "{0} 条登录记录": "{0} Anmeldungen"
+              }
+            }
+            """;
+            File.WriteAllText(dePackPath, deJson, new UTF8Encoding(false));
+
+            int loaded = I18n.LoadExternalLanguagePacks(tempLocalesDir, notify: false);
+            Assert.Equal(5, loaded); // 4 exported defaults + 1 custom de-DE.json
+
+            var options = I18n.GetSupportedOptions();
+            Assert.Contains(options, o => o.Code == "de-DE" && o.NativeLabel.Contains("Deutsch"));
+
+            // 3. Auto-detection matches external pack when OS culture is de-DE or de-AT
+            I18n.Configure(I18n.AutoCode, new CultureInfo("de-AT"));
+            Assert.Equal("de-DE", I18n.ActiveCode);
+            Assert.Equal("Tresor", I18n.S("保管库", "Vault"));
+            Assert.Equal("CLI-Verwaltung", I18n.S("核心管理", "Core CLI"));
+            Assert.Equal("12 Anmeldungen", I18n.Format("{0} 条登录记录", "{0} logins", 12));
+
+            // Untranslated keys in custom pack cleanly fall back to English (en-US)
+            Assert.Equal("Ready", I18n.S("就绪", "Ready"));
+        }
+        finally
+        {
+            I18n.ResetToBuiltInPacks();
+            I18n.Configure(I18n.ZhCnCode);
+            if (Directory.Exists(tempLocalesDir))
+                Directory.Delete(tempLocalesDir, recursive: true);
+        }
+    }
+}

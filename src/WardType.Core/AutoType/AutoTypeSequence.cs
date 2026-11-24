@@ -1,4 +1,5 @@
 using System.Text;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 
 namespace WardType.Core.AutoType;
@@ -165,18 +166,18 @@ public static class AutoTypeSequence
             string upper = rawToken.ToUpperInvariant();
             if (upper == "USERNAME" || upper == "USER")
             {
-                ValidatePrintableField(credentials.Username, "用户名");
+                ValidatePrintableField(credentials.Username, I18n.S("用户名", "Username"));
                 steps.Add(new TextAutoTypeStep(credentials.Username, IsSensitive: false));
             }
             else if (upper == "PASSWORD" || upper == "PASS")
             {
-                ValidatePrintableField(credentials.Password, "密码");
+                ValidatePrintableField(credentials.Password, I18n.S("密码", "Password"));
                 steps.Add(new TextAutoTypeStep(credentials.Password, IsSensitive: true));
             }
             else if (upper == "TOTP" || upper == "OTP")
             {
                 cachedTotp ??= await credentials.FetchTotpAsync(token).ConfigureAwait(false);
-                ValidatePrintableField(cachedTotp, "验证码 (TOTP)");
+                ValidatePrintableField(cachedTotp, I18n.S("验证码 (TOTP)", "Authenticator Code (TOTP)"));
                 steps.Add(new TextAutoTypeStep(cachedTotp, IsSensitive: false));
             }
             else if (upper == "TAB")
@@ -206,12 +207,16 @@ public static class AutoTypeSequence
     private static void ValidatePrintableField(string value, string fieldName)
     {
         if (string.IsNullOrEmpty(value))
-            throw new AutoTypeException($"该条目的「{fieldName}」为空，请改用其他填充方式或先补充条目内容。");
+            throw new AutoTypeException(I18n.S(
+                $"该条目的「{fieldName}」为空，请改用其他填充方式或先补充条目内容。",
+                $"The '{fieldName}' field is empty on this entry. Choose another fill mode or edit the entry first."));
 
         foreach (char ch in value)
         {
             if (char.IsControl(ch))
-                throw new AutoTypeException($"「{fieldName}」包含控制字符，无法通过模拟键盘输入，请使用安全复制。");
+                throw new AutoTypeException(I18n.S(
+                    $"「{fieldName}」包含控制字符，无法通过模拟键盘输入，请使用安全复制。",
+                    $"'{fieldName}' contains control characters that cannot be typed via keyboard simulation. Use Secure Copy instead."));
         }
     }
 

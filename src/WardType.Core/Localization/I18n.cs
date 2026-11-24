@@ -1,0 +1,882 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace WardType.Core.Localization;
+
+/// <summary>
+/// Resolved language family for built-in fallback rendering when a key is not overridden in an external pack.
+/// </summary>
+public enum ResolvedLanguage
+{
+    ZhCn = 0,
+    ZhTw = 1,
+    EnUs = 2,
+    JaJp = 3,
+    Custom = 4
+}
+
+/// <summary>
+/// Represents a selectable language option in the Preferences UI.
+/// </summary>
+public sealed record LanguageOption(string Code, string NativeLabel, bool IsExternalPack = false);
+
+/// <summary>
+/// Standalone Single-Language Pack JSON schema (<c>locales/&lt;code&gt;.json</c>).
+/// Each language pack is stored in its own JSON file and can be dropped into the <c>locales/</c> directory
+/// to extend WardType with additional languages or customize existing translations.
+/// </summary>
+public sealed class LocalePack
+{
+    [JsonPropertyName("code")]
+    public string Code { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("translations")]
+    public Dictionary<string, string> Translations { get; set; } = new(StringComparer.Ordinal);
+
+    [JsonIgnore]
+    public bool IsBuiltIn { get; set; }
+}
+
+/// <summary>
+/// Extensible single-language-pack internationalization (i18n) engine:
+/// <list type="bullet">
+/// <item><description>Defaults to <c>"auto"</c> (follows current OS UI language via <see cref="CultureInfo.CurrentUICulture"/>).</description></item>
+/// <item><description>Provides 4 common built-in single-language packs out of the box: <c>zh-CN</c> (简体中文), <c>zh-TW</c> (繁體中文), <c>en-US</c> (English), and <c>ja-JP</c> (日本語).</description></item>
+/// <item><description>Loads standalone single-language JSON packs (<c>locales/*.json</c>) for effortless community extension (e.g. <c>de-DE.json</c>, <c>fr-FR.json</c>, <c>ko-KR.json</c>).</description></item>
+/// </list>
+/// </summary>
+public static class I18n
+{
+    public const string AutoCode = "auto";
+    public const string ZhCnCode = "zh-CN";
+    public const string ZhTwCode = "zh-TW";
+    public const string EnUsCode = "en-US";
+    public const string JaJpCode = "ja-JP";
+
+    private static readonly object SyncRoot = new();
+    private static readonly Dictionary<string, LocalePack> Packs = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, (string EnUs, string ZhTw, string JaJp)> BuiltInCatalog = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, string> EnToZhKeyMap = new(StringComparer.Ordinal);
+
+    private static string _configuredCode = AutoCode;
+    private static string _activeCode = ZhCnCode;
+    private static ResolvedLanguage _current = ResolvedLanguage.ZhCn;
+
+    private static readonly JsonSerializerOptions PackJsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    static I18n()
+    {
+        InitializeSeedCatalog();
+        RegisterBuiltInPacksLocked();
+        _activeCode = DetectCodeFromCultureLocked(CultureInfo.CurrentUICulture);
+        _current = MapCodeToFamily(_activeCode);
+    }
+
+    /// <summary>
+    /// Raised whenever the effective language or loaded language packs change so open windows and tray menus hot-reload immediately.
+    /// </summary>
+    public static event Action? LanguageChanged;
+
+    /// <summary>Gets the user's configured preference code (<c>"auto"</c>, <c>"zh-CN"</c>, <c>"en-US"</c>, <c>"ja-JP"</c>, or any custom pack code).</summary>
+    public static string ConfiguredCode
+    {
+        get { lock (SyncRoot) return _configuredCode; }
+    }
+
+    /// <summary>Gets the resolved active language pack code (e.g. <c>"zh-CN"</c>, <c>"en-US"</c>, <c>"zh-TW"</c>, <c>"ja-JP"</c>, <c>"de-DE"</c>).</summary>
+    public static string ActiveCode
+    {
+        get { lock (SyncRoot) return _activeCode; }
+    }
+
+    /// <summary>Gets the active language family enum.</summary>
+    public static ResolvedLanguage Current
+    {
+        get { lock (SyncRoot) return _current; }
+    }
+
+    public static bool IsEnglish => Current is ResolvedLanguage.EnUs or ResolvedLanguage.Custom;
+
+    /// <summary>
+    /// Returns all available language options: System Default (<c>auto</c>), built-in common packs, and any external single-language packs loaded from <c>locales/*.json</c>.
+    /// </summary>
+    public static IReadOnlyList<LanguageOption> GetSupportedOptions()
+    {
+        var list = new List<LanguageOption>
+        {
+            new(AutoCode, S(
+                "跟随系统语言 (Auto)",
+                "System Default (Auto)",
+                "跟隨系統語言 (Auto)"))
+        };
+
+        lock (SyncRoot)
+        {
+            string[] preferredOrder = { ZhCnCode, ZhTwCode, EnUsCode, JaJpCode };
+            foreach (string code in preferredOrder)
+            {
+                if (Packs.TryGetValue(code, out var pack))
+                {
+                    list.Add(new LanguageOption(pack.Code, pack.Name, !pack.IsBuiltIn));
+                }
+            }
+
+            foreach (var pack in Packs.Values
+                         .Where(p => !preferredOrder.Contains(p.Code, StringComparer.OrdinalIgnoreCase))
+                         .OrderBy(p => p.Code, StringComparer.OrdinalIgnoreCase))
+            {
+                list.Add(new LanguageOption(pack.Code, pack.Name, !pack.IsBuiltIn));
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Gets a snapshot of all currently registered single-language packs (built-in + external).
+    /// </summary>
+    public static IReadOnlyList<LocalePack> GetRegisteredPacks()
+    {
+        lock (SyncRoot)
+        {
+            return Packs.Values
+                .Select(p => new LocalePack
+                {
+                    Code = p.Code,
+                    Name = p.Name,
+                    IsBuiltIn = p.IsBuiltIn,
+                    Translations = new Dictionary<string, string>(p.Translations, StringComparer.Ordinal)
+                })
+                .ToList();
+        }
+    }
+
+    /// <summary>
+    /// Normalizes a raw language code to a canonical identifier while preserving custom external language pack codes.
+    /// </summary>
+    public static string NormalizeCode(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return AutoCode;
+
+        string trimmed = code.Trim().Replace('_', '-');
+        if (trimmed.Equals(AutoCode, StringComparison.OrdinalIgnoreCase))
+            return AutoCode;
+
+        if (trimmed.Equals(ZhCnCode, StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("zh-Hans", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("zh-SG", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("zh", StringComparison.OrdinalIgnoreCase))
+            return ZhCnCode;
+
+        if (trimmed.Equals(ZhTwCode, StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("zh-Hant", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("zh-HK", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("zh-MO", StringComparison.OrdinalIgnoreCase))
+            return ZhTwCode;
+
+        if (trimmed.Equals(EnUsCode, StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("en", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("en-GB", StringComparison.OrdinalIgnoreCase))
+            return EnUsCode;
+
+        if (trimmed.Equals(JaJpCode, StringComparison.OrdinalIgnoreCase) ||
+            trimmed.Equals("ja", StringComparison.OrdinalIgnoreCase))
+            return JaJpCode;
+
+        lock (SyncRoot)
+        {
+            foreach (var existing in Packs.Keys)
+            {
+                if (existing.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
+                    return existing;
+            }
+        }
+
+        // Preserve valid BCP-47 style custom language pack codes (e.g. "de-DE", "fr-FR", "ko-KR")
+        if (trimmed.Length is >= 2 and <= 16 && trimmed.All(c => char.IsLetterOrDigit(c) || c == '-'))
+            return trimmed;
+
+        return AutoCode;
+    }
+
+    /// <summary>
+    /// Resolves which registered language pack code matches a given OS <see cref="CultureInfo"/>.
+    /// </summary>
+    public static string DetectCodeFromCulture(CultureInfo? culture)
+    {
+        lock (SyncRoot)
+        {
+            return DetectCodeFromCultureLocked(culture);
+        }
+    }
+
+    /// <summary>
+    /// Resolves the language family for a given OS <see cref="CultureInfo"/>.
+    /// </summary>
+    public static ResolvedLanguage DetectFromCulture(CultureInfo? culture) =>
+        MapCodeToFamily(DetectCodeFromCulture(culture));
+
+    private static string DetectCodeFromCultureLocked(CultureInfo? culture)
+    {
+        if (culture == null || string.IsNullOrWhiteSpace(culture.Name))
+            return EnUsCode;
+
+        string name = culture.Name.Trim();
+
+        // 1. Exact match against any registered pack (including external packs like de-DE, fr-FR, ko-KR)
+        foreach (var packCode in Packs.Keys)
+        {
+            if (packCode.Equals(name, StringComparison.OrdinalIgnoreCase))
+                return packCode;
+        }
+
+        // 2. Chinese script / region disambiguation
+        if (name.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+        {
+            if (name.Contains("TW", StringComparison.OrdinalIgnoreCase) ||
+                name.Contains("HK", StringComparison.OrdinalIgnoreCase) ||
+                name.Contains("MO", StringComparison.OrdinalIgnoreCase) ||
+                name.Contains("Hant", StringComparison.OrdinalIgnoreCase))
+            {
+                return ZhTwCode;
+            }
+            return ZhCnCode;
+        }
+
+        // 3. Two-letter ISO prefix match against registered packs (e.g., "ja" -> "ja-JP", "de" -> "de-DE", "en" -> "en-US")
+        string twoLetter = culture.TwoLetterISOLanguageName;
+        if (!string.IsNullOrWhiteSpace(twoLetter))
+        {
+            if (twoLetter.Equals("en", StringComparison.OrdinalIgnoreCase))
+                return EnUsCode;
+            if (twoLetter.Equals("ja", StringComparison.OrdinalIgnoreCase))
+                return JaJpCode;
+
+            var prefixMatch = Packs.Keys.FirstOrDefault(k =>
+                k.Equals(twoLetter, StringComparison.OrdinalIgnoreCase) ||
+                k.StartsWith(twoLetter + "-", StringComparison.OrdinalIgnoreCase));
+            if (prefixMatch != null)
+                return prefixMatch;
+        }
+
+        return EnUsCode;
+    }
+
+    private static ResolvedLanguage MapCodeToFamily(string code)
+    {
+        if (code.Equals(ZhCnCode, StringComparison.OrdinalIgnoreCase)) return ResolvedLanguage.ZhCn;
+        if (code.Equals(ZhTwCode, StringComparison.OrdinalIgnoreCase)) return ResolvedLanguage.ZhTw;
+        if (code.Equals(EnUsCode, StringComparison.OrdinalIgnoreCase)) return ResolvedLanguage.EnUs;
+        if (code.Equals(JaJpCode, StringComparison.OrdinalIgnoreCase)) return ResolvedLanguage.JaJp;
+        return ResolvedLanguage.Custom;
+    }
+
+    /// <summary>
+    /// Registers or merges a single-language pack in memory.
+    /// </summary>
+    public static void RegisterLanguagePack(LocalePack pack)
+    {
+        if (pack == null || string.IsNullOrWhiteSpace(pack.Code))
+            throw new ArgumentException("Language pack code cannot be empty.", nameof(pack));
+
+        string code = pack.Code.Trim().Replace('_', '-');
+        string name = string.IsNullOrWhiteSpace(pack.Name) ? code : pack.Name.Trim();
+
+        lock (SyncRoot)
+        {
+            if (Packs.TryGetValue(code, out var existing))
+            {
+                existing.Name = name;
+                existing.IsBuiltIn = existing.IsBuiltIn && pack.IsBuiltIn;
+                foreach (var kv in pack.Translations)
+                {
+                    if (!string.IsNullOrEmpty(kv.Key) && kv.Value != null)
+                        existing.Translations[kv.Key] = kv.Value;
+                }
+            }
+            else
+            {
+                var copy = new LocalePack
+                {
+                    Code = code,
+                    Name = name,
+                    IsBuiltIn = pack.IsBuiltIn,
+                    Translations = new Dictionary<string, string>(StringComparer.Ordinal)
+                };
+                foreach (var kv in pack.Translations)
+                {
+                    if (!string.IsNullOrEmpty(kv.Key) && kv.Value != null)
+                        copy.Translations[kv.Key] = kv.Value;
+                }
+                Packs[code] = copy;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Loads all standalone single-language JSON files (<c>*.json</c>) from <paramref name="localesDirectory"/>.
+    /// Returns the number of external language pack files loaded.
+    /// </summary>
+    public static int LoadExternalLanguagePacks(string localesDirectory, bool notify = false)
+    {
+        if (string.IsNullOrWhiteSpace(localesDirectory) || !Directory.Exists(localesDirectory))
+            return 0;
+
+        int loadedCount = 0;
+        foreach (string file in Directory.EnumerateFiles(localesDirectory, "*.json", SearchOption.TopDirectoryOnly)
+                     .OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                string json = File.ReadAllText(file, Encoding.UTF8);
+                var pack = JsonSerializer.Deserialize<LocalePack>(json, PackJsonOptions);
+                if (pack == null) continue;
+
+                if (string.IsNullOrWhiteSpace(pack.Code))
+                    pack.Code = Path.GetFileNameWithoutExtension(file);
+                if (string.IsNullOrWhiteSpace(pack.Name))
+                    pack.Name = pack.Code;
+
+                pack.IsBuiltIn = false;
+                RegisterLanguagePack(pack);
+                loadedCount++;
+            }
+            catch
+            {
+                // Ignore malformed third-party JSON files so startup never crashes.
+            }
+        }
+
+        if (loadedCount > 0)
+        {
+            Configure(ConfiguredCode, forceNotify: notify);
+        }
+
+        return loadedCount;
+    }
+
+    /// <summary>
+    /// Exports the built-in common single-language packs (<c>zh-CN.json</c>, <c>zh-TW.json</c>, <c>en-US.json</c>, <c>ja-JP.json</c>)
+    /// as standalone JSON files in <paramref name="localesDirectory"/> so users can inspect, customize, or copy them to create new language packs.
+    /// </summary>
+    public static IReadOnlyList<string> ExportDefaultLanguagePacks(string localesDirectory, bool overwrite = false)
+    {
+        Directory.CreateDirectory(localesDirectory);
+        var exportedFiles = new List<string>(4);
+
+        LocalePack[] defaults;
+        lock (SyncRoot)
+        {
+            defaults = new[]
+            {
+                BuildCompletePackSnapshotLocked(ZhCnCode, "简体中文 (Simplified Chinese)"),
+                BuildCompletePackSnapshotLocked(ZhTwCode, "繁體中文 (Traditional Chinese)"),
+                BuildCompletePackSnapshotLocked(EnUsCode, "English (US)"),
+                BuildCompletePackSnapshotLocked(JaJpCode, "日本語 (Japanese)")
+            };
+        }
+
+        foreach (var pack in defaults)
+        {
+            string filePath = Path.Combine(localesDirectory, $"{pack.Code}.json");
+            if (!overwrite && File.Exists(filePath))
+            {
+                exportedFiles.Add(filePath);
+                continue;
+            }
+
+            string json = JsonSerializer.Serialize(pack, PackJsonOptions);
+            File.WriteAllText(filePath, json, new UTF8Encoding(false));
+            exportedFiles.Add(filePath);
+        }
+
+        return exportedFiles;
+    }
+
+    /// <summary>
+    /// Resets loaded language packs back to the 4 built-in common languages (useful for isolated unit tests).
+    /// </summary>
+    public static void ResetToBuiltInPacks()
+    {
+        lock (SyncRoot)
+        {
+            Packs.Clear();
+            RegisterBuiltInPacksLocked();
+        }
+    }
+
+    /// <summary>
+    /// Applies the specified preference code (<c>"auto"</c>, <c>"zh-CN"</c>, <c>"zh-TW"</c>, <c>"en-US"</c>, <c>"ja-JP"</c>, or external pack code)
+    /// and notifies subscribers when changed.
+    /// </summary>
+    public static void Configure(string? preferenceCode, CultureInfo? systemCultureOverride = null, bool forceNotify = false)
+    {
+        string normalized = NormalizeCode(preferenceCode);
+        bool notify;
+
+        lock (SyncRoot)
+        {
+            string resolvedCode = normalized.Equals(AutoCode, StringComparison.OrdinalIgnoreCase)
+                ? DetectCodeFromCultureLocked(systemCultureOverride ?? CultureInfo.CurrentUICulture)
+                : normalized;
+
+            // If user configured a custom pack code that does not exist yet, fall back to system/en-US
+            if (!Packs.ContainsKey(resolvedCode) &&
+                !resolvedCode.Equals(ZhCnCode, StringComparison.OrdinalIgnoreCase) &&
+                !resolvedCode.Equals(ZhTwCode, StringComparison.OrdinalIgnoreCase) &&
+                !resolvedCode.Equals(EnUsCode, StringComparison.OrdinalIgnoreCase) &&
+                !resolvedCode.Equals(JaJpCode, StringComparison.OrdinalIgnoreCase))
+            {
+                var prefixPack = Packs.Keys.FirstOrDefault(k =>
+                    k.StartsWith(resolvedCode.Split('-')[0] + "-", StringComparison.OrdinalIgnoreCase));
+                resolvedCode = prefixPack ?? DetectCodeFromCultureLocked(systemCultureOverride ?? CultureInfo.CurrentUICulture);
+            }
+
+            ResolvedLanguage family = MapCodeToFamily(resolvedCode);
+            notify = forceNotify ||
+                     _current != family ||
+                     !string.Equals(_activeCode, resolvedCode, StringComparison.OrdinalIgnoreCase) ||
+                     !string.Equals(_configuredCode, normalized, StringComparison.OrdinalIgnoreCase);
+
+            _configuredCode = normalized;
+            _activeCode = resolvedCode;
+            _current = family;
+        }
+
+        if (notify)
+        {
+            LanguageChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Resolves a localized string from the active single-language pack (<see cref="ActiveCode"/>),
+    /// with zero-dependency fallback to built-in translations.
+    /// </summary>
+    public static string S(string zhCn, string enUs, string? zhTw = null, string? jaJp = null)
+    {
+        if (string.IsNullOrEmpty(zhCn))
+            return enUs;
+
+        lock (SyncRoot)
+        {
+            // Keep catalog updated so exporting a language pack includes every string used across the app
+            if (!BuiltInCatalog.TryGetValue(zhCn, out var existing))
+            {
+                string resolvedTw = zhTw ?? ConvertToTraditional(zhCn);
+                string resolvedJa = jaJp ?? TranslateToJapaneseFallback(zhCn, enUs);
+                BuiltInCatalog[zhCn] = (enUs, resolvedTw, resolvedJa);
+                if (!string.IsNullOrEmpty(enUs) && !EnToZhKeyMap.ContainsKey(enUs))
+                    EnToZhKeyMap[enUs] = zhCn;
+            }
+            else if ((zhTw != null && existing.ZhTw != zhTw) || (jaJp != null && existing.JaJp != jaJp))
+            {
+                BuiltInCatalog[zhCn] = (
+                    enUs,
+                    zhTw ?? existing.ZhTw,
+                    jaJp ?? existing.JaJp);
+            }
+
+            // 1. Check active single-language pack translations dictionary (supports both zh-CN key and en-US key)
+            if (Packs.TryGetValue(_activeCode, out var activePack))
+            {
+                if (activePack.Translations.TryGetValue(zhCn, out string? byZh) && !string.IsNullOrEmpty(byZh))
+                    return byZh;
+                if (!string.IsNullOrEmpty(enUs) && activePack.Translations.TryGetValue(enUs, out string? byEn) && !string.IsNullOrEmpty(byEn))
+                    return byEn;
+            }
+
+            // 2. Built-in fallback by language family
+            return _current switch
+            {
+                ResolvedLanguage.ZhCn => zhCn,
+                ResolvedLanguage.ZhTw => zhTw ?? (BuiltInCatalog.TryGetValue(zhCn, out var catTw) ? catTw.ZhTw : ConvertToTraditional(zhCn)),
+                ResolvedLanguage.JaJp => jaJp ?? (BuiltInCatalog.TryGetValue(zhCn, out var catJa) ? catJa.JaJp : enUs),
+                _ => enUs
+            };
+        }
+    }
+
+    /// <summary>
+    /// Resolves a parameterized template string from the active single-language pack and formats it with <paramref name="args"/>.
+    /// </summary>
+    public static string Format(string zhCnTemplate, string enUsTemplate, params object?[] args)
+    {
+        string template = S(zhCnTemplate, enUsTemplate);
+        try
+        {
+            return string.Format(CultureInfo.InvariantCulture, template, args);
+        }
+        catch (FormatException)
+        {
+            return string.Format(CultureInfo.InvariantCulture, enUsTemplate, args);
+        }
+    }
+
+    private static LocalePack BuildCompletePackSnapshotLocked(string code, string displayName)
+    {
+        var translations = new Dictionary<string, string>(StringComparer.Ordinal);
+        Packs.TryGetValue(code, out var registered);
+
+        foreach (var (zhKey, tuple) in BuiltInCatalog)
+        {
+            string val = code switch
+            {
+                ZhCnCode => zhKey,
+                ZhTwCode => tuple.ZhTw,
+                EnUsCode => tuple.EnUs,
+                JaJpCode => tuple.JaJp,
+                _ => tuple.EnUs
+            };
+
+            if (registered != null)
+            {
+                if (registered.Translations.TryGetValue(zhKey, out var customZh) && !string.IsNullOrEmpty(customZh))
+                    val = customZh;
+                else if (registered.Translations.TryGetValue(tuple.EnUs, out var customEn) && !string.IsNullOrEmpty(customEn))
+                    val = customEn;
+            }
+
+            translations[zhKey] = val;
+        }
+
+        if (registered != null)
+        {
+            foreach (var kv in registered.Translations)
+            {
+                if (!translations.ContainsKey(kv.Key))
+                    translations[kv.Key] = kv.Value;
+            }
+        }
+
+        return new LocalePack
+        {
+            Code = code,
+            Name = registered?.Name ?? displayName,
+            IsBuiltIn = true,
+            Translations = translations
+        };
+    }
+
+    private static void RegisterBuiltInPacksLocked()
+    {
+        var zhCnPack = new LocalePack { Code = ZhCnCode, Name = "简体中文 (Simplified Chinese)", IsBuiltIn = true };
+        var zhTwPack = new LocalePack { Code = ZhTwCode, Name = "繁體中文 (Traditional Chinese)", IsBuiltIn = true };
+        var enUsPack = new LocalePack { Code = EnUsCode, Name = "English (US)", IsBuiltIn = true };
+        var jaJpPack = new LocalePack { Code = JaJpCode, Name = "日本語 (Japanese)", IsBuiltIn = true };
+
+        foreach (var (zhKey, tuple) in BuiltInCatalog)
+        {
+            zhCnPack.Translations[zhKey] = zhKey;
+            zhTwPack.Translations[zhKey] = tuple.ZhTw;
+            enUsPack.Translations[zhKey] = tuple.EnUs;
+            jaJpPack.Translations[zhKey] = tuple.JaJp;
+        }
+
+        Packs[ZhCnCode] = zhCnPack;
+        Packs[ZhTwCode] = zhTwPack;
+        Packs[EnUsCode] = enUsPack;
+        Packs[JaJpCode] = jaJpPack;
+    }
+
+    private static void Seed(string zhCn, string enUs, string jaJp, string? zhTw = null)
+    {
+        BuiltInCatalog[zhCn] = (enUs, zhTw ?? ConvertToTraditional(zhCn), jaJp);
+        if (!string.IsNullOrEmpty(enUs) && !EnToZhKeyMap.ContainsKey(enUs))
+            EnToZhKeyMap[enUs] = zhCn;
+    }
+
+    private static void InitializeSeedCatalog()
+    {
+        // Language & Navigation Rail
+        Seed("跟随系统语言 (Auto)", "System Default (Auto)", "システム言語に従う (Auto)", "跟隨系統語言 (Auto)");
+        Seed("界面语言已切换。", "Interface language updated.", "表示言語を切り替えました。");
+        Seed("保管库", "Vault", "保管庫 (Vault)");
+        Seed("核心管理", "Core CLI", "コア管理 (CLI)");
+        Seed("偏好设置", "Settings", "環境設定");
+        Seed("全局快捷填充", "Global Auto-Type", "グローバル自動入力");
+        Seed("修改快捷键 →", "Change shortcut →", "ショートカット変更 →");
+        Seed("未解锁", "Locked", "ロック中");
+        Seed("正在检查状态…", "Checking status…", "状態を確認中…");
+        Seed("连接账号", "Connect Account", "アカウント接続");
+        Seed("保管库已解锁", "Vault Unlocked", "ロック解除済み");
+        Seed("未配置核心", "CLI Missing", "CLI 未設定");
+        Seed("保管库已锁定", "Vault Locked", "ロック中");
+        Seed("尚未登录账号", "Not Signed In", "未ログイン");
+        Seed("{0} 条登录记录", "{0} logins", "{0} 件のログイン");
+        Seed("需要下载 bw.exe", "Download bw.exe", "bw.exe の取得が必要");
+        Seed("点击下方按钮解锁", "Click below to unlock", "下のボタンでロック解除");
+        Seed("连接官方或自建服务", "Bitwarden / Vaultwarden", "公式・自前サーバー接続");
+        Seed("锁定保管库", "Lock Vault", "保管庫をロック");
+        Seed("配置核心", "Setup CLI", "CLI を設定");
+        Seed("解锁保管库", "Unlock Vault", "ロック解除");
+        Seed("{0} (冲突)", "{0} (Conflict)", "{0} (競合)");
+        Seed("就绪", "Ready", "準備完了");
+        Seed("处理中…", "Working…", "処理中…");
+
+        // Tray Menu
+        Seed("快捷填充 (Quick Auto-Type)", "Quick Auto-Type", "クイック自動入力 (Quick Auto-Type)");
+        Seed("打开主界面", "Open WardType", "メイン画面を開く");
+        Seed("立即锁定保管库", "Lock Vault Now", "今すぐロック");
+        Seed("退出 WardType", "Quit WardType", "WardType を終了");
+        Seed("已从系统托盘手动锁定保管库。", "Vault locked from system tray.", "システムトレイから保管庫をロックしました。");
+
+        // Vault Master-Detail
+        Seed("登录条目", "Logins", "ログイン項目");
+        Seed("搜索名称、用户名或域名…", "Search name, username, or domain…", "名前、ユーザー名、ドメインを検索…");
+        Seed("新建", "New", "新規");
+        Seed("同步", "Sync", "同期");
+        Seed("（无用户名）", "(No username)", "（ユーザー名なし）");
+        Seed("{0} 规则", "{0} rules", "{0} ルール");
+        Seed("请先配置 Bitwarden CLI 核心。", "Please configure the Bitwarden CLI core first.", "先に Bitwarden CLI コアを設定してください。");
+        Seed("解锁后即可浏览和搜索条目。", "Unlock the vault to browse and search logins.", "ロックを解除すると項目を検索・閲覧できます。");
+        Seed("登录账号后即可同步保管库。", "Connect your account to sync the vault.", "アカウントに接続すると保管庫を同期できます。");
+        Seed("还没有登录记录，点击右上角「新建」或「同步」。", "No logins yet. Click 'New' or 'Sync' above.", "ログイン項目がありません。右上の「新規」または「同期」をクリックしてください。");
+        Seed("没有符合搜索关键词的条目。", "No logins match your search.", "検索条件に一致する項目がありません。");
+        Seed("保管库中还没有登录条目", "Your vault has no login items yet", "保管庫にログイン項目がまだありません");
+        Seed("在左侧选择一条记录查看详情或配置桌面规则", "Select an item on the left to view details or configure desktop rules", "左側のリストから項目を選択すると詳細表示やデスクトップルールを設定できます");
+
+        // Inspector Pane
+        Seed("编辑条目", "Edit", "編集");
+        Seed("回收站", "Trash", "ゴミ箱");
+        Seed("桌面与通用登录凭据", "Desktop & Web Login", "デスクトップ＆汎用ログイン資格情報");
+        Seed("复制", "Copy", "コピー");
+        Seed("已复制用户名。", "Username copied.", "ユーザー名をコピーしました。");
+        Seed("用户名", "Username", "ユーザー名");
+        Seed("（未设置）", "(Not set)", "（未設定）");
+        Seed("密码", "Password", "パスワード");
+        Seed("显示", "Show", "表示");
+        Seed("隐藏", "Hide", "隠す");
+        Seed("安全复制", "Copy Securely", "安全にコピー");
+        Seed("已复制密码（{0} 秒后自动清空剪贴板）。", "Password copied (clipboard clears in {0}s).", "パスワードをコピーしました（{0} 秒後にクリップボードを自動消去）。");
+        Seed("复制验证码", "Copy Code", "コードをコピー");
+        Seed("已复制动态验证码 (TOTP)。", "TOTP verification code copied.", "ワンタイムコード (TOTP) をコピーしました。");
+        Seed("动态验证码 (2FA / TOTP)", "Verification Code (2FA / TOTP)", "ワンタイムコード (2FA / TOTP)");
+        Seed("通过 CLI 动态生成", "Generated via CLI", "CLI 経由で動的生成");
+        Seed("按住拖到目标窗口", "Drag to Target Window", "対象ウィンドウへドラッグ");
+        Seed("手动添加…", "Add Rule…", "手動追加…");
+        Seed("尚未配置桌面匹配规则。按住右上角「按住拖到目标窗口」拖向软件界面即可一键完成绑定，规则自动跨设备加密同步。",
+            "No desktop Auto-Type rules configured yet. Drag 'Drag to Target Window' onto any desktop app to bind it and sync across devices.",
+            "デスクトップ自動入力ルールが未設定です。右上の「対象ウィンドウへドラッグ」をアプリのウィンドウへドラッグするとワンクリックで紐付け・暗号化同期されます。");
+        Seed("正则", "Regex", "正規表現");
+        Seed("移除", "Remove", "削除");
+        Seed("专属序列：{0}", "Sequence: {0}", "専用シーケンス：{0}");
+        Seed("桌面 Auto-Type 匹配规则", "Desktop Auto-Type Matching Rules", "デスクトップ Auto-Type 一致ルール");
+        Seed("在 Bitwarden 中设为「永不匹配」，不影响网页扩展填充", "Saved as 'Never match' in Bitwarden so browser autofill is unaffected", "Bitwarden 側では「一致しない (Never)」として保存され、ブラウザ拡張機能に影響しません");
+        Seed("关联网站 URI", "Website URIs", "関連ウェブサイト URI");
+        Seed("安全备注", "Secure Notes", "セキュリティメモ");
+        Seed("正在捕获窗口：按住鼠标拖到目标桌面软件窗口上松开…", "Capturing window: drag onto the target desktop window and release…", "ウィンドウ検出中：対象アプリのウィンドウ上でマウスを離してください…");
+        Seed("瞄准窗口：{0}  ·  {1}（松开鼠标打开规则预览）", "Target: {0}  ·  {1} (release to preview rule)", "ターゲット：{0}  ·  {1}（マウスを離すとルールプレビューを開きます）");
+
+        // Guided Empty State Card
+        Seed("安装或选择 Bitwarden 官方 CLI 核心", "Install or Select Official Bitwarden CLI", "公式 Bitwarden CLI コアの導入・選択");
+        Seed("保管库已安全锁定", "Vault is Securely Locked", "保管庫は安全にロックされています");
+        Seed("连接你的 Bitwarden 账号", "Connect Your Bitwarden Account", "Bitwarden アカウントに接続");
+        Seed("WardType 通过官方 Bitwarden CLI 完成端到端加密同步，支持加速镜像一键下载并校验数字签名。",
+            "WardType uses the official Bitwarden CLI for end-to-end encrypted sync, with one-click download, SHA-256 verification, and Authenticode signature checks.",
+            "WardType は公式 Bitwarden CLI を通じてエンドツーエンド暗号化同期を行い、ワンクリック取得・SHA-256 検証・電子署名確認に対応しています。");
+        Seed("解锁后可使用 {0} 在任意桌面软件中秒级搜索并自动输入账号密码。",
+            "Once unlocked, press {0} in any desktop app to search and Auto-Type credentials in milliseconds.",
+            "ロック解除後、任意のデスクトップアプリで {0} を押すと瞬時に検索・自動入力できます。");
+        Seed("支持 Bitwarden 官方云（US / EU）及自建 Vaultwarden 服务器。",
+            "Supports Bitwarden Official Cloud (US / EU) and self-hosted Vaultwarden servers.",
+            "Bitwarden 公式クラウド (US / EU) および自前 Vaultwarden サーバーに対応しています。");
+        Seed("前往核心管理", "Open Core CLI Manager", "コア管理を開く");
+        Seed("立即解锁保管库", "Unlock Vault Now", "今すぐロック解除");
+        Seed("登录 Bitwarden 账号", "Connect Bitwarden Account", "Bitwarden アカウントに接続");
+
+        // Core Manager Page
+        Seed("Bitwarden 核心管理", "Bitwarden Core CLI Manager", "Bitwarden コア CLI 管理");
+        Seed("下载、校验与切换驱动保管库加密同步的官方 Bitwarden CLI。",
+            "Download, verify, and switch the official Bitwarden CLI powering encrypted vault sync.",
+            "保管庫の暗号化同期を担う公式 Bitwarden CLI のダウンロード・検証・切り替えを行います。");
+        Seed("选择本地 {0}…", "Browse local {0}…", "ローカルの {0} を選択…");
+        Seed("选择官方 Bitwarden CLI 可执行文件", "Select Official Bitwarden CLI Executable", "公式 Bitwarden CLI 実行ファイルを選択");
+        Seed("切换启用该版本", "Activate Selected Version", "選択バージョンを有効化");
+        Seed("本机已下载管理的核心版本", "Managed Local CLI Versions", "ダウンロード済みのローカル CLI バージョン");
+        Seed("尚未配置 Bitwarden CLI 核心", "Bitwarden CLI Not Configured", "Bitwarden CLI コアが未設定です");
+        Seed("当前启用  ·  Bitwarden CLI v{0}", "Active  ·  Bitwarden CLI v{0}", "現在有効  ·  Bitwarden CLI v{0}");
+        Seed("当前启用  ·  Bitwarden CLI", "Active  ·  Bitwarden CLI", "現在有効  ·  Bitwarden CLI");
+        Seed("请在下方在线下载，或手动指定已安装的本地 bw 可执行文件。",
+            "Download a release below or browse to an existing local bw executable.",
+            "下からオンライン取得するか、インストール済みのローカル bw 実行ファイルを指定してください。");
+        Seed("从 GitHub Releases 在线下载核心", "Download Official CLI from GitHub Releases", "GitHub Releases から公式 CLI をダウンロード");
+        Seed("安装前强制校验 ZIP 大小与 SHA-256 摘要；通过加速站获取元数据时，额外使用 Windows Authenticode 验证 Bitwarden Inc. 官方数字签名。",
+            "Verifies ZIP size and SHA-256 digest before installation; when metadata comes via a mirror, also enforces Windows Authenticode signature verification for Bitwarden Inc.",
+            "導入前に ZIP サイズと SHA-256 ハッシュを強制検証します。ミラー経由時は Windows Authenticode で Bitwarden Inc. の公式署名も検証します。");
+        Seed("GitHub HTTPS 加速前缀（可选）", "GitHub HTTPS Mirror Prefix (Optional)", "GitHub HTTPS ミラープレフィックス（任意）");
+        Seed("例如 https://proxy.example.com/ （留空则直连 GitHub，查询失败自动回退直连）",
+            "e.g. https://proxy.example.com/ (leave blank for direct GitHub; auto-falls back on error)",
+            "例: https://proxy.example.com/ （空欄で GitHub 直接接続、失敗時は自動的に直接接続へフォールバック）");
+        Seed("保存前缀", "Save Mirror", "プレフィックス保存");
+        Seed("已设为直连 GitHub。", "Configured for direct GitHub connection.", "GitHub 直接接続に設定しました。");
+        Seed("已保存加速前缀：{0}", "Saved mirror prefix: {0}", "ミラープレフィックスを保存しました：{0}");
+        Seed("可下载的官方 CLI 稳定版本", "Available Official Stable CLI Releases", "ダウンロード可能な公式安定版 CLI");
+        Seed("获取版本列表", "Fetch Releases", "一覧を取得");
+        Seed("下载并启用", "Download & Activate", "ダウンロードして有効化");
+        Seed("取消", "Cancel", "キャンセル");
+        Seed("加速通道", "Mirror", "ミラー経由");
+        Seed("GitHub 直连", "Direct GitHub", "GitHub 直接接続");
+        Seed("{0}查询成功，共找到 {1} 个稳定版本。", "Fetched {1} stable releases via {0}.", "{0}で取得成功：{1} 件の安定版が見つかりました。");
+        Seed("下载完成，正在执行 SHA-256 与发布者签名核验…", "Download complete. Verifying SHA-256 and publisher signature…", "ダウンロード完了。SHA-256 と発行元署名を検証しています…");
+        Seed("正在下载 Bitwarden CLI v{0} · {1}%", "Downloading Bitwarden CLI v{0} · {1}%", "Bitwarden CLI v{0} をダウンロード中 · {1}%");
+
+        // Settings Page & Language Pack Management
+        Seed("自定义全局快捷键、界面语言包、Windows Hello / PIN 快捷解锁、输入节奏及服务器地址。",
+            "Configure interface language packs, global shortcut, Windows Hello / PIN Quick Unlock, Auto-Type timing, and server URL.",
+            "表示言語パック、グローバルホットキー、Windows Hello / PIN クイック解除、自動入力タイミング、サーバー URL を設定します。");
+        Seed("界面语言与单语言包扩展 (i18n)", "Interface Language & Single-Language Packs (i18n)", "表示言語と単一言語パック拡張 (i18n)");
+        Seed("默认自动跟随系统语言。支持将独立的单语言 JSON 包放入 locales/ 目录扩展更多语言。",
+            "Defaults to your OS language. Drop standalone single-language JSON files into the locales/ folder to add or customize languages.",
+            "既定では OS のシステム言語に自動追従します。locales/ フォルダに単一言語 JSON ファイルを配置して言語を追加・カスタマイズできます。");
+        Seed("导出 / 刷新语言包", "Export / Reload Packs", "言語パック出力・再読込");
+        Seed("语言包目录：{0}", "Locales folder: {0}", "言語パックフォルダ：{0}");
+        Seed("已导出默认单语言包并加载 {0} 个语言包文件（目录：{1}）。",
+            "Exported default language packs and loaded {0} pack file(s) from {1}.",
+            "既定の単一言語パックを出力し、{0} 個の言語パックを読み込みました（{1}）。");
+        Seed("全局快捷填充热键", "Global Auto-Type Shortcut", "グローバル自動入力ホットキー");
+        Seed("请直接按下新组合键（Esc 取消）…", "Press new key combination now (Esc to cancel)…", "新しいキーの組み合わせを押してください（Esc でキャンセル）…");
+        Seed("支持 Ctrl / Alt / Shift / Win 搭配任意字母、数字、空格或功能键。",
+            "Hold Ctrl / Alt / Shift / Win with any letter, number, Space, or function key.",
+            "Ctrl / Alt / Shift / Win と任意の英数字・スペース・ファンクションキーを組み合わせられます。");
+        Seed("恢复默认 (Ctrl + Alt + Space)", "Reset Default (Ctrl + Alt + Space)", "既定に戻す (Ctrl + Alt + Space)");
+        Seed("已恢复默认全局快捷键。", "Restored default global shortcut.", "既定のグローバルショートカットに戻しました。");
+        Seed("Ctrl + Alt + Space 当前被其他软件占用。", "Ctrl + Alt + Space is currently used by another application.", "Ctrl + Alt + Space は現在他のアプリで使用されています。");
+        Seed("当前热键：{0}（点击更换）", "Active shortcut: {0} (Click to change)", "現在のホットキー：{0}（クリックで変更）");
+        Seed("{0}（被占用，点击更换）", "{0} (Occupied, click to change)", "{0}（競合中・クリックで変更）");
+        Seed("已取消修改快捷键。", "Shortcut change canceled.", "ショートカットの変更をキャンセルしました。");
+        Seed("请至少按住一个修饰键（Ctrl / Alt / Shift / Win）并搭配普通按键。",
+            "Please hold at least one modifier key (Ctrl / Alt / Shift / Win) with a regular key.",
+            "少なくとも 1 つの修飾キー (Ctrl / Alt / Shift / Win) と通常キーを同時に押してください。");
+        Seed("已成功切换全局快捷键为 {0}。", "Global shortcut changed to {0}.", "グローバルホットキーを {0} に変更しました。");
+        Seed("组合键 {0} 已被其他程序占用，已自动保留原快捷键 {1}。",
+            "Shortcut {0} is in use by another app; kept previous shortcut {1}.",
+            "{0} は他のプログラムで使用中のため、元のショートカット {1} を維持しました。");
+
+        // Security & Quick Unlock Card
+        Seed("账号凭据、快捷解锁与安全防护", "Account Credentials, Quick Unlock & Security", "アカウント資格情報・クイック解除・セキュリティ");
+        Seed("配置 / 更新账号凭据…", "Configure / Update Account…", "アカウント資格情報を設定・更新…");
+        Seed("清除本机凭据", "Clear Saved Credentials", "保存済み資格情報を消去");
+        Seed("已清除本机加密保存的登录凭据。", "Cleared locally encrypted login credentials.", "ローカルに暗号化保存されたログイン資格情報を消去しました。");
+        Seed("本机加密凭据：已保存（{0}）", "Saved Credentials: Encrypted ({0})", "ローカル暗号化資格情報：保存済み（{0}）");
+        Seed("本机加密凭据：未保存", "Saved Credentials: Not saved", "ローカル暗号化資格情報：未保存");
+        Seed("设置 / 修改快捷 PIN", "Set / Change Quick PIN", "クイック PIN の設定・変更");
+        Seed("请先解锁保管库，再设置本地快捷 PIN。", "Please unlock the vault before setting a Quick PIN.", "先に保管庫のロックを解除してからクイック PIN を設定してください。");
+        Seed("清除 PIN", "Clear PIN", "PIN を消去");
+        Seed("已清除本地快捷 PIN。", "Cleared local Quick PIN.", "ローカルのクイック PIN を消去しました。");
+        Seed("快捷 PIN：已启用", "Quick PIN: Enabled", "クイック PIN：有効");
+        Seed("快捷 PIN：未设置", "Quick PIN: Not set", "クイック PIN：未設定");
+        Seed("开启 Windows Hello", "Enable Windows Hello", "Windows Hello を有効化");
+        Seed("关闭 Windows Hello", "Disable Windows Hello", "Windows Hello を無効化");
+        Seed("Windows Hello：已开启", "Windows Hello: Enabled", "Windows Hello：有効");
+        Seed("Windows Hello：未开启", "Windows Hello: Disabled", "Windows Hello：無効");
+        Seed("已关闭 Windows Hello 快捷解锁。", "Disabled Windows Hello Quick Unlock.", "Windows Hello クイック解除を無効にしました。");
+        Seed("请先解锁保管库，再开启 Windows Hello 快捷解锁。", "Please unlock the vault before enabling Windows Hello.", "先に保管庫のロックを解除してから Windows Hello を有効にしてください。");
+        Seed("自动锁定策略", "Auto-Lock Policy", "自動ロックポリシー");
+        Seed("1 分钟闲置后锁定", "After 1 minute of inactivity", "1 分間のアイドル後にロック");
+        Seed("5 分钟闲置后锁定", "After 5 minutes of inactivity", "5 分間のアイドル後にロック");
+        Seed("15 分钟闲置后锁定（推荐）", "After 15 minutes of inactivity (Recommended)", "15 分間のアイドル後にロック（推奨）");
+        Seed("30 分钟闲置后锁定", "After 30 minutes of inactivity", "30 分間のアイドル後にロック");
+        Seed("60 分钟闲置后锁定", "After 60 minutes of inactivity", "60 分間のアイドル後にロック");
+        Seed("仅在系统锁屏或睡眠时锁定", "Only on system lock or sleep", "OS ロック画面またはスリープ時のみ");
+        Seed("剪贴板密码自动清空（秒）", "Clear Clipboard After (seconds)", "クリップボード自動消去（秒）");
+
+        // Auto-Type & Server Card
+        Seed("Auto-Type 行为与服务器", "Auto-Type Behavior & Server", "Auto-Type 動作とサーバー設定");
+        Seed("Tab 切换输入框后等待（毫秒）", "Delay After Tab Key (ms)", "Tab キー移動後の待機時間（ミリ秒）");
+        Seed("单字符输入间隔（毫秒，防丢字）", "Per-Character Interval (ms)", "文字入力間隔（ミリ秒・文字落ち防止）");
+        Seed("默认在填充密码后自动发送 Enter 键提交登录", "Automatically press Enter after typing password by default", "パスワード自動入力後に既定で Enter キーを送信してログインする");
+        Seed("Bitwarden 服务器地址（官方云 US / EU 或自建 Vaultwarden HTTPS 地址）", "Bitwarden Server URL (Official US / EU Cloud or self-hosted Vaultwarden HTTPS URL)", "Bitwarden サーバー URL（公式クラウド US / EU または自前 Vaultwarden HTTPS URL）");
+        Seed("退出当前 Bitwarden 账号", "Sign Out of Bitwarden Account", "現在の Bitwarden アカウントからログアウト");
+        Seed("保存全部偏好设置", "Save All Settings", "すべての設定を保存");
+        Seed("请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。", "Please enter a valid HTTPS server URL, e.g. https://vault.bitwarden.com.", "有効な HTTPS サーバー URL（例: https://vault.bitwarden.com）を入力してください。");
+        Seed("请先点击左下角「退出当前 Bitwarden 账号」，再切换服务器地址。", "Please sign out of your current Bitwarden account before changing the server URL.", "サーバー URL を変更する前に「現在の Bitwarden アカウントからログアウト」をクリックしてください。");
+        Seed("偏好设置已保存并立即生效。", "Settings saved and applied immediately.", "環境設定を保存し、即時反映しました。");
+
+        // Matching & Badges
+        Seed("本机记忆", "Remembered", "ローカル記憶");
+        Seed("应用匹配", "App Match", "アプリ一致");
+        Seed("标题匹配", "Title Match", "タイトル一致");
+        Seed("应用 EXE 名称", "App EXE Name", "アプリ EXE 名");
+        Seed("macOS Bundle ID", "macOS Bundle ID", "macOS Bundle ID");
+        Seed("Linux 窗口 Class", "Linux Window Class", "Linux ウィンドウ Class");
+        Seed("窗口标题", "Window Title", "ウィンドウタイトル");
+        Seed("精确", "Exact", "完全一致");
+        Seed("账号 + Tab + 密码", "Username + Tab + Password", "ユーザー名 + Tab + パスワード");
+        Seed("仅输入密码", "Password Only", "パスワードのみ");
+        Seed("仅输入账号", "Username Only", "ユーザー名のみ");
+        Seed("仅输入验证码 (TOTP)", "TOTP Code Only", "ワンタイムコード (TOTP) のみ");
+    }
+
+    private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>
+        BuiltInCatalog.TryGetValue(zhCn, out var tuple) && !string.IsNullOrEmpty(tuple.JaJp)
+            ? tuple.JaJp
+            : enUs;
+
+    private static readonly (string Cn, string Tw)[] TermReplacements =
+    {
+        ("保管库", "保管庫"), ("登录", "登入"), ("设置", "設定"), ("偏好设置", "偏好設定"),
+        ("快捷键", "快捷鍵"), ("热键", "熱鍵"), ("剪贴板", "剪貼簿"), ("服务器", "伺服器"),
+        ("验证码", "驗證碼"), ("两步验证", "兩步驗證"), ("动态", "動態"), ("密码", "密碼"),
+        ("用户名", "使用者名稱"), ("用户", "使用者"), ("账号", "帳號"), ("账户", "帳戶"),
+        ("窗口", "視窗"), ("标题", "標題"), ("应用", "應用程式"), ("程序", "程式"),
+        ("文件", "檔案"), ("目录", "目錄"), ("文件夹", "資料夾"), ("路径", "路徑"),
+        ("核心管理", "核心管理"), ("下载", "下載"), ("启用", "啟用"), ("切换", "切換"),
+        ("获取", "取得"), ("版本", "版本"), ("校验", "校驗"), ("验证", "驗證"),
+        ("数字签名", "數位簽章"), ("证书", "憑證"), ("凭据", "憑證"), ("加密", "加密"),
+        ("解锁", "解鎖"), ("锁定", "鎖定"), ("同步", "同步"), ("编辑", "編輯"),
+        ("新建", "新增"), ("删除", "刪除"), ("移除", "移除"), ("回收站", "回收桶"),
+        ("规则", "規則"), ("匹配", "比對"), ("正则", "正則"), ("表达式", "運算式"),
+        ("样本", "樣本"), ("预览", "預覽"), ("检测", "偵測"), ("探测", "探測"),
+        ("捕获", "擷取"), ("拖动", "拖曳"), ("按住", "按住"), ("松开", "放開"),
+        ("鼠标", "滑鼠"), ("键盘", "鍵盤"), ("输入", "輸入"), ("填充", "填入"),
+        ("复制", "複製"), ("清空", "清空"), ("显示", "顯示"), ("隐藏", "隱藏"),
+        ("取消", "取消"), ("保存", "儲存"), ("确认", "確認"), ("关闭", "關閉"),
+        ("退出", "結束"), ("打开", "開啟"), ("连接", "連線"), ("直连", "直連"),
+        ("失败", "失敗"), ("成功", "成功"), ("错误", "錯誤"), ("无效", "無效"),
+        ("超时", "逾時"), ("网络", "網路"), ("终端", "終端機"), ("命令行", "命令列"),
+        ("管理员", "管理員"), ("权限", "權限"), ("浏览器", "瀏覽器"), ("扩展", "擴充功能"),
+        ("网站", "網站"), ("网址", "網址"), ("域名", "網域"), ("备注", "備註"),
+        ("收藏", "收藏"), ("条目", "項目"), ("记录", "記錄"), ("列表", "清單"),
+        ("搜索", "搜尋"), ("本机", "本機"), ("记忆", "記憶"), ("优先", "優先"),
+        ("关联", "關聯"), ("绑定", "綁定"), ("序列", "序列"), ("默认", "預設"),
+        ("推荐", "推薦"), ("当前", "目前"), ("状态", "狀態"), ("就绪", "就緒"),
+        ("处理中", "處理中"), ("系统", "系統"), ("锁屏", "鎖定畫面"), ("睡眠", "睡眠"),
+        ("闲置", "閒置"), ("分钟", "分鐘"), ("毫秒", "毫秒"), ("字符", "字元"),
+        ("长度", "長度"), ("生成", "產生"), ("随机", "隨機"), ("开源", "開源"),
+        ("标准", "標準"), ("语言", "語言"), ("界面", "介面"), ("自动", "自動"),
+        ("手动", "手動"), ("立即", "立即"), ("扩展", "擴充"), ("单语言包", "單語言包"),
+        ("语言包", "語言包"), ("导出", "匯出"), ("刷新", "重新整理"), ("加载", "載入"),
+        ("请", "請"), ("未", "未"), ("已", "已"), ("无", "無"), ("与", "與"),
+        ("或", "或"), ("从", "從"), ("到", "到"), ("后", "後"), ("前", "前"),
+        ("为", "為"), ("个", "個"), ("条", "條"), ("项", "項"), ("次", "次"),
+        ("位", "位"), ("秒", "秒"), ("没", "沒"), ("还", "還"), ("这", "這"),
+        ("里", "裡"), ("选", "選"), ("点", "點"), ("击", "擊"), ("栏", "欄"),
+        ("页", "頁"), ("盘", "碟"), ("缓", "快"), ("存", "取"), ("更", "更"),
+        ("改", "改"), ("换", "換"), ("试", "試"), ("重", "重"), ("突", "突"),
+        ("冲", "衝"), ("占", "佔")
+    };
+
+    private static string ConvertToTraditional(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        string result = text;
+        foreach (var (cn, tw) in TermReplacements)
+        {
+            result = result.Replace(cn, tw, StringComparison.Ordinal);
+        }
+        return result;
+    }
+}

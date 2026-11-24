@@ -21,6 +21,7 @@ public enum HotkeyModifiers : uint
 public sealed class Preferences
 {
     public string? Cli { get; set; }
+    public string Language { get; set; } = Localization.I18n.AutoCode;
     public string Server { get; set; } = "https://vault.bitwarden.com";
     public string GitHubMirror { get; set; } = string.Empty;
 
@@ -72,6 +73,8 @@ public sealed class Preferences
     public static string CliDataDirectory => Path.Combine(DataDirectory, "vault");
 
     public static string CoreDirectory => Path.Combine(DataDirectory, "core");
+
+    public static string LocalesDirectory => Path.Combine(DataDirectory, "locales");
 
     public static string SettingsFilePath => Path.Combine(DataDirectory, "settings.json");
 
@@ -144,6 +147,7 @@ public sealed class Preferences
 
     public void Normalize()
     {
+        Language = Localization.I18n.NormalizeCode(Language);
         if (string.IsNullOrWhiteSpace(Server))
             Server = "https://vault.bitwarden.com";
         else

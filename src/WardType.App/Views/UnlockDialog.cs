@@ -5,12 +5,12 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using WardType.App.Services;
 using WardType.App.UI;
-using WardType.Core.Models;
+using WardType.Core.Localization;
 
 namespace WardType.App.Views;
 
 /// <summary>
-/// Clean modal unlock &amp; PIN enrollment dialogs supporting Master Password, Quick PIN, and Windows Hello.
+/// Clean modal unlock &amp; PIN enrollment dialogs supporting Master Password, Quick PIN, Saved Credentials, and Windows Hello.
 /// </summary>
 public sealed class UnlockDialog : Window
 {
@@ -31,9 +31,9 @@ public sealed class UnlockDialog : Window
         _controller = controller;
         _usingPinMode = controller.QuickUnlock.HasPinConfigured;
 
-        Title = "解锁 WardType 保管库";
+        Title = I18n.S("解锁 WardType 保管库", "Unlock WardType");
         Icon = UiPalette.CreateBrandWindowIcon();
-        Width = 430;
+        Width = 450;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -98,7 +98,7 @@ public sealed class UnlockDialog : Window
         _helloBtn.IsVisible = controller.QuickUnlock.HasBiometricConfigured && controller.Platform.BiometricConsent.IsSupported;
         _helloBtn.Click += async (_, _) => await TryWindowsHelloAsync();
 
-        var savedCredBtn = UiControls.ActionButton("已存凭据解锁", UiIcons.Bolt);
+        var savedCredBtn = UiControls.ActionButton(I18n.S("已存凭据解锁", "Saved Login"), UiIcons.Bolt);
         savedCredBtn.IsVisible = controller.SavedCredentials.HasSavedCredentials;
         savedCredBtn.Click += async (_, _) =>
         {
@@ -116,7 +116,7 @@ public sealed class UnlockDialog : Window
                     Close(true);
                     return;
                 }
-                ShowError(capturedStatus ?? "已存凭据解锁未成功。");
+                ShowError(capturedStatus ?? I18n.S("已存凭据解锁未成功。", "Saved credential unlock did not succeed."));
             }
             finally
             {
@@ -125,7 +125,7 @@ public sealed class UnlockDialog : Window
             }
         };
 
-        _toggleModeBtn = UiControls.ActionButton("改用主密码");
+        _toggleModeBtn = UiControls.ActionButton(I18n.S("改用主密码", "Master Password"));
         _toggleModeBtn.IsVisible = controller.QuickUnlock.HasPinConfigured;
         _toggleModeBtn.Click += (_, _) =>
         {
@@ -136,10 +136,10 @@ public sealed class UnlockDialog : Window
             _secretBox.Focus();
         };
 
-        var cancelBtn = UiControls.ActionButton("取消");
+        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
         cancelBtn.Click += (_, _) => Close(false);
 
-        _submitBtn = UiControls.ActionButton("解锁", UiIcons.Unlock, primary: true);
+        _submitBtn = UiControls.ActionButton(I18n.S("解锁", "Unlock"), UiIcons.Unlock, primary: true);
         _submitBtn.Click += async (_, _) => await SubmitAsync();
 
         var footer = new Grid
@@ -194,17 +194,21 @@ public sealed class UnlockDialog : Window
     {
         if (_usingPinMode)
         {
-            _modeTitle.Text = "输入本地快捷 PIN";
-            _modeHint.Text = "验证通过后立即恢复保管库会话（连续输错 3 次将自动清除 PIN）。";
-            _secretBox.Watermark = "输入 4 位以上快捷 PIN…";
-            _toggleModeBtn.Content = new TextBlock { Text = "改用主密码", Foreground = UiPalette.InkPrimary };
+            _modeTitle.Text = I18n.S("输入本地快捷 PIN", "Enter Local Quick PIN");
+            _modeHint.Text = I18n.S(
+                "验证通过后立即恢复保管库会话（连续输错 3 次将自动清除 PIN）。",
+                "Restores your vault session immediately (PIN wipes after 3 failed attempts).");
+            _secretBox.Watermark = I18n.S("输入 4 位以上快捷 PIN…", "Enter Quick PIN…");
+            _toggleModeBtn.Content = new TextBlock { Text = I18n.S("改用主密码", "Master Password"), Foreground = UiPalette.InkPrimary };
         }
         else
         {
-            _modeTitle.Text = "输入 Bitwarden 主密码";
-            _modeHint.Text = "主密码仅用于向本地官方 CLI 换取内存会话，不会写入磁盘。";
-            _secretBox.Watermark = "输入 Bitwarden 主密码…";
-            _toggleModeBtn.Content = new TextBlock { Text = "改用快捷 PIN", Foreground = UiPalette.InkPrimary };
+            _modeTitle.Text = I18n.S("输入 Bitwarden 主密码", "Enter Bitwarden Master Password");
+            _modeHint.Text = I18n.S(
+                "主密码仅用于向本地官方 CLI 换取内存会话，不会明文写入磁盘。",
+                "Used locally with the official CLI to obtain an in-memory session; never stored in plaintext.");
+            _secretBox.Watermark = I18n.S("输入 Bitwarden 主密码…", "Enter Master Password…");
+            _toggleModeBtn.Content = new TextBlock { Text = I18n.S("改用快捷 PIN", "Use Quick PIN"), Foreground = UiPalette.InkPrimary };
             _toggleModeBtn.IsVisible = _controller.QuickUnlock.HasPinConfigured;
         }
     }
@@ -214,7 +218,9 @@ public sealed class UnlockDialog : Window
         string input = _secretBox.Text ?? string.Empty;
         if (string.IsNullOrEmpty(input))
         {
-            ShowError(_usingPinMode ? "请输入快捷 PIN。" : "请输入主密码。");
+            ShowError(_usingPinMode
+                ? I18n.S("请输入快捷 PIN。", "Please enter your Quick PIN.")
+                : I18n.S("请输入主密码。", "Please enter your Master Password."));
             return;
         }
 
@@ -244,7 +250,7 @@ public sealed class UnlockDialog : Window
                 RefreshModeLabels();
             }
 
-            ShowError(capturedStatus ?? "解锁未成功，请核对输入。");
+            ShowError(capturedStatus ?? I18n.S("解锁未成功，请核对输入。", "Unlock failed. Please verify your input."));
         }
         finally
         {
@@ -272,7 +278,7 @@ public sealed class UnlockDialog : Window
                 Close(true);
                 return;
             }
-            ShowError(capturedStatus ?? "Windows Hello 验证未通过。");
+            ShowError(capturedStatus ?? I18n.S("Windows Hello 验证未通过。", "Windows Hello verification did not succeed."));
         }
         finally
         {
@@ -302,20 +308,20 @@ public sealed class SetPinDialog : Window
 
     public SetPinDialog()
     {
-        Title = "设置本地快捷 PIN";
+        Title = I18n.S("设置本地快捷 PIN", "Set Local Quick PIN");
         Icon = UiPalette.CreateBrandWindowIcon();
-        Width = 400;
+        Width = 410;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = UiPalette.CardBg;
 
-        var pin1 = new TextBox { PasswordChar = '●', Watermark = "输入至少 4 位快捷 PIN", Height = 36, CornerRadius = new CornerRadius(8) };
-        var pin2 = new TextBox { PasswordChar = '●', Watermark = "再次输入确认 PIN", Height = 36, CornerRadius = new CornerRadius(8) };
+        var pin1 = new TextBox { PasswordChar = '●', Watermark = I18n.S("输入至少 4 位快捷 PIN", "At least 4 characters"), Height = 36, CornerRadius = new CornerRadius(8) };
+        var pin2 = new TextBox { PasswordChar = '●', Watermark = I18n.S("再次输入确认 PIN", "Confirm PIN"), Height = 36, CornerRadius = new CornerRadius(8) };
         var err = new TextBlock { Foreground = UiPalette.DangerText, FontSize = 12, IsVisible = false, TextWrapping = TextWrapping.Wrap };
 
-        var cancel = UiControls.ActionButton("取消");
-        var save = UiControls.ActionButton("保存快捷 PIN", UiIcons.Key, primary: true);
+        var cancel = UiControls.ActionButton(I18n.S("取消", "Cancel"));
+        var save = UiControls.ActionButton(I18n.S("保存快捷 PIN", "Save Quick PIN"), UiIcons.Key, primary: true);
 
         void TryCommit()
         {
@@ -323,13 +329,13 @@ public sealed class SetPinDialog : Window
             string p2 = pin2.Text ?? string.Empty;
             if (p1.Length < 4)
             {
-                err.Text = "快捷 PIN 长度至少需要 4 个字符。";
+                err.Text = I18n.S("快捷 PIN 长度至少需要 4 个字符。", "Quick PIN must be at least 4 characters long.");
                 err.IsVisible = true;
                 return;
             }
             if (!string.Equals(p1, p2, StringComparison.Ordinal))
             {
-                err.Text = "两次输入的 PIN 不一致。";
+                err.Text = I18n.S("两次输入的 PIN 不一致。", "PIN entries do not match.");
                 err.IsVisible = true;
                 return;
             }
@@ -350,17 +356,25 @@ public sealed class SetPinDialog : Window
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = "启用本地快捷 PIN 解锁", FontSize = 16, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                     new TextBlock
                     {
-                        Text = "使用 PBKDF2-SHA256 与系统凭据保护加密当前解锁会话。闲置锁定后无需反复输入冗长主密码，连续输错 3 次自动销毁。",
+                        Text = I18n.S("启用本地快捷 PIN 解锁", "Enable Local Quick PIN Unlock"),
+                        FontSize = 16,
+                        FontWeight = FontWeight.Bold,
+                        Foreground = UiPalette.InkPrimary
+                    },
+                    new TextBlock
+                    {
+                        Text = I18n.S(
+                            "使用 PBKDF2-SHA256 与系统凭据保护加密当前解锁会话。闲置锁定后无需反复输入冗长主密码，连续输错 3 次自动销毁。",
+                            "Encrypts the active session with PBKDF2-SHA256 + OS DPAPI. Automatically wiped after 3 failed attempts."),
                         FontSize = 12,
                         Foreground = UiPalette.InkMuted,
                         TextWrapping = TextWrapping.Wrap
                     },
-                    UiControls.SectionLabel("设置 PIN"),
+                    UiControls.SectionLabel(I18n.S("设置 PIN", "New PIN")),
                     pin1,
-                    UiControls.SectionLabel("确认 PIN"),
+                    UiControls.SectionLabel(I18n.S("确认 PIN", "Confirm PIN")),
                     pin2,
                     err,
                     new StackPanel

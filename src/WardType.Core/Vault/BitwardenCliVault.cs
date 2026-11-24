@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Rules;
 
@@ -76,7 +77,7 @@ public sealed class BitwardenCliVault : IVault
         int dash = raw.IndexOf('-');
         if (dash > 0) raw = raw.Substring(0, dash);
         if (!Version.TryParse(raw, out var version))
-            throw new CoreException("无法识别 Bitwarden CLI 的版本号。");
+            throw new CoreException(I18n.S("无法识别 Bitwarden CLI 的版本号。", "Unable to parse Bitwarden CLI version number."));
         return version;
     }
 
@@ -88,7 +89,7 @@ public sealed class BitwardenCliVault : IVault
         {
             "unauthenticated" => VaultStatus.SignedOut,
             "locked" or "unlocked" => VaultStatus.SignedIn,
-            _ => throw new VaultException("无法识别保管库的登录状态。")
+            _ => throw new VaultException(I18n.S("无法识别保管库的登录状态。", "Unable to determine vault authentication status."))
         };
     }
 
@@ -146,9 +147,9 @@ public sealed class BitwardenCliVault : IVault
         CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(email))
-            throw new VaultException("请输入 Bitwarden 账号邮箱。");
+            throw new VaultException(I18n.S("请输入 Bitwarden 账号邮箱。", "Please enter your Bitwarden account email."));
         if (string.IsNullOrEmpty(masterPassword))
-            throw new VaultException("请输入 Bitwarden 主密码。");
+            throw new VaultException(I18n.S("请输入 Bitwarden 主密码。", "Please enter your Bitwarden master password."));
 
         Lock();
         if (await StatusAsync(token) == VaultStatus.SignedIn)
@@ -198,9 +199,9 @@ public sealed class BitwardenCliVault : IVault
         CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
-            throw new VaultException("请填写完整的 Client ID 与 Client Secret。");
+            throw new VaultException(I18n.S("请填写完整的 Client ID 与 Client Secret。", "Please enter both Client ID and Client Secret."));
         if (string.IsNullOrEmpty(masterPassword))
-            throw new VaultException("请输入 Bitwarden 主密码。");
+            throw new VaultException(I18n.S("请输入 Bitwarden 主密码。", "Please enter your Bitwarden master password."));
 
         Lock();
         if (await StatusAsync(token) == VaultStatus.SignedIn)
@@ -223,7 +224,7 @@ public sealed class BitwardenCliVault : IVault
     public async Task UnlockAsync(string masterPassword, CancellationToken token)
     {
         if (string.IsNullOrEmpty(masterPassword))
-            throw new VaultException("请输入 Bitwarden 主密码。");
+            throw new VaultException(I18n.S("请输入 Bitwarden 主密码。", "Please enter your Bitwarden master password."));
 
         string key = (await RunCliAsync(
             new[] { "unlock", "--passwordenv", "WARDTYPE_UNLOCK_PASSWORD", "--raw" },
@@ -243,7 +244,7 @@ public sealed class BitwardenCliVault : IVault
         var statusObj = ParseObject(await RunCliAsync(new[] { "status" }, token, sessionKey: sessionKey));
         string status = GetString(statusObj, "status");
         if (status != "unlocked")
-            throw new VaultException("快捷解锁会话已失效，请使用主密码重新解锁。");
+            throw new VaultException(I18n.S("快捷解锁会话已失效，请使用主密码重新解锁。", "Quick unlock session expired. Please unlock with your master password."));
 
         Interlocked.Exchange(ref _sessionKey, sessionKey);
     }
@@ -343,14 +344,15 @@ public sealed class BitwardenCliVault : IVault
                 if (!string.IsNullOrEmpty(latestRevision) &&
                     !string.Equals(latestRevision, expectedRevisionDate, StringComparison.Ordinal))
                 {
-                    throw new ConcurrencyConflictException(
-                        "检测到其他设备刚刚修改了该条目（版本冲突）。为避免覆盖远端密码或字段，已停止保存；请刷新查看最新内容后重试。");
+                    throw new ConcurrencyConflictException(I18n.S(
+                        "检测到其他设备刚刚修改了该条目（版本冲突）。为避免覆盖远端密码或字段，已停止保存；请刷新查看最新内容后重试。",
+                        "Concurrent edit conflict detected: another device modified this item. Save aborted to prevent overwriting remote changes; please refresh and try again."));
                 }
             }
         }
 
         if (!string.IsNullOrEmpty(GetString(item, "deletedDate")) || item["login"] is not JsonObject login)
-            throw new VaultException("无法编辑这个登录条目（可能已被移入回收站）。");
+            throw new VaultException(I18n.S("无法编辑这个登录条目（可能已被移入回收站）。", "Cannot edit this login item (it may have been moved to trash)."));
 
         item["name"] = details.Name.Trim();
         item["favorite"] = details.Favorite;
@@ -655,14 +657,18 @@ public sealed class BitwardenCliVault : IVault
                     combined.Contains("verification", StringComparison.OrdinalIgnoreCase) ||
                     combined.Contains("captcha", StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new VaultException("官方云触发了新设备邮件或验证码拦截。请改选上方「API Key + 主密码」方式登录（网页端 Settings → Security → Keys 查看 API Key，可免新设备验证直接连接）。");
+                    throw new VaultException(I18n.S(
+                        "官方云触发了新设备邮件或验证码拦截。请改选上方「API Key + 主密码」方式登录（网页端 Settings → Security → Keys 查看 API Key，可免新设备验证直接连接）。",
+                        "Bitwarden Cloud triggered new-device verification or CAPTCHA. Please switch to 'API Key + Master Password' mode above (Web Vault -> Settings -> Security -> Keys) to connect directly."));
                 }
 
                 if (combined.Contains("two-step", StringComparison.OrdinalIgnoreCase) ||
                     combined.Contains("Two-step", StringComparison.Ordinal) ||
                     combined.Contains("code is required", StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new VaultException("该账号开启了两步验证 (2FA)，请填入当前 6 位动态验证码，或改用「API Key + 主密码」方式登录。");
+                    throw new VaultException(I18n.S(
+                        "该账号开启了两步验证 (2FA)，请填入当前 6 位动态验证码，或改用「API Key + 主密码」方式登录。",
+                        "This account requires Two-Step Login (2FA). Please enter your 6-digit TOTP code or use 'API Key + Master Password' mode."));
                 }
 
                 if (combined.Contains("Username or password", StringComparison.OrdinalIgnoreCase) ||
@@ -670,20 +676,24 @@ public sealed class BitwardenCliVault : IVault
                     combined.Contains("client_id", StringComparison.OrdinalIgnoreCase) ||
                     combined.Contains("client_secret", StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new VaultException("账号凭据验证未通过，请核对服务器地址、API Key / 邮箱与主密码是否正确。");
+                    throw new VaultException(I18n.S(
+                        "账号凭据验证未通过，请核对服务器地址、API Key / 邮箱与主密码是否正确。",
+                        "Authentication failed. Please check your Server URL, API Key / Email, and Master Password."));
                 }
             }
 
             if (args[0] == "unlock")
-                throw new VaultException("主密码不正确，或账号登录已过期。");
+                throw new VaultException(I18n.S("主密码不正确，或账号登录已过期。", "Incorrect master password, or account session has expired."));
 
             if (combined.Contains("out of date", StringComparison.OrdinalIgnoreCase) ||
                 combined.Contains("revision", StringComparison.OrdinalIgnoreCase))
             {
-                throw new ConcurrencyConflictException("检测到版本冲突：远端条目已被其他设备更新，请先同步后再重试。");
+                throw new ConcurrencyConflictException(I18n.S("检测到版本冲突：远端条目已被其他设备更新，请先同步后再重试。", "Version conflict detected: remote item was updated by another device. Please sync and try again."));
             }
 
-            throw new VaultException($"Bitwarden CLI 操作失败（{args[0]}）：{(string.IsNullOrWhiteSpace(stderr) ? "请检查登录状态或网络连接。" : stderr.Trim())}");
+            throw new VaultException(I18n.S(
+                $"Bitwarden CLI 操作失败（{args[0]}）：{(string.IsNullOrWhiteSpace(stderr) ? "请检查登录状态或网络连接。" : stderr.Trim())}",
+                $"Bitwarden CLI command failed ({args[0]}): {(string.IsNullOrWhiteSpace(stderr) ? "Please check your login status or network connection." : stderr.Trim())}"));
         }
 
         return stdout;
@@ -726,14 +736,14 @@ public sealed class BitwardenCliVault : IVault
     private void EnsureCliAvailable()
     {
         if (string.IsNullOrWhiteSpace(_cliPath) || !File.Exists(_cliPath))
-            throw new VaultException("尚未配置可用的 Bitwarden CLI，请前往「核心管理」下载或选择本地核心。");
+            throw new VaultException(I18n.S("尚未配置可用的 Bitwarden CLI，请前往「核心管理」下载或选择本地核心。", "Bitwarden CLI is not configured. Open 'Core CLI' to download or select bw.exe."));
     }
 
     private string RequireSession()
     {
         string? key = Volatile.Read(ref _sessionKey);
         if (string.IsNullOrEmpty(key))
-            throw new VaultException("保管库已锁定，请先解锁。");
+            throw new VaultException(I18n.S("保管库已锁定，请先解锁。", "Vault is locked. Please unlock first."));
         return key!;
     }
 

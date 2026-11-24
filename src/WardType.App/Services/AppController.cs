@@ -6,6 +6,7 @@ using WardType.App.Platform;
 using WardType.Core.AutoType;
 using WardType.Core.Configuration;
 using WardType.Core.CoreManagement;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Platform;
 using WardType.Core.Rules;
@@ -46,6 +47,8 @@ public sealed class AppController : IDisposable
     public AppController(PlatformServices? customPlatform = null, IVault? customVault = null, Preferences? customPreferences = null)
     {
         Preferences = customPreferences ?? Preferences.Load();
+        InitializeLanguagePacksOnStartup();
+        I18n.Configure(Preferences.Language);
         QuickUnlock = new QuickUnlockStore(Preferences.DataDirectory);
         SavedCredentials = new SavedCredentialStore(Preferences.DataDirectory);
         Platform = customPlatform ?? PlatformServices.CreateDefault();
@@ -60,7 +63,7 @@ public sealed class AppController : IDisposable
             Dispatcher.UIThread.Post(() => QuickAccessRequested?.Invoke());
 
         Platform.SessionMonitor.SessionLockedOrSuspended += () =>
-            Dispatcher.UIThread.Post(() => LockVault("系统锁屏或挂起，保管库已自动锁定。"));
+            Dispatcher.UIThread.Post(() => LockVault(I18n.S("系统锁屏或挂起，保管库已自动锁定。", "System locked or suspended; vault locked automatically.")));
 
         _idleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _idleTimer.Tick += (_, _) =>
@@ -68,7 +71,7 @@ public sealed class AppController : IDisposable
             if (_vault.Unlocked && Preferences.AutoLockMinutes > 0 &&
                 _activityWatch.Elapsed >= TimeSpan.FromMinutes(Preferences.AutoLockMinutes))
             {
-                LockVault("保管库闲置超时，已自动锁定。");
+                LockVault(I18n.S("保管库闲置超时，已自动锁定。", "Vault auto-locked due to inactivity."));
             }
         };
         _idleTimer.Start();
@@ -109,9 +112,58 @@ public sealed class AppController : IDisposable
         Preferences.HotkeyLabel = Preferences.FormatHotkey(modifiers, virtualKey);
         Preferences.Save();
         _hotkeyAvailable = true;
-        ReportStatus($"全局快捷键已更新为 {Preferences.HotkeyLabel}。");
+        ReportStatus(I18n.S($"全局快捷键已更新为 {Preferences.HotkeyLabel}。", $"Global shortcut updated to {Preferences.HotkeyLabel}."));
         StateChanged?.Invoke();
         return true;
+    }
+
+    public void ChangeLanguage(string languageCode)
+    {
+        Preferences.Language = I18n.NormalizeCode(languageCode);
+        Preferences.Save();
+        I18n.Configure(Preferences.Language, forceNotify: true);
+        ReportStatus(I18n.S("界面语言已切换。", "Interface language updated."));
+        StateChanged?.Invoke();
+    }
+
+    public int ExportAndReloadLanguagePacks()
+    {
+        string localesDir = Preferences.LocalesDirectory;
+        I18n.ExportDefaultLanguagePacks(localesDir, overwrite: false);
+        int count = I18n.LoadExternalLanguagePacks(localesDir, notify: true);
+        ReportStatus(I18n.Format(
+            "已导出默认单语言包并加载 {0} 个语言包文件（目录：{1}）。",
+            "Exported default language packs and loaded {0} pack file(s) from {1}.",
+            count,
+            localesDir));
+        StateChanged?.Invoke();
+        return count;
+    }
+
+    private static void InitializeLanguagePacksOnStartup()
+    {
+        try
+        {
+            string? processPath = Environment.ProcessPath;
+            string procName = string.IsNullOrEmpty(processPath) ? string.Empty : Path.GetFileNameWithoutExtension(processPath);
+            bool isStandaloneExe = !string.IsNullOrEmpty(procName) &&
+                                   !procName.Equals("dotnet", StringComparison.OrdinalIgnoreCase) &&
+                                   !procName.StartsWith("testhost", StringComparison.OrdinalIgnoreCase);
+
+            if (isStandaloneExe)
+            {
+                I18n.ExportDefaultLanguagePacks(Preferences.LocalesDirectory, overwrite: false);
+            }
+
+            if (Directory.Exists(Preferences.LocalesDirectory))
+            {
+                I18n.LoadExternalLanguagePacks(Preferences.LocalesDirectory, notify: false);
+            }
+        }
+        catch
+        {
+            // Built-in language packs remain available even if disk is read-only.
+        }
     }
 
     public async Task InitializeStatusAsync()
@@ -119,7 +171,7 @@ public sealed class AppController : IDisposable
         if (string.IsNullOrEmpty(_cliPath))
         {
             _accountStatus = VaultStatus.Unknown;
-            ReportStatus("首次使用：请前往「核心管理」一键下载或选择本地 bw.exe。");
+            ReportStatus(I18n.S("首次使用：请前往「核心管理」一键下载或选择本地 bw.exe。", "Welcome! Open 'Core CLI' to download or select bw.exe."));
             StateChanged?.Invoke();
             return;
         }
@@ -146,22 +198,22 @@ public sealed class AppController : IDisposable
                 {
                     try
                     {
-                        ReportStatus("正在使用本机加密凭据自动连接并解锁保管库…");
+                        ReportStatus(I18n.S("正在使用本机加密凭据自动连接并解锁保管库…", "Auto-connecting and unlocking with saved local credentials…"));
                         await AuthenticateOrUnlockWithSavedCoreAsync(saved, totpCode: null, forceFreshLogin: _accountStatus == VaultStatus.SignedOut, token);
-                        ReportStatus($"已自动连接并解锁保管库（共 {_entries.Count} 条登录记录）。");
+                        ReportStatus(I18n.S($"已自动连接并解锁保管库（共 {_entries.Count} 条登录记录）。", $"Vault connected & unlocked ({_entries.Count} logins)."));
                         return;
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        ReportStatus($"自动连接未成功：{ex.Message}");
+                        ReportStatus(I18n.S($"自动连接未成功：{ex.Message}", $"Auto-connect failed: {ex.Message}"));
                         return;
                     }
                 }
             }
 
             ReportStatus(_accountStatus == VaultStatus.SignedOut
-                ? "核心就绪。点击「连接账号」填写凭据即可静默登录并解锁。"
-                : "账号已连接，解锁后即可搜索和快捷填充。");
+                ? I18n.S("核心就绪。点击「连接账号」填写凭据即可静默登录并解锁。", "CLI ready. Click 'Connect Account' to sign in and unlock.")
+                : I18n.S("账号已连接，解锁后即可搜索和快捷填充。", "Account connected. Unlock vault to search and autofill."));
         });
     }
 
@@ -173,7 +225,7 @@ public sealed class AppController : IDisposable
         bool ok = false;
         await RunExclusiveAsync(async token =>
         {
-            ReportStatus("正在配置服务器并向 Bitwarden CLI 验证凭据…");
+            ReportStatus(I18n.S("正在配置服务器并向 Bitwarden CLI 验证凭据…", "Configuring server and verifying credentials with Bitwarden CLI…"));
             Preferences.Server = credentials.Server;
             Preferences.Save();
 
@@ -189,7 +241,7 @@ public sealed class AppController : IDisposable
                 QuickUnlock.RefreshWrappedSessionsIfPresent(session!);
 
             ok = true;
-            ReportStatus($"账号已连接并解锁（共 {_entries.Count} 条登录记录）。");
+            ReportStatus(I18n.S($"账号已连接并解锁（共 {_entries.Count} 条登录记录）。", $"Account connected and unlocked ({_entries.Count} logins)."));
         });
         return ok;
     }
@@ -200,9 +252,9 @@ public sealed class AppController : IDisposable
         await RunExclusiveAsync(async token =>
         {
             var saved = SavedCredentials.TryLoad()
-                ?? throw new VaultException("本机保存的加密凭据无法读取或已失效，请重新填写账号连接表单。");
+                ?? throw new VaultException(I18n.S("本机保存的加密凭据无法读取或已失效，请重新填写账号连接表单。", "Saved local credentials could not be read or expired. Please reconnect your account."));
 
-            ReportStatus("正在使用本机加密凭据解锁保管库…");
+            ReportStatus(I18n.S("正在使用本机加密凭据解锁保管库…", "Unlocking vault with saved local credentials…"));
             var currentStatus = await _vault.StatusAsync(token);
             await AuthenticateOrUnlockWithSavedCoreAsync(
                 saved,
@@ -211,7 +263,7 @@ public sealed class AppController : IDisposable
                 token);
 
             ok = true;
-            ReportStatus($"保管库已解锁（共 {_entries.Count} 条登录记录）。");
+            ReportStatus(I18n.S($"保管库已解锁（共 {_entries.Count} 条登录记录）。", $"Vault unlocked ({_entries.Count} logins)."));
         });
         return ok;
     }
@@ -268,12 +320,12 @@ public sealed class AppController : IDisposable
         await RunExclusiveAsync(async token =>
         {
             await _vault.SetServerAsync(Preferences.Server, token);
-            ReportStatus("请在弹出的官方 Bitwarden CLI 终端窗口完成登录…");
+            ReportStatus(I18n.S("请在弹出的官方 Bitwarden CLI 终端窗口完成登录…", "Please complete sign-in in the official Bitwarden CLI terminal window…"));
             await _vault.SignInAsync(token);
             _accountStatus = await _vault.StatusAsync(token);
             ReportStatus(_accountStatus == VaultStatus.SignedIn
-                ? "登录成功！请解锁保管库。"
-                : "登录尚未完成。");
+                ? I18n.S("登录成功！请解锁保管库。", "Signed in! Please unlock your vault.")
+                : I18n.S("登录尚未完成。", "Sign-in was not completed."));
         });
     }
 
@@ -299,7 +351,7 @@ public sealed class AppController : IDisposable
                 QuickUnlock.RefreshWrappedSessionsIfPresent(session!);
 
             ok = true;
-            ReportStatus($"保管库已解锁（共 {_entries.Count} 条登录记录）。");
+            ReportStatus(I18n.S($"保管库已解锁（共 {_entries.Count} 条登录记录）。", $"Vault unlocked ({_entries.Count} logins)."));
         });
         return ok;
     }
@@ -323,7 +375,7 @@ public sealed class AppController : IDisposable
             _accountStatus = VaultStatus.SignedIn;
             await ReloadVaultEntriesCoreAsync(token);
             ok = true;
-            ReportStatus("已通过快捷 PIN 解锁保管库。");
+            ReportStatus(I18n.S("已通过快捷 PIN 解锁保管库。", "Vault unlocked with Quick PIN."));
         });
         return ok;
     }
@@ -334,19 +386,21 @@ public sealed class AppController : IDisposable
         await RunExclusiveAsync(async token =>
         {
             if (!QuickUnlock.HasBiometricConfigured)
-                throw new VaultException("尚未开启 Windows Hello 快捷解锁。");
+                throw new VaultException(I18n.S("尚未开启 Windows Hello 快捷解锁。", "Windows Hello Quick Unlock is not enabled."));
 
-            ReportStatus("正在请求 Windows Hello 身份验证…");
-            bool verified = await Platform.BiometricConsent.RequestConsentAsync("验证身份以解锁 WardType 保管库", token);
+            ReportStatus(I18n.S("正在请求 Windows Hello 身份验证…", "Requesting Windows Hello verification…"));
+            bool verified = await Platform.BiometricConsent.RequestConsentAsync(
+                I18n.S("验证身份以解锁 WardType 保管库", "Verify your identity to unlock WardType"),
+                token);
             if (!verified)
-                throw new VaultException("Windows Hello 验证已取消或未通过。");
+                throw new VaultException(I18n.S("Windows Hello 验证已取消或未通过。", "Windows Hello verification was canceled or failed."));
 
             string sessionKey = QuickUnlock.ReadBiometricSessionAfterConsent();
             await _vault.UnlockWithSessionAsync(sessionKey, token);
             _accountStatus = VaultStatus.SignedIn;
             await ReloadVaultEntriesCoreAsync(token);
             ok = true;
-            ReportStatus("已通过 Windows Hello 解锁保管库。");
+            ReportStatus(I18n.S("已通过 Windows Hello 解锁保管库。", "Vault unlocked with Windows Hello."));
         });
         return ok;
     }
@@ -354,37 +408,40 @@ public sealed class AppController : IDisposable
     public void EnrollQuickPin(string pin)
     {
         string? session = _vault.ExportSessionKey()
-            ?? throw new VaultException("请先解锁保管库，再设置快捷 PIN。");
+            ?? throw new VaultException(I18n.S("请先解锁保管库，再设置快捷 PIN。", "Please unlock the vault before setting a Quick PIN."));
         QuickUnlock.EnrollPin(pin, session);
-        ReportStatus("本地快捷 PIN 已启用。");
+        ReportStatus(I18n.S("本地快捷 PIN 已启用。", "Local Quick PIN enabled."));
         StateChanged?.Invoke();
     }
 
     public async Task<bool> EnrollBiometricAsync()
     {
         string? session = _vault.ExportSessionKey()
-            ?? throw new VaultException("请先解锁保管库，再开启 Windows Hello。");
+            ?? throw new VaultException(I18n.S("请先解锁保管库，再开启 Windows Hello。", "Please unlock the vault before enabling Windows Hello."));
 
         bool ok = false;
         await RunExclusiveAsync(async token =>
         {
             bool available = await Platform.BiometricConsent.CheckAvailabilityAsync(token);
             if (!available)
-                throw new VaultException("当前设备未配置可用的 Windows Hello。");
+                throw new VaultException(I18n.S("当前设备未配置可用的 Windows Hello。", "Windows Hello is not available on this device."));
 
-            bool verified = await Platform.BiometricConsent.RequestConsentAsync("确认开启 WardType 的 Windows Hello 快捷解锁", token);
+            bool verified = await Platform.BiometricConsent.RequestConsentAsync(
+                I18n.S("确认开启 WardType 的 Windows Hello 快捷解锁", "Confirm enabling Windows Hello Quick Unlock for WardType"),
+                token);
             if (!verified)
-                throw new VaultException("未完成 Windows Hello 验证。");
+                throw new VaultException(I18n.S("未完成 Windows Hello 验证。", "Windows Hello verification was not completed."));
 
             QuickUnlock.EnrollBiometricSession(session);
             ok = true;
-            ReportStatus("Windows Hello 快捷解锁已开启。");
+            ReportStatus(I18n.S("Windows Hello 快捷解锁已开启。", "Windows Hello Quick Unlock enabled."));
         });
         return ok;
     }
 
-    public void LockVault(string reason = "保管库已锁定。", IClipboard? clipboardToScrub = null)
+    public void LockVault(string? reason = null, IClipboard? clipboardToScrub = null)
     {
+        reason ??= I18n.S("保管库已锁定。", "Vault locked.");
         var prior = _vaultLifetime;
         _vaultLifetime = new CancellationTokenSource();
         prior.Cancel();
@@ -402,7 +459,7 @@ public sealed class AppController : IDisposable
 
     public async Task LogoutAsync()
     {
-        LockVault("正在退出账号…");
+        LockVault(I18n.S("正在退出账号…", "Signing out…"));
         await RunExclusiveAsync(async token =>
         {
             await _vault.LogoutAsync(token);
@@ -411,7 +468,7 @@ public sealed class AppController : IDisposable
             Preferences.Save();
             QuickUnlock.ClearAll();
             SavedCredentials.Clear();
-            ReportStatus("已退出当前 Bitwarden 账号并清除本机凭据。");
+            ReportStatus(I18n.S("已退出当前 Bitwarden 账号并清除本机凭据。", "Signed out and cleared saved local credentials."));
         });
     }
 
@@ -419,10 +476,10 @@ public sealed class AppController : IDisposable
     {
         await RunExclusiveAsync(async token =>
         {
-            ReportStatus("正在与服务器同步保管库…");
+            ReportStatus(I18n.S("正在与服务器同步保管库…", "Syncing vault with server…"));
             await _vault.SyncAsync(token);
             await ReloadVaultEntriesCoreAsync(token);
-            ReportStatus($"同步完成（共 {_entries.Count} 条登录记录）。");
+            ReportStatus(I18n.S($"同步完成（共 {_entries.Count} 条登录记录）。", $"Sync complete ({_entries.Count} logins)."));
         });
     }
 
@@ -452,10 +509,10 @@ public sealed class AppController : IDisposable
         LoginDetails? saved = null;
         await RunExclusiveAsync(async token =>
         {
-            ReportStatus("正在加密保存条目…");
+            ReportStatus(I18n.S("正在加密保存条目…", "Encrypting and saving item…"));
             saved = await _vault.SaveAsync(id, details, expectedRevisionDate, token);
             await ReloadVaultEntriesCoreAsync(token);
-            ReportStatus("条目已保存到保管库。");
+            ReportStatus(I18n.S("条目已保存到保管库。", "Item saved to vault."));
         });
         return saved;
     }
@@ -468,10 +525,10 @@ public sealed class AppController : IDisposable
         LoginDetails? updated = null;
         await RunExclusiveAsync(async token =>
         {
-            ReportStatus("正在同步最新条目并合并桌面规则…");
+            ReportStatus(I18n.S("正在同步最新条目并合并桌面规则…", "Syncing latest item and merging desktop rules…"));
             updated = await _vault.MutateDesktopRulesAsync(entryId, toAdd, rawUrisToRemove, token);
             await ReloadVaultEntriesCoreAsync(token);
-            ReportStatus("桌面匹配规则已更新并同步。");
+            ReportStatus(I18n.S("桌面匹配规则已更新并同步。", "Desktop Auto-Type rules updated and synced."));
         });
         return updated;
     }
@@ -482,7 +539,7 @@ public sealed class AppController : IDisposable
         {
             await _vault.TrashAsync(entry.Id, token);
             _entries.RemoveAll(x => x.Id == entry.Id);
-            ReportStatus($"已将「{entry.Name}」移至回收站。");
+            ReportStatus(I18n.S($"已将「{entry.Name}」移至回收站。", $"Moved '{entry.Name}' to trash."));
         });
     }
 
@@ -490,7 +547,7 @@ public sealed class AppController : IDisposable
     {
         string expectedName = BitwardenCliVault.CliExecutableName;
         if (!File.Exists(exePath) || !string.Equals(Path.GetFileName(exePath), expectedName, StringComparison.OrdinalIgnoreCase))
-            throw new CoreException($"请选择有效的 {expectedName} 文件。");
+            throw new CoreException(I18n.S($"请选择有效的 {expectedName} 文件。", $"Please select a valid {expectedName} file."));
 
         var candidateVault = new BitwardenCliVault(exePath, Preferences.CliDataDirectory);
         Version actualVersion;
@@ -499,7 +556,7 @@ public sealed class AppController : IDisposable
         {
             actualVersion = await candidateVault.GetVersionAsync(_vaultLifetime.Token);
             if (expectedVersion != null && actualVersion != expectedVersion)
-                throw new CoreException("核心报告的版本与 GitHub 发布版本不一致，已拒绝启用。");
+                throw new CoreException(I18n.S("核心报告的版本与 GitHub 发布版本不一致，已拒绝启用。", "CLI reported version does not match the GitHub release; activation refused."));
 
             nextStatus = await candidateVault.StatusAsync(_vaultLifetime.Token);
         }
@@ -530,7 +587,7 @@ public sealed class AppController : IDisposable
         _cliPath = exePath;
         _coreVersion = actualVersion;
         _accountStatus = nextStatus;
-        ReportStatus($"已启用 Bitwarden CLI v{actualVersion}。");
+        ReportStatus(I18n.S($"已启用 Bitwarden CLI v{actualVersion}。", $"Activated Bitwarden CLI v{actualVersion}."));
         StateChanged?.Invoke();
     }
 
@@ -580,7 +637,7 @@ public sealed class AppController : IDisposable
 
             ct.ThrowIfCancellationRequested();
             if (!Platform.WindowPlatform.RestoreTargetWindow(target, pickerHwnd))
-                throw new AutoTypeException("无法切回原目标窗口，请将光标重新放回输入框后再试。");
+                throw new AutoTypeException(I18n.S("无法切回原目标窗口，请将光标重新放回输入框后再试。", "Could not restore focus to the target window. Click the input field and try again."));
 
             await Task.Delay(40, ct);
             await Platform.AutoTypeInjector.ExecuteAsync(
@@ -599,7 +656,7 @@ public sealed class AppController : IDisposable
             }
 
             succeeded = true;
-            ReportStatus($"已完成向「{target.DisplayApp}」的自动填充。");
+            ReportStatus(I18n.S($"已完成向「{target.DisplayApp}」的自动填充。", $"Completed Auto-Type into '{target.DisplayApp}'."));
         });
         return succeeded;
     }
@@ -609,7 +666,7 @@ public sealed class AppController : IDisposable
         if (_busy || _disposed) return;
         _busy = true;
         TouchActivity();
-        if (!silentStatus) ReportStatus("处理中…");
+        if (!silentStatus) ReportStatus(I18n.S("处理中…", "Working…"));
         StateChanged?.Invoke();
 
         CancellationToken token = _vaultLifetime.Token;
@@ -620,7 +677,7 @@ public sealed class AppController : IDisposable
         catch (OperationCanceledException)
         {
             if (!token.IsCancellationRequested)
-                ReportStatus("操作已取消或超时。");
+                ReportStatus(I18n.S("操作已取消或超时。", "Operation canceled or timed out."));
         }
         catch (ConcurrencyConflictException conflict)
         {
@@ -644,12 +701,12 @@ public sealed class AppController : IDisposable
         catch (HttpRequestException)
         {
             if (!token.IsCancellationRequested)
-                ReportStatus("网络连接失败，请检查网络或加速地址配置。");
+                ReportStatus(I18n.S("网络连接失败，请检查网络或加速地址配置。", "Network error. Please check your connection or mirror URL."));
         }
         catch (Exception ex)
         {
             if (!token.IsCancellationRequested)
-                ReportStatus($"操作未能完成：{ex.Message}");
+                ReportStatus(I18n.S($"操作未能完成：{ex.Message}", $"Operation failed: {ex.Message}"));
         }
         finally
         {

@@ -6,15 +6,14 @@ using Avalonia.Media;
 using WardType.App.Services;
 using WardType.App.UI;
 using WardType.Core.AutoType;
+using WardType.Core.Localization;
 using WardType.Core.Platform;
 using WardType.Core.Rules;
 
 namespace WardType.App.Views;
 
 /// <summary>
-/// Implements the Drag-to-Detect Crosshair + Live Regex / Exact Rule Preview &amp; URI Builder
-/// specified in WardType-Desktop-Plan.docx ("拖动检测与规则预览").
-/// Also used by Quick Access ("把当前应用添加到此条目").
+/// Implements the Drag-to-Detect Crosshair + Live Regex / Exact Rule Preview &amp; URI Builder.
 /// </summary>
 public sealed class RuleEditorDialog : Window
 {
@@ -61,9 +60,11 @@ public sealed class RuleEditorDialog : Window
             ? new HashSet<nint>(parentWindowHandles)
             : new HashSet<nint>();
 
-        Title = existingRule == null ? "添加桌面 Auto-Type 匹配规则" : "编辑桌面匹配规则";
+        Title = existingRule == null
+            ? I18n.S("添加桌面 Auto-Type 匹配规则", "Add Desktop Auto-Type Rule")
+            : I18n.S("编辑桌面匹配规则", "Edit Desktop Rule");
         Icon = UiPalette.CreateBrandWindowIcon();
-        Width = 610;
+        Width = 620;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -75,10 +76,9 @@ public sealed class RuleEditorDialog : Window
             if (h != nint.Zero) _ignoredWindowHandles.Add(h);
         };
 
-        // 1. Drag-to-Detect Crosshair Pad
         _dragHintText = new TextBlock
         {
-            Text = "按住此处不放，拖动鼠标到目标应用窗口上松开",
+            Text = I18n.S("按住此处不放，拖动鼠标到目标应用窗口上松开", "Press & hold here, drag cursor onto target app window, and release"),
             FontWeight = FontWeight.SemiBold,
             Foreground = UiPalette.Accent,
             VerticalAlignment = VerticalAlignment.Center
@@ -86,7 +86,7 @@ public sealed class RuleEditorDialog : Window
 
         _detectedSummaryText = new TextBlock
         {
-            Text = "尚未捕获窗口（可直接拖动上方瞄准器，或在下方手动填写）",
+            Text = I18n.S("尚未捕获窗口（可直接拖动上方瞄准器，或在下方手动填写）", "No window captured yet (drag crosshair above or enter manually below)"),
             FontSize = 12,
             Foreground = UiPalette.InkMuted,
             TextTrimming = TextTrimming.CharacterEllipsis
@@ -141,26 +141,25 @@ public sealed class RuleEditorDialog : Window
             Child = _warningText
         };
 
-        // 2. Field & Match Mode Controls
         _fieldCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 34 };
         foreach (var opt in GetPlatformFieldOptions(_platform))
             _fieldCombo.Items.Add(opt);
         _fieldCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(FieldOption.Label));
         _fieldCombo.SelectedIndex = 0;
 
-        _exactRadio = new RadioButton { Content = "精确匹配（推荐）", IsChecked = true, GroupName = "MatchMode" };
-        _regexRadio = new RadioButton { Content = "正则表达式（高级）", GroupName = "MatchMode" };
+        _exactRadio = new RadioButton { Content = I18n.S("精确匹配（推荐）", "Exact Match"), IsChecked = true, GroupName = "MatchMode" };
+        _regexRadio = new RadioButton { Content = I18n.S("正则表达式（高级）", "Regular Expression"), GroupName = "MatchMode" };
 
         _patternBox = new TextBox
         {
-            Watermark = "例如：wechat.exe 或 ^财务系统.*",
+            Watermark = I18n.S("例如：wechat.exe 或 ^财务系统.*", "e.g. wechat.exe or ^Finance.*"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
 
         _sampleBox = new TextBox
         {
-            Watermark = "输入或使用检测到的窗口属性值进行实时试匹配…",
+            Watermark = I18n.S("输入或使用检测到的窗口属性值进行实时试匹配…", "Enter sample text to test matching live…"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
@@ -184,13 +183,12 @@ public sealed class RuleEditorDialog : Window
             CornerRadius = new CornerRadius(8)
         };
 
-        // 3. Optional Per-Rule Custom Sequence
         _sequencePresetCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 34 };
-        _sequencePresetCombo.Items.Add("默认（跟随全局设置：用户名 → Tab → 密码）");
-        _sequencePresetCombo.Items.Add("自动提交登录（{USERNAME}{TAB}{PASSWORD}{ENTER}）");
-        _sequencePresetCombo.Items.Add("两步登录（{USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER}）");
-        _sequencePresetCombo.Items.Add("仅密码并回车（{PASSWORD}{ENTER}）");
-        _sequencePresetCombo.Items.Add("自定义按键序列…");
+        _sequencePresetCombo.Items.Add(I18n.S("默认（跟随全局设置：用户名 → Tab → 密码）", "Default (Global Setting: Username → Tab → Password)"));
+        _sequencePresetCombo.Items.Add(I18n.S("自动提交登录（{USERNAME}{TAB}{PASSWORD}{ENTER}）", "Auto-Submit ({USERNAME}{TAB}{PASSWORD}{ENTER})"));
+        _sequencePresetCombo.Items.Add(I18n.S("两步登录（{USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER}）", "Two-Step Login ({USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER})"));
+        _sequencePresetCombo.Items.Add(I18n.S("仅密码并回车（{PASSWORD}{ENTER}）", "Password + Enter ({PASSWORD}{ENTER})"));
+        _sequencePresetCombo.Items.Add(I18n.S("自定义按键序列…", "Custom Keystroke Sequence…"));
         _sequencePresetCombo.SelectedIndex = 0;
 
         _customSequenceBox = new TextBox
@@ -210,13 +208,12 @@ public sealed class RuleEditorDialog : Window
             IsVisible = false
         };
 
-        var cancelBtn = UiControls.ActionButton("取消");
+        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
         cancelBtn.Click += (_, _) => Close(null);
 
-        _saveButton = UiControls.ActionButton("保存桌面规则", UiIcons.Bolt, primary: true);
+        _saveButton = UiControls.ActionButton(I18n.S("保存桌面规则", "Save Desktop Rule"), UiIcons.Bolt, primary: true);
         _saveButton.Click += (_, _) => CommitRule();
 
-        // Wire reactive updates
         _fieldCombo.SelectionChanged += (_, _) =>
         {
             if (!_suppressFieldAutoFill && _detectedContext != null)
@@ -261,20 +258,19 @@ public sealed class RuleEditorDialog : Window
         };
         _customSequenceBox.TextChanged += (_, _) => UpdatePreview();
 
-        // Layout assembly
         var modeGrid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("0.92*,16,1.08*"),
             Children =
             {
-                new StackPanel { Children = { UiControls.SectionLabel("匹配字段"), _fieldCombo } }
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("匹配字段", "Target Field")), _fieldCombo } }
             }
         };
         var matchRadios = new StackPanel
         {
             Children =
             {
-                UiControls.SectionLabel("匹配方式"),
+                UiControls.SectionLabel(I18n.S("匹配方式", "Match Mode")),
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _exactRadio, _regexRadio } }
             }
         };
@@ -284,7 +280,7 @@ public sealed class RuleEditorDialog : Window
         var previewHeader = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            Children = { UiControls.SectionLabel("试匹配样本（可修改文本测试边界情况）") }
+            Children = { UiControls.SectionLabel(I18n.S("试匹配样本（可修改文本测试边界情况）", "Sample Input (Editable for Live Preview)")) }
         };
         Grid.SetColumn(_matchResultBadge, 1);
         previewHeader.Children.Add(_matchResultBadge);
@@ -297,13 +293,13 @@ public sealed class RuleEditorDialog : Window
                 _dragPad,
                 _warningBanner,
                 modeGrid,
-                new StackPanel { Children = { UiControls.SectionLabel("匹配值 / 正则表达式"), _patternBox } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("匹配值 / 正则表达式", "Match Value / Regex Pattern")), _patternBox } },
                 new StackPanel { Spacing = 5, Children = { previewHeader, _sampleBox } },
                 new StackPanel
                 {
                     Children =
                     {
-                        UiControls.SectionLabel("生成的桌面规则 URI（以「永不匹配」随 Bitwarden 加密同步）"),
+                        UiControls.SectionLabel(I18n.S("生成的桌面规则 URI（以「永不匹配」随 Bitwarden 加密同步）", "Generated Desktop URI (Synced with 'Never Match' in Bitwarden)")),
                         _generatedUriBox
                     }
                 },
@@ -312,7 +308,7 @@ public sealed class RuleEditorDialog : Window
                     Spacing = 6,
                     Children =
                     {
-                        UiControls.SectionLabel("专属按键序列（可选）"),
+                        UiControls.SectionLabel(I18n.S("专属按键序列（可选）", "Custom Keystroke Sequence (Optional)")),
                         _sequencePresetCombo,
                         _customSequenceBox
                     }
@@ -343,7 +339,9 @@ public sealed class RuleEditorDialog : Window
                             },
                             new TextBlock
                             {
-                                Text = "绑定桌面应用的 EXE 身份或窗口标题，按快捷键时自动将该条目置顶推荐。",
+                                Text = I18n.S(
+                                    "绑定桌面应用的 EXE 身份或窗口标题，按快捷键时自动将该条目置顶推荐。",
+                                    "Bind desktop app executable or window title to prioritize this login in Quick Access."),
                                 FontSize = 12.5,
                                 Foreground = UiPalette.InkMuted
                             }
@@ -380,7 +378,7 @@ public sealed class RuleEditorDialog : Window
             {
                 Context = initialWindow,
                 UnreadableFieldReason = string.IsNullOrEmpty(initialWindow.ExecutableName)
-                    ? "无法读取目标应用 EXE 名称，请使用窗口标题或手动填写。"
+                    ? I18n.S("无法读取目标应用 EXE 名称，请使用窗口标题或手动填写。", "Could not read target EXE name; use Window Title or enter manually.")
                     : null
             });
         }
@@ -396,7 +394,7 @@ public sealed class RuleEditorDialog : Window
         _isDraggingProbe = true;
         e.Pointer.Capture(_dragPad);
         _dragPad.BorderBrush = UiPalette.Accent;
-        _dragHintText.Text = "正在探测… 将指针移到目标应用窗口上松开鼠标！";
+        _dragHintText.Text = I18n.S("正在探测… 将指针移到目标应用窗口上松开鼠标！", "Detecting… Move cursor over target window and release!");
         e.Handled = true;
     }
 
@@ -406,13 +404,13 @@ public sealed class RuleEditorDialog : Window
         var inspected = _controller.Platform.WindowPlatform.InspectWindowAtCursor(_ignoredWindowHandles);
         if (inspected != null)
         {
-            string exePart = string.IsNullOrEmpty(inspected.Context.ExecutableName) ? "未知进程" : inspected.Context.ExecutableName;
-            string titlePart = string.IsNullOrEmpty(inspected.Context.WindowTitle) ? "无标题窗口" : inspected.Context.WindowTitle;
-            _detectedSummaryText.Text = $"当前瞄准：{exePart}  ·  {titlePart}";
+            string exePart = string.IsNullOrEmpty(inspected.Context.ExecutableName) ? I18n.S("未知进程", "Unknown") : inspected.Context.ExecutableName;
+            string titlePart = string.IsNullOrEmpty(inspected.Context.WindowTitle) ? I18n.S("无标题窗口", "Untitled") : inspected.Context.WindowTitle;
+            _detectedSummaryText.Text = $"{I18n.S("当前瞄准", "Target")}: {exePart}  ·  {titlePart}";
         }
         else
         {
-            _detectedSummaryText.Text = "请移动到 WardType 以外的目标软件窗口…";
+            _detectedSummaryText.Text = I18n.S("请移动到 WardType 以外的目标软件窗口…", "Move cursor onto an external application window…");
         }
     }
 
@@ -421,7 +419,7 @@ public sealed class RuleEditorDialog : Window
         if (!_isDraggingProbe) return;
         _isDraggingProbe = false;
         e.Pointer.Capture(null);
-        _dragHintText.Text = "按住此处不放，拖动鼠标到目标应用窗口上松开";
+        _dragHintText.Text = I18n.S("按住此处不放，拖动鼠标到目标应用窗口上松开", "Press & hold here, drag cursor onto target app window, and release");
 
         var inspected = _controller.Platform.WindowPlatform.InspectWindowAtCursor(_ignoredWindowHandles);
         if (inspected != null)
@@ -430,7 +428,7 @@ public sealed class RuleEditorDialog : Window
         }
         else
         {
-            _detectedSummaryText.Text = "未捕获到外部应用窗口（可重试拖动，或直接在下方输入）。";
+            _detectedSummaryText.Text = I18n.S("未捕获到外部应用窗口（可重试拖动，或直接在下方输入）。", "No external window captured (drag again or enter manually below).");
         }
         e.Handled = true;
     }
@@ -438,15 +436,15 @@ public sealed class RuleEditorDialog : Window
     private void ApplyInspectedWindow(InspectedWindowInfo inspected)
     {
         _detectedContext = inspected.Context;
-        string exePart = string.IsNullOrEmpty(inspected.Context.ExecutableName) ? "（未读取到 EXE）" : inspected.Context.ExecutableName;
-        string titlePart = string.IsNullOrEmpty(inspected.Context.WindowTitle) ? "（无窗口标题）" : inspected.Context.WindowTitle;
-        _detectedSummaryText.Text = $"已捕获：{exePart}  ·  {titlePart}";
+        string exePart = string.IsNullOrEmpty(inspected.Context.ExecutableName) ? I18n.S("（未读取到 EXE）", "(No EXE)") : inspected.Context.ExecutableName;
+        string titlePart = string.IsNullOrEmpty(inspected.Context.WindowTitle) ? I18n.S("（无窗口标题）", "(No Title)") : inspected.Context.WindowTitle;
+        _detectedSummaryText.Text = $"{I18n.S("已捕获", "Captured")}: {exePart}  ·  {titlePart}";
 
         if (inspected.Context.IsBrowser)
         {
-            _warningText.Text =
-                $"检测到浏览器进程（{inspected.Context.ExecutableName}）。网页登录建议继续使用 Bitwarden 浏览器扩展按网址填充；" +
-                "WardType 运行时不会按浏览器 EXE 泛化匹配所有网页，已自动切换为「窗口标题」字段。";
+            _warningText.Text = I18n.S(
+                $"检测到浏览器进程（{inspected.Context.ExecutableName}）。网页登录建议继续使用 Bitwarden 浏览器扩展按网址填充；WardType 不会按浏览器 EXE 泛化匹配，已自动切换为「窗口标题」。",
+                $"Detected browser ({inspected.Context.ExecutableName}). Use the Bitwarden browser extension for websites; switched target field to Window Title.");
             _warningBanner.IsVisible = true;
             SelectFieldOption(DesktopRuleField.Title);
         }
@@ -531,17 +529,14 @@ public sealed class RuleEditorDialog : Window
         }
     }
 
-    private string? GetSelectedCustomSequence()
+    private string? GetSelectedCustomSequence() => _sequencePresetCombo.SelectedIndex switch
     {
-        return _sequencePresetCombo.SelectedIndex switch
-        {
-            1 => "{USERNAME}{TAB}{PASSWORD}{ENTER}",
-            2 => "{USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER}",
-            3 => "{PASSWORD}{ENTER}",
-            4 => (_customSequenceBox.Text ?? string.Empty).Trim(),
-            _ => null
-        };
-    }
+        1 => "{USERNAME}{TAB}{PASSWORD}{ENTER}",
+        2 => "{USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER}",
+        3 => "{PASSWORD}{ENTER}",
+        4 => (_customSequenceBox.Text ?? string.Empty).Trim(),
+        _ => null
+    };
 
     private void UpdatePreview()
     {
@@ -555,8 +550,10 @@ public sealed class RuleEditorDialog : Window
 
         if (_detectedContext is { IsBrowser: true } && selectedField is DesktopRuleField.Exe or DesktopRuleField.Bundle or DesktopRuleField.App)
         {
-            SetMatchBadge("浏览器 EXE 不参与应用匹配", UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText);
-            _validationErrorText.Text = "浏览器进程名代表整个浏览器，请改选「窗口标题」或使用官方浏览器扩展。";
+            SetMatchBadge(I18n.S("浏览器 EXE 不参与应用匹配", "Browser EXE Ignored"), UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText);
+            _validationErrorText.Text = I18n.S(
+                "浏览器进程名代表整个浏览器，请改选「窗口标题」或使用官方浏览器扩展。",
+                "Browser process names match all tabs. Select 'Window Title' or use the browser extension.");
             _validationErrorText.IsVisible = true;
             _generatedUriBox.Text = string.Empty;
             _saveButton.IsEnabled = false;
@@ -565,7 +562,7 @@ public sealed class RuleEditorDialog : Window
 
         if (string.IsNullOrEmpty(pattern))
         {
-            SetMatchBadge("等待输入规则值", UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkMuted);
+            SetMatchBadge(I18n.S("等待输入规则值", "Enter Pattern"), UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkMuted);
             _generatedUriBox.Text = string.Empty;
             _saveButton.IsEnabled = false;
             return;
@@ -573,8 +570,8 @@ public sealed class RuleEditorDialog : Window
 
         if (matchKind == RuleMatchKind.Regex && !DesktopUriRule.IsValidRegex(pattern, out var regexErr))
         {
-            SetMatchBadge("正则无效", UiPalette.DangerBg, UiPalette.DangerBorder, UiPalette.DangerText);
-            _validationErrorText.Text = $"正则表达式语法错误：{regexErr}";
+            SetMatchBadge(I18n.S("正则无效", "Invalid Regex"), UiPalette.DangerBg, UiPalette.DangerBorder, UiPalette.DangerText);
+            _validationErrorText.Text = I18n.S($"正则表达式语法错误：{regexErr}", $"Invalid regex syntax: {regexErr}");
             _validationErrorText.IsVisible = true;
             _generatedUriBox.Text = string.Empty;
             _saveButton.IsEnabled = false;
@@ -583,8 +580,8 @@ public sealed class RuleEditorDialog : Window
 
         if (_sequencePresetCombo.SelectedIndex == 4 && !AutoTypeSequence.TryValidateTemplate(customSeq, out var seqErr))
         {
-            SetMatchBadge("序列语法有误", UiPalette.DangerBg, UiPalette.DangerBorder, UiPalette.DangerText);
-            _validationErrorText.Text = seqErr ?? "自定义填充序列无效。";
+            SetMatchBadge(I18n.S("序列语法有误", "Invalid Sequence"), UiPalette.DangerBg, UiPalette.DangerBorder, UiPalette.DangerText);
+            _validationErrorText.Text = seqErr ?? I18n.S("自定义填充序列无效。", "Invalid custom keystroke sequence.");
             _validationErrorText.IsVisible = true;
             _generatedUriBox.Text = string.Empty;
             _saveButton.IsEnabled = false;
@@ -597,16 +594,16 @@ public sealed class RuleEditorDialog : Window
 
         if (string.IsNullOrEmpty(sample))
         {
-            SetMatchBadge("输入样本可预览命中", UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkMuted);
+            SetMatchBadge(I18n.S("输入样本可预览命中", "Enter Sample"), UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkMuted);
         }
         else
         {
             bool ignoreCase = selectedField is DesktopRuleField.Exe or DesktopRuleField.Bundle;
             bool matched = DesktopUriRule.EvaluateText(sample, pattern, matchKind, ignoreCase);
             if (matched)
-                SetMatchBadge("✓ 样本匹配命中", UiPalette.EmeraldBg, UiPalette.EmeraldBorder, UiPalette.EmeraldText);
+                SetMatchBadge(I18n.S("✓ 样本匹配命中", "✓ Matched"), UiPalette.EmeraldBg, UiPalette.EmeraldBorder, UiPalette.EmeraldText);
             else
-                SetMatchBadge("✕ 样本未命中", UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText);
+                SetMatchBadge(I18n.S("✕ 样本未命中", "✕ No Match"), UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText);
         }
     }
 
@@ -632,20 +629,20 @@ public sealed class RuleEditorDialog : Window
     {
         DesktopPlatform.MacOS => new[]
         {
-            new FieldOption(DesktopRuleField.Bundle, "Bundle ID（应用包标识）"),
-            new FieldOption(DesktopRuleField.App, "应用显示名称"),
-            new FieldOption(DesktopRuleField.Title, "完整窗口标题")
+            new FieldOption(DesktopRuleField.Bundle, I18n.S("Bundle ID（应用包标识）", "Bundle ID")),
+            new FieldOption(DesktopRuleField.App, I18n.S("应用显示名称", "App Display Name")),
+            new FieldOption(DesktopRuleField.Title, I18n.S("完整窗口标题", "Window Title"))
         },
         DesktopPlatform.Linux => new[]
         {
-            new FieldOption(DesktopRuleField.Exe, "可执行文件名"),
-            new FieldOption(DesktopRuleField.App, "应用显示名称"),
-            new FieldOption(DesktopRuleField.Title, "完整窗口标题")
+            new FieldOption(DesktopRuleField.Exe, I18n.S("可执行文件名", "Executable Name")),
+            new FieldOption(DesktopRuleField.App, I18n.S("应用显示名称", "App Display Name")),
+            new FieldOption(DesktopRuleField.Title, I18n.S("完整窗口标题", "Window Title"))
         },
         _ => new[]
         {
-            new FieldOption(DesktopRuleField.Exe, "应用 EXE 文件名（推荐）"),
-            new FieldOption(DesktopRuleField.Title, "窗口标题")
+            new FieldOption(DesktopRuleField.Exe, I18n.S("应用 EXE 文件名（推荐）", "App EXE Filename (Recommended)")),
+            new FieldOption(DesktopRuleField.Title, I18n.S("窗口标题", "Window Title"))
         }
     };
 }

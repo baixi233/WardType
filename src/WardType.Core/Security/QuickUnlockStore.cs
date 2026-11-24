@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using WardType.Core.Localization;
 
 namespace WardType.Core.Security;
 
@@ -67,10 +68,10 @@ public sealed class QuickUnlockStore
     public string UnlockWithPin(string pin)
     {
         if (!File.Exists(_pinFilePath))
-            throw new InvalidOperationException("尚未配置快捷 PIN。");
+            throw new InvalidOperationException(I18n.S("尚未配置快捷 PIN。", "Quick PIN is not configured."));
 
         var record = ReadProtectedJson<PinEnvelope>(_pinFilePath)
-            ?? throw new InvalidOperationException("快捷 PIN 数据已损坏，请使用主密码重新解锁。");
+            ?? throw new InvalidOperationException(I18n.S("快捷 PIN 数据已损坏，请使用主密码重新解锁。", "Quick PIN data is corrupted. Please unlock with your master password."));
 
         byte[] salt = Convert.FromBase64String(record.Salt);
         byte[] nonce = Convert.FromBase64String(record.Nonce);
@@ -98,11 +99,11 @@ public sealed class QuickUnlockStore
             if (record.Failures >= MaxPinFailures)
             {
                 ClearPin();
-                throw new InvalidOperationException("PIN 连续错误已达上限，已清除快捷解锁，请输入主密码。");
+                throw new InvalidOperationException(I18n.S("PIN 连续错误已达上限，已清除快捷解锁，请输入主密码。", "Too many failed PIN attempts. Quick PIN has been wiped; please enter your master password."));
             }
             WriteProtectedJson(_pinFilePath, record);
             int left = MaxPinFailures - record.Failures;
-            throw new InvalidOperationException($"PIN 不正确（还可重试 {left} 次）。");
+            throw new InvalidOperationException(I18n.S($"PIN 不正确（还可重试 {left} 次）。", $"Incorrect PIN ({left} attempt(s) remaining)."));
         }
         finally
         {

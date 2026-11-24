@@ -1,4 +1,5 @@
 using WardType.Core.AutoType;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Rules;
 using WardType.Core.Security;
@@ -11,6 +12,7 @@ public sealed class CandidateRankerAndSecurityTests
     [Fact]
     public void Ranks_Candidates_By_LocalMemory_ExactApp_ExactTitle_Regex_Then_Unmatched()
     {
+        I18n.Configure(I18n.ZhCnCode);
         var window = new WindowContext
         {
             Platform = DesktopPlatform.Windows,

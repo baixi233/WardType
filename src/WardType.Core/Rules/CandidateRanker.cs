@@ -1,3 +1,4 @@
+using WardType.Core.Localization;
 using WardType.Core.Models;
 
 namespace WardType.Core.Rules;
@@ -77,17 +78,17 @@ public sealed record RankedCandidate
     public bool IsRegex => Tier is MatchTier.RegexAppIdentity or MatchTier.RegexAppName or MatchTier.RegexWindowTitle;
 
     /// <summary>
-    /// Source badge label per plan: 「应用匹配」「标题匹配」or「本机记忆」.
+    /// Localized source badge label: 「应用匹配」「标题匹配」or「本机记忆」 (and English equivalents).
     /// </summary>
     public string? PrimaryBadge => Tier switch
     {
-        MatchTier.LocalMemory => "本机记忆",
-        MatchTier.ExactAppIdentity or MatchTier.ExactAppName or MatchTier.RegexAppIdentity or MatchTier.RegexAppName => "应用匹配",
-        MatchTier.ExactWindowTitle or MatchTier.RegexWindowTitle => "标题匹配",
+        MatchTier.LocalMemory => I18n.S("本机记忆", "Local Pin"),
+        MatchTier.ExactAppIdentity or MatchTier.ExactAppName or MatchTier.RegexAppIdentity or MatchTier.RegexAppName => I18n.S("应用匹配", "App Match"),
+        MatchTier.ExactWindowTitle or MatchTier.RegexWindowTitle => I18n.S("标题匹配", "Title Match"),
         _ => null
     };
 
-    public string? SecondaryBadge => IsRegex ? "正则" : null;
+    public string? SecondaryBadge => IsRegex ? I18n.S("正则", "Regex") : null;
 
     public string? CustomSequence => MatchedRule?.CustomSequence;
 }

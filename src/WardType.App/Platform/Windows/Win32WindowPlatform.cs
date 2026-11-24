@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using WardType.Core.Localization;
 using WardType.Core.Platform;
 using WardType.Core.Rules;
 
@@ -95,9 +96,9 @@ public sealed class Win32WindowPlatform : IWindowPlatform
 
         string? unreadableReason = null;
         if (string.IsNullOrEmpty(exeName))
-            unreadableReason = "目标窗口权限较高或受系统保护，无法读取其 EXE 名称（可手动输入或改用窗口标题）。";
+            unreadableReason = I18n.S("目标窗口权限较高或受系统保护，无法读取其 EXE 名称（可手动输入或改用窗口标题）。", "Target window is elevated or protected by the OS; EXE name cannot be read (enter manually or match by window title).");
         else if (string.IsNullOrEmpty(title))
-            unreadableReason = "目标窗口未公开窗口标题，建议使用应用 EXE 名称匹配。";
+            unreadableReason = I18n.S("目标窗口未公开窗口标题，建议使用应用 EXE 名称匹配。", "Target window has no visible title; matching by App EXE Name is recommended.");
 
         bool targetElevated = IsProcessElevated(effectivePid);
         return new InspectedWindowInfo

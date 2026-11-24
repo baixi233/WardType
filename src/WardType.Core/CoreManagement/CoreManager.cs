@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Platform;
 
@@ -108,7 +109,7 @@ public static class CoreManager
 
             if (!string.IsNullOrEmpty(normalizedMirror))
             {
-                statusCallback?.Invoke("正在通过 GitHub 加速地址查询 CLI 版本…");
+                statusCallback?.Invoke(I18n.S("正在通过 GitHub 加速地址查询 CLI 版本…", "Querying CLI releases via GitHub mirror…"));
                 try
                 {
                     return await ReadReleaseFeedAsync(client, BuildMirrorUri(normalizedMirror, official), mirrored: true, token);
@@ -121,8 +122,8 @@ public static class CoreManager
 
             token.ThrowIfCancellationRequested();
             statusCallback?.Invoke(mirrorError == null
-                ? "正在直连 GitHub 查询 CLI 版本…"
-                : "加速查询失败，正在自动回退直连 GitHub…");
+                ? I18n.S("正在直连 GitHub 查询 CLI 版本…", "Querying CLI releases directly from GitHub…")
+                : I18n.S("加速查询失败，正在自动回退直连 GitHub…", "Mirror query failed, falling back to direct GitHub…"));
 
             try
             {
@@ -131,8 +132,10 @@ public static class CoreManager
             catch (CoreException ex)
             {
                 if (mirrorError == null)
-                    throw new CoreException($"GitHub 直连失败：{ex.Message}");
-                throw new CoreException($"加速查询失败（{mirrorError.Message}）；回退直连也失败（{ex.Message}）。");
+                    throw new CoreException(I18n.S($"GitHub 直连失败：{ex.Message}", $"Direct GitHub query failed: {ex.Message}"));
+                throw new CoreException(I18n.S(
+                    $"加速查询失败（{mirrorError.Message}）；回退直连也失败（{ex.Message}）。",
+                    $"Mirror failed ({mirrorError.Message}); fallback direct connection also failed ({ex.Message})."));
             }
         }
         finally

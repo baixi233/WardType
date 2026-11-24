@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using WardType.Core.Localization;
 
 namespace WardType.Core.Rules;
 
@@ -90,14 +91,16 @@ public sealed record DesktopUriRule
 
     public string FieldDisplayName => Field switch
     {
-        DesktopRuleField.Exe => "应用 EXE",
+        DesktopRuleField.Exe => I18n.S("应用 EXE", "App EXE"),
         DesktopRuleField.Bundle => "Bundle ID",
-        DesktopRuleField.App => "应用名称",
-        DesktopRuleField.Title => "窗口标题",
-        _ => "自动（应用/标题）"
+        DesktopRuleField.App => I18n.S("应用名称", "App Name"),
+        DesktopRuleField.Title => I18n.S("窗口标题", "Window Title"),
+        _ => I18n.S("自动（应用/标题）", "Auto (App / Title)")
     };
 
-    public string MatchDisplayName => MatchKind == RuleMatchKind.Regex ? "正则匹配" : "精确匹配";
+    public string MatchDisplayName => MatchKind == RuleMatchKind.Regex
+        ? I18n.S("正则匹配", "Regex Match")
+        : I18n.S("精确匹配", "Exact Match");
 
     public static bool IsWardTypeUri(string? rawUri) =>
         !string.IsNullOrWhiteSpace(rawUri) &&

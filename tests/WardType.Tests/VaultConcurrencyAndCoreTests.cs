@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using WardType.Core.CoreManagement;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Rules;
 using WardType.Core.Vault;
@@ -16,6 +17,7 @@ public sealed class VaultConcurrencyAndCoreTests
     [Fact]
     public void CoreManager_Parses_Release_Feed_And_Verifies_Archive_Hash_And_Size()
     {
+        I18n.Configure(I18n.ZhCnCode);
         string tempRoot = Path.Combine(Path.GetTempPath(), "vt-core-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempRoot);
         try
@@ -103,6 +105,7 @@ public sealed class VaultConcurrencyAndCoreTests
     [Fact]
     public async Task CoreManager_Mirror_Query_Falls_Back_To_Official_When_Mirror_Fails()
     {
+        I18n.Configure(I18n.ZhCnCode);
         const string validSha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         string osToken = CoreManager.GetPlatformPackageSpec().OsToken;
         string officialJson = $$"""

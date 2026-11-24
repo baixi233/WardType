@@ -9,6 +9,7 @@ using WardType.App.Services;
 using WardType.App.UI;
 using WardType.Core.Configuration;
 using WardType.Core.CoreManagement;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Rules;
 using WardType.Core.Security;
@@ -20,7 +21,7 @@ namespace WardType.App.Views;
 /// Primary desktop shell featuring a navigation rail and three workspaces:
 /// 1. Master-Detail Vault Browser (instant search, live 30s TOTP indicator, direct Drag-to-Detect rule binding)
 /// 2. Official Bitwarden CLI Core Manager (GitHub release feed, HTTPS mirror routing, SHA-256 &amp; Authenticode check)
-/// 3. Preferences &amp; Security (interactive hotkey recorder, Quick PIN / Windows Hello enrollment, Auto-Type tuning)
+/// 3. Preferences &amp; Security (single-language pack i18n switcher, interactive hotkey recorder, Quick PIN / Windows Hello enrollment, Auto-Type tuning)
 /// </summary>
 public sealed class MainWindow : Window
 {
@@ -37,9 +38,14 @@ public sealed class MainWindow : Window
     private readonly Button _railVaultActionBtn;
     private readonly TextBlock _railVaultActionLabel;
     private readonly Button _navVaultBtn;
+    private readonly TextBlock _navVaultLabel;
     private readonly Button _navCoreBtn;
+    private readonly TextBlock _navCoreLabel;
     private readonly Button _navSettingsBtn;
+    private readonly TextBlock _navSettingsLabel;
+    private readonly TextBlock _railBottomTitle;
     private readonly TextBlock _railHotkeyLabel;
+    private readonly TextBlock _railChangeHotkeyLabel;
     private int _activePageIndex; // 0=Vault, 1=Core, 2=Settings
 
     // Pages
@@ -49,9 +55,11 @@ public sealed class MainWindow : Window
     private readonly TextBlock _footerStatusText;
 
     // Vault Master-Detail Controls
+    private TextBlock _vaultMasterHeaderTitle = null!;
     private readonly TextBox _vaultSearchBox;
-    private readonly Button _newEntryBtn;
-    private readonly Button _syncVaultBtn;
+    private Button _newEntryBtn;
+    private Button _syncVaultBtn;
+    private StackPanel _vaultToolbarBtns = null!;
     private readonly ListBox _entriesListBox;
     private readonly TextBlock _listEmptyHint;
     private readonly Panel _inspectorHost;
@@ -78,6 +86,8 @@ public sealed class MainWindow : Window
     private CancellationTokenSource? _coreTransferCts;
 
     // Settings Page Controls
+    private ComboBox _languageCombo = null!;
+    private bool _suppressLanguageSelectionEvent;
     private Button _recordHotkeyBtn = null!;
     private TextBlock _hotkeyFeedbackText = null!;
     private bool _recordingHotkey;
@@ -116,20 +126,25 @@ public sealed class MainWindow : Window
             out _railVaultActionBtn,
             out _railVaultActionLabel,
             out _navVaultBtn,
+            out _navVaultLabel,
             out _navCoreBtn,
+            out _navCoreLabel,
             out _navSettingsBtn,
-            out _railHotkeyLabel);
+            out _navSettingsLabel,
+            out _railBottomTitle,
+            out _railHotkeyLabel,
+            out _railChangeHotkeyLabel);
 
         // Build 3 Main Pages
         _vaultSearchBox = new TextBox
         {
-            Watermark = "搜索名称、用户名或域名…",
+            Watermark = I18n.S("搜索名称、用户名或域名…", "Search name, username, or domain…"),
             Height = 36,
             CornerRadius = new CornerRadius(8),
             VerticalContentAlignment = VerticalAlignment.Center
         };
-        _newEntryBtn = UiControls.ActionButton("新建", UiIcons.Plus, primary: true, padding: new Thickness(12, 6));
-        _syncVaultBtn = UiControls.ActionButton("同步", UiIcons.Refresh, padding: new Thickness(12, 6));
+        _newEntryBtn = UiControls.ActionButton(I18n.S("新建", "New"), UiIcons.Plus, primary: true, padding: new Thickness(12, 6));
+        _syncVaultBtn = UiControls.ActionButton(I18n.S("同步", "Sync"), UiIcons.Refresh, padding: new Thickness(12, 6));
         _entriesListBox = new ListBox
         {
             Background = Brushes.Transparent,
@@ -152,7 +167,7 @@ public sealed class MainWindow : Window
 
         _footerStatusText = new TextBlock
         {
-            Text = "就绪",
+            Text = I18n.S("就绪", "Ready"),
             FontSize = 12,
             Foreground = UiPalette.InkSecondary,
             VerticalAlignment = VerticalAlignment.Center,
@@ -195,6 +210,7 @@ public sealed class MainWindow : Window
         _controller.StatusMessageChanged += msg => _footerStatusText.Text = msg;
         _controller.VaultLocked += OnVaultLocked;
         _controller.QuickAccessRequested += ShowOrActivateQuickAccess;
+        I18n.LanguageChanged += OnLanguageChanged;
 
         _totpTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _totpTimer.Tick += (_, _) => UpdateLiveTotpDisplay();
@@ -229,6 +245,7 @@ public sealed class MainWindow : Window
     public void RequestRealExit()
     {
         _allowRealClose = true;
+        I18n.LanguageChanged -= OnLanguageChanged;
         _totpTimer.Stop();
         _activeQuickAccess?.Close();
         _activeSensitiveDialog?.Close();
@@ -262,7 +279,9 @@ public sealed class MainWindow : Window
         var target = _controller.Platform.WindowPlatform.CaptureForegroundTarget(ignored);
         if (target == null)
         {
-            _footerStatusText.Text = "未检测到可填充的外部目标窗口（请先激活要输入的软件窗口再按快捷键）。";
+            _footerStatusText.Text = I18n.S(
+                "未检测到可填充的外部目标窗口（请先激活要输入的软件窗口再按快捷键）。",
+                "No external target window detected. Focus the target application window before pressing the shortcut.");
             return;
         }
 
@@ -284,9 +303,14 @@ public sealed class MainWindow : Window
         out Button vaultActionBtn,
         out TextBlock vaultActionLabel,
         out Button navVault,
+        out TextBlock navVaultLabel,
         out Button navCore,
+        out TextBlock navCoreLabel,
         out Button navSettings,
-        out TextBlock hotkeyLabel)
+        out TextBlock navSettingsLabel,
+        out TextBlock bottomTitle,
+        out TextBlock hotkeyLabel,
+        out TextBlock changeHotkeyLabel)
     {
         var brandLogo = new Border
         {
@@ -325,11 +349,11 @@ public sealed class MainWindow : Window
             Background = UiPalette.AmberText,
             VerticalAlignment = VerticalAlignment.Center
         };
-        vaultTitle = new TextBlock { Text = "未解锁", FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = UiPalette.RailTextPrimary };
-        vaultSub = new TextBlock { Text = "正在检查状态…", FontSize = 11, Foreground = UiPalette.RailTextMuted, TextTrimming = TextTrimming.CharacterEllipsis };
+        vaultTitle = new TextBlock { Text = I18n.S("未解锁", "Locked"), FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = UiPalette.RailTextPrimary };
+        vaultSub = new TextBlock { Text = I18n.S("正在检查状态…", "Checking status…"), FontSize = 11, Foreground = UiPalette.RailTextMuted, TextTrimming = TextTrimming.CharacterEllipsis };
         vaultActionLabel = new TextBlock
         {
-            Text = "连接账号",
+            Text = I18n.S("连接账号", "Connect Account"),
             Foreground = Brushes.White,
             FontWeight = FontWeight.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -371,16 +395,23 @@ public sealed class MainWindow : Window
             }
         };
 
-        navVault = CreateRailNavButton("保管库", UiIcons.Vault, () => SwitchPage(0));
-        navCore = CreateRailNavButton("核心管理", UiIcons.Cpu, () => SwitchPage(1));
-        navSettings = CreateRailNavButton("偏好设置", UiIcons.Settings, () => SwitchPage(2));
+        navVault = CreateRailNavButton(I18n.S("保管库", "Vault"), UiIcons.Vault, () => SwitchPage(0), out navVaultLabel);
+        navCore = CreateRailNavButton(I18n.S("核心管理", "Core CLI"), UiIcons.Cpu, () => SwitchPage(1), out navCoreLabel);
+        navSettings = CreateRailNavButton(I18n.S("偏好设置", "Settings"), UiIcons.Settings, () => SwitchPage(2), out navSettingsLabel);
 
+        bottomTitle = new TextBlock { Text = I18n.S("全局快捷填充", "Global Auto-Type"), FontSize = 11, Foreground = UiPalette.RailTextMuted };
         hotkeyLabel = new TextBlock
         {
             Text = _controller.Preferences.HotkeyLabel,
             FontSize = 12,
             FontWeight = FontWeight.SemiBold,
             Foreground = UiPalette.RailTextPrimary
+        };
+        changeHotkeyLabel = new TextBlock
+        {
+            Text = I18n.S("修改快捷键 →", "Change shortcut →"),
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#60A5FA"))
         };
 
         var changeHkBtn = new Button
@@ -389,7 +420,7 @@ public sealed class MainWindow : Window
             BorderThickness = new Thickness(0),
             Padding = new Thickness(0, 2),
             Cursor = new Cursor(StandardCursorType.Hand),
-            Content = new TextBlock { Text = "修改快捷键 →", FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#60A5FA")) }
+            Content = changeHotkeyLabel
         };
         changeHkBtn.Classes.Add("rail-link");
         changeHkBtn.Click += (_, _) => SwitchPage(2);
@@ -406,7 +437,7 @@ public sealed class MainWindow : Window
                 Spacing = 3,
                 Children =
                 {
-                    new TextBlock { Text = "全局快捷填充", FontSize = 11, Foreground = UiPalette.RailTextMuted },
+                    bottomTitle,
                     hotkeyLabel,
                     changeHkBtn
                 }
@@ -435,10 +466,10 @@ public sealed class MainWindow : Window
         };
     }
 
-    private static Button CreateRailNavButton(string text, string iconData, Action onClick)
+    private static Button CreateRailNavButton(string text, string iconData, Action onClick, out TextBlock labelControl)
     {
         var icon = UiIcons.Create(iconData, 16, Brushes.White);
-        var label = new TextBlock
+        labelControl = new TextBlock
         {
             Text = text,
             FontSize = 13.5,
@@ -461,7 +492,7 @@ public sealed class MainWindow : Window
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 10,
-                Children = { icon, label }
+                Children = { icon, labelControl }
             }
         };
         btn.Classes.Add("rail-nav");
@@ -476,17 +507,18 @@ public sealed class MainWindow : Window
         {
             ColumnDefinitions = new ColumnDefinitions("*,8,Auto")
         };
-        var leftBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _newEntryBtn, _syncVaultBtn } };
-        Grid.SetColumn(leftBtns, 2);
-        toolbar.Children.Add(new TextBlock
+        _vaultToolbarBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _newEntryBtn, _syncVaultBtn } };
+        Grid.SetColumn(_vaultToolbarBtns, 2);
+        _vaultMasterHeaderTitle = new TextBlock
         {
-            Text = "登录条目",
+            Text = I18n.S("登录条目", "Logins"),
             FontSize = 16,
             FontWeight = FontWeight.Bold,
             Foreground = UiPalette.InkPrimary,
             VerticalAlignment = VerticalAlignment.Center
-        });
-        toolbar.Children.Add(leftBtns);
+        };
+        toolbar.Children.Add(_vaultMasterHeaderTitle);
+        toolbar.Children.Add(_vaultToolbarBtns);
 
         _entriesListBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LoginSummary>(BuildMasterListRow);
 
@@ -579,7 +611,7 @@ public sealed class MainWindow : Window
                 titleRow,
                 new TextBlock
                 {
-                    Text = string.IsNullOrEmpty(sub) ? "（无用户名）" : sub,
+                    Text = string.IsNullOrEmpty(sub) ? I18n.S("（无用户名）", "(No username)") : sub,
                     FontSize = 12,
                     Foreground = UiPalette.InkMuted,
                     TextTrimming = TextTrimming.CharacterEllipsis
@@ -595,7 +627,9 @@ public sealed class MainWindow : Window
         };
         if (item.DesktopRules.Count > 0)
         {
-            badges.Children.Add(UiControls.Pill($"{item.DesktopRules.Count} 规则", UiPalette.EmeraldBg, UiPalette.EmeraldBorder, UiPalette.EmeraldText, 10.5));
+            badges.Children.Add(UiControls.Pill(
+                I18n.Format("{0} 规则", "{0} rules", item.DesktopRules.Count),
+                UiPalette.EmeraldBg, UiPalette.EmeraldBorder, UiPalette.EmeraldText, 10.5));
         }
         if (item.HasTotp)
         {
@@ -670,7 +704,9 @@ public sealed class MainWindow : Window
                         UiIcons.Create(UiIcons.Vault, 36, UiPalette.InkMuted),
                         new TextBlock
                         {
-                            Text = _controller.Entries.Count == 0 ? "保管库中还没有登录条目" : "在左侧选择一条记录查看详情或配置桌面规则",
+                            Text = _controller.Entries.Count == 0
+                                ? I18n.S("保管库中还没有登录条目", "Your vault has no login items yet")
+                                : I18n.S("在左侧选择一条记录查看详情或配置桌面规则", "Select an item on the left to view details or configure desktop rules"),
                             FontSize = 15,
                             FontWeight = FontWeight.SemiBold,
                             Foreground = UiPalette.InkSecondary,
@@ -703,10 +739,10 @@ public sealed class MainWindow : Window
             }
         };
 
-        var editBtn = UiControls.ActionButton("编辑条目", UiIcons.Edit);
+        var editBtn = UiControls.ActionButton(I18n.S("编辑条目", "Edit"), UiIcons.Edit);
         editBtn.Click += async (_, _) => await OpenEntryEditorAsync(d);
 
-        var trashBtn = UiControls.ActionButton("回收站", UiIcons.Trash, danger: true);
+        var trashBtn = UiControls.ActionButton(I18n.S("回收站", "Trash"), UiIcons.Trash, danger: true);
         trashBtn.Click += async (_, _) =>
         {
             if (summary == null) return;
@@ -730,7 +766,9 @@ public sealed class MainWindow : Window
                 new TextBlock { Text = d.Name, FontSize = 20, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
                 new TextBlock
                 {
-                    Text = !string.IsNullOrEmpty(summary?.PrimaryWebsiteHost) ? summary!.PrimaryWebsiteHost : "桌面与通用登录凭据",
+                    Text = !string.IsNullOrEmpty(summary?.PrimaryWebsiteHost)
+                        ? summary!.PrimaryWebsiteHost
+                        : I18n.S("桌面与通用登录凭据", "Desktop & Web Login"),
                     FontSize = 12.5,
                     Foreground = UiPalette.InkMuted
                 }
@@ -748,40 +786,47 @@ public sealed class MainWindow : Window
         var credRows = new StackPanel { Spacing = 12 };
 
         // Username row
-        var copyUserBtn = UiControls.ActionButton("复制", UiIcons.Copy, padding: new Thickness(10, 5));
+        var copyUserBtn = UiControls.ActionButton(I18n.S("复制", "Copy"), UiIcons.Copy, padding: new Thickness(10, 5));
         copyUserBtn.IsEnabled = !string.IsNullOrEmpty(d.Username);
         copyUserBtn.Click += async (_, _) =>
         {
             if (Clipboard != null) await Clipboard.SetTextAsync(d.Username);
-            _footerStatusText.Text = "已复制用户名。";
+            _footerStatusText.Text = I18n.S("已复制用户名。", "Username copied.");
         };
-        credRows.Children.Add(BuildFieldDisplayRow("用户名", string.IsNullOrEmpty(d.Username) ? "（未设置）" : d.Username, monospace: false, copyUserBtn));
+        credRows.Children.Add(BuildFieldDisplayRow(
+            I18n.S("用户名", "Username"),
+            string.IsNullOrEmpty(d.Username) ? I18n.S("（未设置）", "(Not set)") : d.Username,
+            monospace: false,
+            copyUserBtn));
 
         // Password row
         var pwdValueLabel = new TextBlock
         {
-            Text = string.IsNullOrEmpty(d.Password) ? "（未设置）" : (_inspectorPasswordVisible ? d.Password : "••••••••••••••••"),
+            Text = string.IsNullOrEmpty(d.Password) ? I18n.S("（未设置）", "(Not set)") : (_inspectorPasswordVisible ? d.Password : "••••••••••••••••"),
             FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
             FontSize = 14,
             Foreground = UiPalette.InkPrimary,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
-        var togglePwdBtn = UiControls.ActionButton(_inspectorPasswordVisible ? "隐藏" : "显示", UiIcons.Eye, padding: new Thickness(10, 5));
+        var togglePwdBtn = UiControls.ActionButton(_inspectorPasswordVisible ? I18n.S("隐藏", "Hide") : I18n.S("显示", "Show"), UiIcons.Eye, padding: new Thickness(10, 5));
         togglePwdBtn.IsEnabled = !string.IsNullOrEmpty(d.Password);
         togglePwdBtn.Click += (_, _) =>
         {
             _inspectorPasswordVisible = !_inspectorPasswordVisible;
             pwdValueLabel.Text = _inspectorPasswordVisible ? d.Password : "••••••••••••••••";
-            togglePwdBtn.Content = new TextBlock { Text = _inspectorPasswordVisible ? "隐藏" : "显示", Foreground = UiPalette.InkPrimary };
+            togglePwdBtn.Content = new TextBlock { Text = _inspectorPasswordVisible ? I18n.S("隐藏", "Hide") : I18n.S("显示", "Show"), Foreground = UiPalette.InkPrimary };
         };
-        var copyPwdBtn = UiControls.ActionButton("安全复制", UiIcons.Copy, padding: new Thickness(10, 5));
+        var copyPwdBtn = UiControls.ActionButton(I18n.S("安全复制", "Copy Securely"), UiIcons.Copy, padding: new Thickness(10, 5));
         copyPwdBtn.IsEnabled = !string.IsNullOrEmpty(d.Password);
         copyPwdBtn.Click += async (_, _) =>
         {
             await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, d.Password, _controller.Preferences.ClipboardClearSeconds);
-            _footerStatusText.Text = $"已复制密码（{_controller.Preferences.ClipboardClearSeconds} 秒后自动清空剪贴板）。";
+            _footerStatusText.Text = I18n.Format(
+                "已复制密码（{0} 秒后自动清空剪贴板）。",
+                "Password copied (clipboard clears in {0}s).",
+                _controller.Preferences.ClipboardClearSeconds);
         };
-        credRows.Children.Add(BuildCustomFieldRow("密码", pwdValueLabel, togglePwdBtn, copyPwdBtn));
+        credRows.Children.Add(BuildCustomFieldRow(I18n.S("密码", "Password"), pwdValueLabel, togglePwdBtn, copyPwdBtn));
 
         // Live TOTP row
         if (!string.IsNullOrWhiteSpace(d.Totp))
@@ -811,13 +856,13 @@ public sealed class MainWindow : Window
                 VerticalAlignment = VerticalAlignment.Center
             };
 
-            var copyTotpBtn = UiControls.ActionButton("复制验证码", UiIcons.Copy, padding: new Thickness(10, 5));
+            var copyTotpBtn = UiControls.ActionButton(I18n.S("复制验证码", "Copy Code"), UiIcons.Copy, padding: new Thickness(10, 5));
             copyTotpBtn.Click += async (_, _) =>
             {
                 if (TotpGenerator.TryCompute(d.Totp, DateTimeOffset.UtcNow, out var snap) && snap != null)
                 {
                     await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, snap.Code, _controller.Preferences.ClipboardClearSeconds);
-                    _footerStatusText.Text = "已复制动态验证码 (TOTP)。";
+                    _footerStatusText.Text = I18n.S("已复制动态验证码 (TOTP)。", "TOTP verification code copied.");
                 }
             };
 
@@ -827,16 +872,16 @@ public sealed class MainWindow : Window
                 Spacing = 12,
                 Children = { _liveTotpCodeText, _liveTotpProgressBar, _liveTotpCountdownText }
             };
-            credRows.Children.Add(BuildCustomFieldRow("动态验证码 (2FA / TOTP)", totpLeft, copyTotpBtn));
+            credRows.Children.Add(BuildCustomFieldRow(I18n.S("动态验证码 (2FA / TOTP)", "Verification Code (2FA / TOTP)"), totpLeft, copyTotpBtn));
             UpdateLiveTotpDisplay();
         }
 
         // 3. Desktop Auto-Type Rules Card (with direct Drag-to-Detect!)
-        var dragQuickBtn = UiControls.ActionButton("按住拖到目标窗口", UiIcons.Crosshair, primary: true, padding: new Thickness(12, 6));
+        var dragQuickBtn = UiControls.ActionButton(I18n.S("按住拖到目标窗口", "Drag to Target Window"), UiIcons.Crosshair, primary: true, padding: new Thickness(12, 6));
         dragQuickBtn.Cursor = new Cursor(StandardCursorType.Cross);
         WireDirectInspectorDragToDetect(dragQuickBtn, d.Id!);
 
-        var manualRuleBtn = UiControls.ActionButton("手动添加…", UiIcons.Plus, padding: new Thickness(12, 6));
+        var manualRuleBtn = UiControls.ActionButton(I18n.S("手动添加…", "Add Rule…"), UiIcons.Plus, padding: new Thickness(12, 6));
         manualRuleBtn.Click += async (_, _) => await OpenRuleEditorForEntryAsync(d.Id!, initialWindow: null);
 
         var rulesItemsStack = new StackPanel { Spacing = 8 };
@@ -851,7 +896,9 @@ public sealed class MainWindow : Window
                 Padding = new Thickness(14, 12),
                 Child = new TextBlock
                 {
-                    Text = "尚未配置桌面匹配规则。按住右上角「按住拖到目标窗口」拖向软件界面即可一键完成绑定，规则自动跨设备加密同步。",
+                    Text = I18n.S(
+                        "尚未配置桌面匹配规则。按住右上角「按住拖到目标窗口」拖向软件界面即可一键完成绑定，规则自动跨设备加密同步。",
+                        "No desktop Auto-Type rules configured yet. Drag 'Drag to Target Window' onto any desktop app to bind it and sync across devices."),
                     FontSize = 12.5,
                     Foreground = UiPalette.InkMuted,
                     TextWrapping = TextWrapping.Wrap
@@ -870,9 +917,9 @@ public sealed class MainWindow : Window
                     rule.FieldDisplayName,
                     UiPalette.EmeraldBg, UiPalette.EmeraldBorder, UiPalette.EmeraldText, 11));
                 if (rule.MatchKind == RuleMatchKind.Regex)
-                    badgesRow.Children.Add(UiControls.Pill("正则", UiPalette.PurpleBg, UiPalette.PurpleBorder, UiPalette.PurpleText, 11));
+                    badgesRow.Children.Add(UiControls.Pill(I18n.S("正则", "Regex"), UiPalette.PurpleBg, UiPalette.PurpleBorder, UiPalette.PurpleText, 11));
 
-                var rmBtn = UiControls.ActionButton("移除", danger: true, padding: new Thickness(10, 4));
+                var rmBtn = UiControls.ActionButton(I18n.S("移除", "Remove"), danger: true, padding: new Thickness(10, 4));
                 rmBtn.Click += async (_, _) =>
                 {
                     var updated = await _controller.MutateDesktopRulesAsync(
@@ -905,7 +952,7 @@ public sealed class MainWindow : Window
                         {
                             Text = string.IsNullOrEmpty(rule.CustomSequence)
                                 ? rule.CanonicalUri
-                                : $"{rule.CanonicalUri}   ·   专属序列：{rule.CustomSequence}",
+                                : $"{rule.CanonicalUri}   ·   {I18n.Format("专属序列：{0}", "Sequence: {0}", rule.CustomSequence)}",
                             FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
                             FontSize = 11,
                             Foreground = UiPalette.InkMuted,
@@ -942,10 +989,10 @@ public sealed class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                new TextBlock { Text = "桌面 Auto-Type 匹配规则", FontSize = 14.5, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                new TextBlock { Text = I18n.S("桌面 Auto-Type 匹配规则", "Desktop Auto-Type Matching Rules"), FontSize = 14.5, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 new TextBlock
                 {
-                    Text = "在 Bitwarden 中设为「永不匹配」，不影响网页扩展填充",
+                    Text = I18n.S("在 Bitwarden 中设为「永不匹配」，不影响网页扩展填充", "Saved as 'Never match' in Bitwarden so browser autofill is unaffected"),
                     FontSize = 11.5,
                     Foreground = UiPalette.InkMuted,
                     TextTrimming = TextTrimming.CharacterEllipsis
@@ -963,7 +1010,7 @@ public sealed class MainWindow : Window
         var extraStack = new StackPanel { Spacing = 10 };
         if (d.WebsiteUris.Count > 0)
         {
-            extraStack.Children.Add(UiControls.SectionLabel("关联网站 URI"));
+            extraStack.Children.Add(UiControls.SectionLabel(I18n.S("关联网站 URI", "Website URIs")));
             foreach (var w in d.WebsiteUris)
             {
                 extraStack.Children.Add(new TextBlock
@@ -977,7 +1024,7 @@ public sealed class MainWindow : Window
         }
         if (!string.IsNullOrWhiteSpace(d.Notes))
         {
-            extraStack.Children.Add(UiControls.SectionLabel("安全备注"));
+            extraStack.Children.Add(UiControls.SectionLabel(I18n.S("安全备注", "Secure Notes")));
             extraStack.Children.Add(new TextBlock
             {
                 Text = d.Notes,
@@ -1014,7 +1061,7 @@ public sealed class MainWindow : Window
             if (!e.GetCurrentPoint(dragBtn).Properties.IsLeftButtonPressed) return;
             _isDraggingQuickRuleProbe = true;
             e.Pointer.Capture(dragBtn);
-            _footerStatusText.Text = "正在捕获窗口：按住鼠标拖到目标桌面软件窗口上松开…";
+            _footerStatusText.Text = I18n.S("正在捕获窗口：按住鼠标拖到目标桌面软件窗口上松开…", "Capturing window: drag onto the target desktop window and release…");
             e.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
@@ -1026,7 +1073,11 @@ public sealed class MainWindow : Window
             var hit = _controller.Platform.WindowPlatform.InspectWindowAtCursor(ignored);
             if (hit != null)
             {
-                _footerStatusText.Text = $"瞄准窗口：{hit.Context.ExecutableName}  ·  {hit.Context.WindowTitle}（松开鼠标打开规则预览）";
+                _footerStatusText.Text = I18n.Format(
+                    "瞄准窗口：{0}  ·  {1}（松开鼠标打开规则预览）",
+                    "Target: {0}  ·  {1} (release to preview rule)",
+                    hit.Context.ExecutableName,
+                    hit.Context.WindowTitle);
             }
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
@@ -1077,17 +1128,30 @@ public sealed class MainWindow : Window
         bool signedIn = _controller.AccountStatus == VaultStatus.SignedIn;
 
         string title = noCore
-            ? "安装或选择 Bitwarden 官方 CLI 核心"
-            : (signedIn ? "保管库已安全锁定" : "连接你的 Bitwarden 账号");
+            ? I18n.S("安装或选择 Bitwarden 官方 CLI 核心", "Install or Select Official Bitwarden CLI")
+            : (signedIn
+                ? I18n.S("保管库已安全锁定", "Vault is Securely Locked")
+                : I18n.S("连接你的 Bitwarden 账号", "Connect Your Bitwarden Account"));
 
         string subtitle = noCore
-            ? "WardType 通过官方 Bitwarden CLI 完成端到端加密同步，支持加速镜像一键下载并校验数字签名。"
+            ? I18n.S(
+                "WardType 通过官方 Bitwarden CLI 完成端到端加密同步，支持加速镜像一键下载并校验数字签名。",
+                "WardType uses the official Bitwarden CLI for end-to-end encrypted sync, with one-click download, SHA-256 verification, and Authenticode signature checks.")
             : (signedIn
-                ? $"解锁后可使用 {_controller.Preferences.HotkeyLabel} 在任意桌面软件中秒级搜索并自动输入账号密码。"
-                : "支持 Bitwarden 官方云（US / EU）及自建 Vaultwarden 服务器。");
+                ? I18n.Format(
+                    "解锁后可使用 {0} 在任意桌面软件中秒级搜索并自动输入账号密码。",
+                    "Once unlocked, press {0} in any desktop app to search and Auto-Type credentials in milliseconds.",
+                    _controller.Preferences.HotkeyLabel)
+                : I18n.S(
+                    "支持 Bitwarden 官方云（US / EU）及自建 Vaultwarden 服务器。",
+                    "Supports Bitwarden Official Cloud (US / EU) and self-hosted Vaultwarden servers."));
 
         var primaryCta = UiControls.ActionButton(
-            noCore ? "前往核心管理" : (signedIn ? "立即解锁保管库" : "登录 Bitwarden 账号"),
+            noCore
+                ? I18n.S("前往核心管理", "Open Core CLI Manager")
+                : (signedIn
+                    ? I18n.S("立即解锁保管库", "Unlock Vault Now")
+                    : I18n.S("登录 Bitwarden 账号", "Connect Bitwarden Account")),
             noCore ? UiIcons.Cpu : (signedIn ? UiIcons.Unlock : UiIcons.Key),
             primary: true,
             padding: new Thickness(20, 10));
@@ -1199,7 +1263,7 @@ public sealed class MainWindow : Window
         }
         else
         {
-            _liveTotpCodeText.Text = "通过 CLI 动态生成";
+            _liveTotpCodeText.Text = I18n.S("通过 CLI 动态生成", "Generated via CLI");
             _liveTotpCountdownText.Text = "";
         }
     }
@@ -1209,15 +1273,25 @@ public sealed class MainWindow : Window
     // =========================================================================
     private ScrollViewer BuildCoreManagerPage()
     {
+        var viewer = new ScrollViewer
+        {
+            Padding = new Thickness(28, 22)
+        };
+        PopulateCoreManagerPage(viewer);
+        return viewer;
+    }
+
+    private void PopulateCoreManagerPage(ScrollViewer viewer)
+    {
         _coreActiveLabel = new TextBlock { FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary };
         _corePathLabel = new TextBlock { FontSize = 12, Foreground = UiPalette.InkMuted, TextTrimming = TextTrimming.CharacterEllipsis };
 
-        var browseBtn = UiControls.ActionButton($"选择本地 {BitwardenCliVault.CliExecutableName}…");
+        var browseBtn = UiControls.ActionButton(I18n.Format("选择本地 {0}…", "Browse local {0}…", BitwardenCliVault.CliExecutableName));
         browseBtn.Click += async (_, _) =>
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "选择官方 Bitwarden CLI 可执行文件",
+                Title = I18n.S("选择官方 Bitwarden CLI 可执行文件", "Select Official Bitwarden CLI Executable"),
                 AllowMultiple = false
             });
             if (files.Count == 1)
@@ -1235,7 +1309,7 @@ public sealed class MainWindow : Window
         };
 
         _installedCoresCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 36 };
-        _switchCoreBtn = UiControls.ActionButton("切换启用该版本");
+        _switchCoreBtn = UiControls.ActionButton(I18n.S("切换启用该版本", "Activate Selected Version"));
         _switchCoreBtn.Click += async (_, _) =>
         {
             if (_installedCoresCombo.SelectedItem is InstalledCore core)
@@ -1268,7 +1342,7 @@ public sealed class MainWindow : Window
                         new Border { Child = browseBtn, HorizontalAlignment = HorizontalAlignment.Right }
                     }
                 },
-                UiControls.SectionLabel("本机已下载管理的核心版本"),
+                UiControls.SectionLabel(I18n.S("本机已下载管理的核心版本", "Managed Local CLI Versions")),
                 switchGrid
             }
         });
@@ -1278,11 +1352,13 @@ public sealed class MainWindow : Window
         _mirrorUrlBox = new TextBox
         {
             Text = _controller.Preferences.GitHubMirror,
-            Watermark = "例如 https://proxy.example.com/ （留空则直连 GitHub，查询失败自动回退直连）",
+            Watermark = I18n.S(
+                "例如 https://proxy.example.com/ （留空则直连 GitHub，查询失败自动回退直连）",
+                "e.g. https://proxy.example.com/ (leave blank for direct GitHub; auto-falls back on error)"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
-        var saveMirrorBtn = UiControls.ActionButton("保存前缀");
+        var saveMirrorBtn = UiControls.ActionButton(I18n.S("保存前缀", "Save Mirror"));
         saveMirrorBtn.Click += (_, _) =>
         {
             try
@@ -1291,7 +1367,9 @@ public sealed class MainWindow : Window
                 _controller.Preferences.GitHubMirror = norm;
                 _controller.Preferences.Save();
                 _mirrorUrlBox.Text = norm;
-                _footerStatusText.Text = string.IsNullOrEmpty(norm) ? "已设为直连 GitHub。" : $"已保存加速前缀：{norm}";
+                _footerStatusText.Text = string.IsNullOrEmpty(norm)
+                    ? I18n.S("已设为直连 GitHub。", "Configured for direct GitHub connection.")
+                    : I18n.Format("已保存加速前缀：{0}", "Saved mirror prefix: {0}", norm);
             }
             catch (CoreException ex)
             {
@@ -1306,10 +1384,10 @@ public sealed class MainWindow : Window
         mirrorGrid.Children.Add(saveMirrorBtn);
 
         _remoteReleasesCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 36 };
-        _fetchReleasesBtn = UiControls.ActionButton("获取版本列表", UiIcons.Refresh);
-        _installReleaseBtn = UiControls.ActionButton("下载并启用", UiIcons.Bolt, primary: true);
+        _fetchReleasesBtn = UiControls.ActionButton(I18n.S("获取版本列表", "Fetch Releases"), UiIcons.Refresh);
+        _installReleaseBtn = UiControls.ActionButton(I18n.S("下载并启用", "Download & Activate"), UiIcons.Bolt, primary: true);
         _coreProgressBar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 8, IsVisible = false };
-        _cancelCoreTransferBtn = UiControls.ActionButton("取消", danger: true, padding: new Thickness(12, 5));
+        _cancelCoreTransferBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"), danger: true, padding: new Thickness(12, 5));
         _cancelCoreTransferBtn.IsVisible = false;
         _cancelCoreTransferBtn.Click += (_, _) => _coreTransferCts?.Cancel();
 
@@ -1335,44 +1413,49 @@ public sealed class MainWindow : Window
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = "从 GitHub Releases 在线下载核心", FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                new TextBlock { Text = I18n.S("从 GitHub Releases 在线下载核心", "Download Official CLI from GitHub Releases"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 new TextBlock
                 {
-                    Text = "安装前强制校验 ZIP 大小与 SHA-256 摘要；通过加速站获取元数据时，额外使用 Windows Authenticode 验证 Bitwarden Inc. 官方数字签名。",
+                    Text = I18n.S(
+                        "安装前强制校验 ZIP 大小与 SHA-256 摘要；通过加速站获取元数据时，额外使用 Windows Authenticode 验证 Bitwarden Inc. 官方数字签名。",
+                        "Verifies ZIP size and SHA-256 digest before installation; when metadata comes via a mirror, also enforces Windows Authenticode signature verification for Bitwarden Inc."),
                     FontSize = 12,
                     Foreground = UiPalette.InkMuted,
                     TextWrapping = TextWrapping.Wrap
                 },
-                UiControls.SectionLabel("GitHub HTTPS 加速前缀（可选）"),
+                UiControls.SectionLabel(I18n.S("GitHub HTTPS 加速前缀（可选）", "GitHub HTTPS Mirror Prefix (Optional)")),
                 mirrorGrid,
-                UiControls.SectionLabel("可下载的官方 CLI 稳定版本"),
+                UiControls.SectionLabel(I18n.S("可下载的官方 CLI 稳定版本", "Available Official Stable CLI Releases")),
                 releaseRow,
                 progressRow
             }
         });
 
-        return new ScrollViewer
+        viewer.Content = new StackPanel
         {
-            Padding = new Thickness(28, 22),
-            Content = new StackPanel
+            MaxWidth = 760,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Spacing = 18,
+            Children =
             {
-                MaxWidth = 760,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Spacing = 18,
-                Children =
+                new StackPanel
                 {
-                    new StackPanel
+                    Spacing = 3,
+                    Children =
                     {
-                        Spacing = 3,
-                        Children =
+                        new TextBlock { Text = I18n.S("Bitwarden 核心管理", "Bitwarden Core CLI Manager"), FontSize = 22, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                        new TextBlock
                         {
-                            new TextBlock { Text = "Bitwarden 核心管理", FontSize = 22, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                            new TextBlock { Text = "下载、校验与切换驱动保管库加密同步的官方 Bitwarden CLI。", FontSize = 13, Foreground = UiPalette.InkMuted }
+                            Text = I18n.S(
+                                "下载、校验与切换驱动保管库加密同步的官方 Bitwarden CLI。",
+                                "Download, verify, and switch the official Bitwarden CLI powering encrypted vault sync."),
+                            FontSize = 13,
+                            Foreground = UiPalette.InkMuted
                         }
-                    },
-                    installedCard,
-                    downloadCard
-                }
+                    }
+                },
+                installedCard,
+                downloadCard
             }
         };
     }
@@ -1380,9 +1463,13 @@ public sealed class MainWindow : Window
     private void RefreshCoreLists()
     {
         _coreActiveLabel.Text = string.IsNullOrEmpty(_controller.CliPath)
-            ? "尚未配置 Bitwarden CLI 核心"
-            : (_controller.CoreVersion != null ? $"当前启用  ·  Bitwarden CLI v{_controller.CoreVersion}" : "当前启用  ·  Bitwarden CLI");
-        _corePathLabel.Text = _controller.CliPath ?? "请在下方在线下载，或手动指定已安装的本地 bw 可执行文件。";
+            ? I18n.S("尚未配置 Bitwarden CLI 核心", "Bitwarden CLI Not Configured")
+            : (_controller.CoreVersion != null
+                ? I18n.Format("当前启用  ·  Bitwarden CLI v{0}", "Active  ·  Bitwarden CLI v{0}", _controller.CoreVersion)
+                : I18n.S("当前启用  ·  Bitwarden CLI", "Active  ·  Bitwarden CLI"));
+        _corePathLabel.Text = _controller.CliPath ?? I18n.S(
+            "请在下方在线下载，或手动指定已安装的本地 bw 可执行文件。",
+            "Download a release below or browse to an existing local bw executable.");
 
         var installed = CoreManager.GetInstalled(Preferences.CoreDirectory);
         _installedCoresCombo.ItemsSource = installed;
@@ -1417,8 +1504,14 @@ public sealed class MainWindow : Window
                 _remoteReleasesCombo.ItemsSource = list;
                 if (list.Count > 0) _remoteReleasesCombo.SelectedIndex = 0;
                 _installReleaseBtn.IsEnabled = list.Count > 0;
-                string route = list.Count > 0 && list[0].FromMirror ? "加速通道" : "GitHub 直连";
-                _footerStatusText.Text = $"{route}查询成功，共找到 {list.Count} 个稳定版本。";
+                string route = list.Count > 0 && list[0].FromMirror
+                    ? I18n.S("加速通道", "Mirror")
+                    : I18n.S("GitHub 直连", "Direct GitHub");
+                _footerStatusText.Text = I18n.Format(
+                    "{0}查询成功，共找到 {1} 个稳定版本。",
+                    "Fetched {1} stable releases via {0}.",
+                    route,
+                    list.Count);
             }
             finally
             {
@@ -1451,8 +1544,8 @@ public sealed class MainWindow : Window
             {
                 _coreProgressBar.Value = pct;
                 _footerStatusText.Text = pct >= 100
-                    ? "下载完成，正在执行 SHA-256 与发布者签名核验…"
-                    : $"正在下载 Bitwarden CLI v{release.Version} · {pct}%";
+                    ? I18n.S("下载完成，正在执行 SHA-256 与发布者签名核验…", "Download complete. Verifying SHA-256 and publisher signature…")
+                    : I18n.Format("正在下载 Bitwarden CLI v{0} · {1}%", "Downloading Bitwarden CLI v{0} · {1}%", release.Version, pct);
             });
 
             try
@@ -1478,10 +1571,91 @@ public sealed class MainWindow : Window
     }
 
     // =========================================================================
-    // Page 3: Settings, Hotkey Recorder & Quick Unlock
+    // Page 3: Settings, Language Packs, Hotkey Recorder & Quick Unlock
     // =========================================================================
     private ScrollViewer BuildSettingsPage()
     {
+        var viewer = new ScrollViewer
+        {
+            Padding = new Thickness(28, 22)
+        };
+        PopulateSettingsPage(viewer);
+        return viewer;
+    }
+
+    private void PopulateSettingsPage(ScrollViewer viewer)
+    {
+        // 0. Interface Language & Single-Language Pack Card
+        _languageCombo = new ComboBox
+        {
+            MinWidth = 280,
+            Height = 36,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        _languageCombo.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LanguageOption>((opt, _) =>
+            new TextBlock
+            {
+                Text = opt == null ? string.Empty : (opt.IsExternalPack ? $"{opt.NativeLabel} [{opt.Code}.json]" : opt.NativeLabel),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+        _languageCombo.SelectionChanged += (_, _) =>
+        {
+            if (_suppressLanguageSelectionEvent) return;
+            if (_languageCombo.SelectedItem is LanguageOption selected)
+            {
+                _controller.ChangeLanguage(selected.Code);
+            }
+        };
+
+        var exportReloadLangBtn = UiControls.ActionButton(
+            I18n.S("导出 / 刷新语言包", "Export / Reload Packs"),
+            UiIcons.Refresh);
+        exportReloadLangBtn.Click += (_, _) =>
+        {
+            _controller.ExportAndReloadLanguagePacks();
+            RefreshSettingsControls();
+        };
+
+        var langRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
+        Grid.SetColumn(_languageCombo, 0);
+        Grid.SetColumn(exportReloadLangBtn, 2);
+        langRow.Children.Add(_languageCombo);
+        langRow.Children.Add(exportReloadLangBtn);
+
+        var languageCard = UiControls.Card(new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = I18n.S("界面语言与单语言包扩展 (i18n)", "Interface Language & Single-Language Packs (i18n)"),
+                    FontSize = 15,
+                    FontWeight = FontWeight.Bold,
+                    Foreground = UiPalette.InkPrimary
+                },
+                new TextBlock
+                {
+                    Text = I18n.S(
+                        "默认自动跟随系统语言。支持将独立的单语言 JSON 包放入 locales/ 目录扩展更多语言。",
+                        "Defaults to your OS language. Drop standalone single-language JSON files into the locales/ folder to add or customize languages."),
+                    FontSize = 12,
+                    Foreground = UiPalette.InkMuted,
+                    TextWrapping = TextWrapping.Wrap
+                },
+                langRow,
+                new TextBlock
+                {
+                    Text = I18n.Format("语言包目录：{0}", "Locales folder: {0}", Preferences.LocalesDirectory),
+                    FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+                    FontSize = 11.5,
+                    Foreground = UiPalette.InkMuted,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                }
+            }
+        });
+
         // 1. Global Hotkey Recorder Card
         _recordHotkeyBtn = UiControls.ActionButton(_controller.Preferences.HotkeyLabel, UiIcons.Bolt);
         _recordHotkeyBtn.MinWidth = 220;
@@ -1490,8 +1664,15 @@ public sealed class MainWindow : Window
             _recordingHotkey = !_recordingHotkey;
             if (_recordingHotkey)
             {
-                _recordHotkeyBtn.Content = new TextBlock { Text = "请直接按下新组合键（Esc 取消）…", Foreground = UiPalette.Accent, FontWeight = FontWeight.SemiBold };
-                _hotkeyFeedbackText.Text = "支持 Ctrl / Alt / Shift / Win 搭配任意字母、数字、空格或功能键。";
+                _recordHotkeyBtn.Content = new TextBlock
+                {
+                    Text = I18n.S("请直接按下新组合键（Esc 取消）…", "Press new key combination now (Esc to cancel)…"),
+                    Foreground = UiPalette.Accent,
+                    FontWeight = FontWeight.SemiBold
+                };
+                _hotkeyFeedbackText.Text = I18n.S(
+                    "支持 Ctrl / Alt / Shift / Win 搭配任意字母、数字、空格或功能键。",
+                    "Hold Ctrl / Alt / Shift / Win with any letter, number, Space, or function key.");
             }
             else
             {
@@ -1499,12 +1680,14 @@ public sealed class MainWindow : Window
             }
         };
 
-        var resetHotkeyBtn = UiControls.ActionButton("恢复默认 (Ctrl + Alt + Space)");
+        var resetHotkeyBtn = UiControls.ActionButton(I18n.S("恢复默认 (Ctrl + Alt + Space)", "Reset Default (Ctrl + Alt + Space)"));
         resetHotkeyBtn.Click += (_, _) =>
         {
             _recordingHotkey = false;
             bool ok = _controller.TryChangeGlobalHotkey(HotkeyModifiers.Control | HotkeyModifiers.Alt, 0x20);
-            _hotkeyFeedbackText.Text = ok ? "已恢复默认全局快捷键。" : "Ctrl + Alt + Space 当前被其他软件占用。";
+            _hotkeyFeedbackText.Text = ok
+                ? I18n.S("已恢复默认全局快捷键。", "Restored default global shortcut.")
+                : I18n.S("Ctrl + Alt + Space 当前被其他软件占用。", "Ctrl + Alt + Space is currently used by another application.");
             RefreshSettingsControls();
         };
 
@@ -1520,7 +1703,7 @@ public sealed class MainWindow : Window
             Spacing = 10,
             Children =
             {
-                new TextBlock { Text = "全局快捷填充热键", FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                new TextBlock { Text = I18n.S("全局快捷填充热键", "Global Auto-Type Shortcut"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _recordHotkeyBtn, resetHotkeyBtn } },
                 _hotkeyFeedbackText
             }
@@ -1528,12 +1711,12 @@ public sealed class MainWindow : Window
 
         // 2. Quick Unlock & Security Card
         _pinStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
-        var setPinBtn = UiControls.ActionButton("设置 / 修改快捷 PIN", UiIcons.Key);
+        var setPinBtn = UiControls.ActionButton(I18n.S("设置 / 修改快捷 PIN", "Set / Change Quick PIN"), UiIcons.Key);
         setPinBtn.Click += async (_, _) =>
         {
             if (!_controller.IsUnlocked)
             {
-                _footerStatusText.Text = "请先解锁保管库，再设置本地快捷 PIN。";
+                _footerStatusText.Text = I18n.S("请先解锁保管库，再设置本地快捷 PIN。", "Please unlock the vault before setting a Quick PIN.");
                 return;
             }
             var dlg = new SetPinDialog();
@@ -1553,29 +1736,29 @@ public sealed class MainWindow : Window
             }
         };
 
-        _clearPinBtn = UiControls.ActionButton("清除 PIN", danger: true);
+        _clearPinBtn = UiControls.ActionButton(I18n.S("清除 PIN", "Clear PIN"), danger: true);
         _clearPinBtn.Click += (_, _) =>
         {
             _controller.QuickUnlock.ClearPin();
-            _footerStatusText.Text = "已清除本地快捷 PIN。";
+            _footerStatusText.Text = I18n.S("已清除本地快捷 PIN。", "Cleared local Quick PIN.");
             RefreshSettingsControls();
         };
 
         _helloStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
-        _toggleHelloBtn = UiControls.ActionButton("开启 Windows Hello");
+        _toggleHelloBtn = UiControls.ActionButton(I18n.S("开启 Windows Hello", "Enable Windows Hello"));
         _toggleHelloBtn.IsVisible = _controller.Platform.BiometricConsent.IsSupported;
         _toggleHelloBtn.Click += async (_, _) =>
         {
             if (_controller.QuickUnlock.HasBiometricConfigured)
             {
                 _controller.QuickUnlock.ClearBiometric();
-                _footerStatusText.Text = "已关闭 Windows Hello 快捷解锁。";
+                _footerStatusText.Text = I18n.S("已关闭 Windows Hello 快捷解锁。", "Disabled Windows Hello Quick Unlock.");
             }
             else
             {
                 if (!_controller.IsUnlocked)
                 {
-                    _footerStatusText.Text = "请先解锁保管库，再开启 Windows Hello 快捷解锁。";
+                    _footerStatusText.Text = I18n.S("请先解锁保管库，再开启 Windows Hello 快捷解锁。", "Please unlock the vault before enabling Windows Hello.");
                     return;
                 }
                 await _controller.EnrollBiometricAsync();
@@ -1584,23 +1767,23 @@ public sealed class MainWindow : Window
         };
 
         _autoLockCombo = new ComboBox { Width = 240, Height = 35 };
-        _autoLockCombo.Items.Add("1 分钟闲置后锁定");
-        _autoLockCombo.Items.Add("5 分钟闲置后锁定");
-        _autoLockCombo.Items.Add("15 分钟闲置后锁定（推荐）");
-        _autoLockCombo.Items.Add("30 分钟闲置后锁定");
-        _autoLockCombo.Items.Add("60 分钟闲置后锁定");
-        _autoLockCombo.Items.Add("仅在系统锁屏或睡眠时锁定");
+        _autoLockCombo.Items.Add(I18n.S("1 分钟闲置后锁定", "After 1 minute of inactivity"));
+        _autoLockCombo.Items.Add(I18n.S("5 分钟闲置后锁定", "After 5 minutes of inactivity"));
+        _autoLockCombo.Items.Add(I18n.S("15 分钟闲置后锁定（推荐）", "After 15 minutes of inactivity (Recommended)"));
+        _autoLockCombo.Items.Add(I18n.S("30 分钟闲置后锁定", "After 30 minutes of inactivity"));
+        _autoLockCombo.Items.Add(I18n.S("60 分钟闲置后锁定", "After 60 minutes of inactivity"));
+        _autoLockCombo.Items.Add(I18n.S("仅在系统锁屏或睡眠时锁定", "Only on system lock or sleep"));
 
         _clipboardTtlInput = new NumericUpDown { Minimum = 5, Maximum = 300, Increment = 5, Width = 150, FormatString = "0" };
 
         _savedCredStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
-        var editCredFormBtn = UiControls.ActionButton("配置 / 更新账号凭据…", UiIcons.Key);
+        var editCredFormBtn = UiControls.ActionButton(I18n.S("配置 / 更新账号凭据…", "Configure / Update Account…"), UiIcons.Key);
         editCredFormBtn.Click += async (_, _) => await OpenAccountLoginFormAsync();
-        _clearSavedCredBtn = UiControls.ActionButton("清除本机凭据", danger: true);
+        _clearSavedCredBtn = UiControls.ActionButton(I18n.S("清除本机凭据", "Clear Saved Credentials"), danger: true);
         _clearSavedCredBtn.Click += (_, _) =>
         {
             _controller.SavedCredentials.Clear();
-            _footerStatusText.Text = "已清除本机加密保存的登录凭据。";
+            _footerStatusText.Text = I18n.S("已清除本机加密保存的登录凭据。", "Cleared locally encrypted login credentials.");
             RefreshSettingsControls();
         };
 
@@ -1609,8 +1792,8 @@ public sealed class MainWindow : Window
             ColumnDefinitions = new ColumnDefinitions("*,16,*"),
             Children =
             {
-                new StackPanel { Children = { UiControls.SectionLabel("自动锁定策略"), _autoLockCombo } },
-                new StackPanel { Children = { UiControls.SectionLabel("剪贴板密码自动清空（秒）"), _clipboardTtlInput } }
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("自动锁定策略", "Auto-Lock Policy")), _autoLockCombo } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("剪贴板密码自动清空（秒）", "Clear Clipboard After (seconds)")), _clipboardTtlInput } }
             }
         };
         Grid.SetColumn((Control)lockGrid.Children[1], 2);
@@ -1620,7 +1803,7 @@ public sealed class MainWindow : Window
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = "账号凭据、快捷解锁与安全防护", FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                new TextBlock { Text = I18n.S("账号凭据、快捷解锁与安全防护", "Account Credentials, Quick Unlock & Security"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _savedCredStatusLabel, editCredFormBtn, _clearSavedCredBtn } },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _pinStatusLabel, setPinBtn, _clearPinBtn } },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _helloStatusLabel, _toggleHelloBtn } },
@@ -1631,13 +1814,13 @@ public sealed class MainWindow : Window
         // 3. Auto-Type & Server Card
         _tabDelayInput = new NumericUpDown { Minimum = 50, Maximum = 3000, Increment = 20, Width = 150, FormatString = "0" };
         _charIntervalInput = new NumericUpDown { Minimum = 0, Maximum = 50, Increment = 1, Width = 150, FormatString = "0" };
-        _autoSubmitCheck = new CheckBox { Content = "默认在填充密码后自动发送 Enter 键提交登录" };
+        _autoSubmitCheck = new CheckBox { Content = I18n.S("默认在填充密码后自动发送 Enter 键提交登录", "Automatically press Enter after typing password by default") };
         _serverUrlBox = new TextBox { Watermark = "https://vault.bitwarden.com", Height = 36, CornerRadius = new CornerRadius(8) };
 
-        var savePrefsBtn = UiControls.ActionButton("保存全部偏好设置", UiIcons.Vault, primary: true);
+        var savePrefsBtn = UiControls.ActionButton(I18n.S("保存全部偏好设置", "Save All Settings"), UiIcons.Vault, primary: true);
         savePrefsBtn.Click += async (_, _) => await SaveSettingsPageAsync();
 
-        _logoutAccountBtn = UiControls.ActionButton("退出当前 Bitwarden 账号", danger: true);
+        _logoutAccountBtn = UiControls.ActionButton(I18n.S("退出当前 Bitwarden 账号", "Sign Out of Bitwarden Account"), danger: true);
         _logoutAccountBtn.Click += async (_, _) => await _controller.LogoutAsync();
 
         var timingGrid = new Grid
@@ -1645,8 +1828,8 @@ public sealed class MainWindow : Window
             ColumnDefinitions = new ColumnDefinitions("*,16,*"),
             Children =
             {
-                new StackPanel { Children = { UiControls.SectionLabel("Tab 切换输入框后等待（毫秒）"), _tabDelayInput } },
-                new StackPanel { Children = { UiControls.SectionLabel("单字符输入间隔（毫秒，防丢字）"), _charIntervalInput } }
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("Tab 切换输入框后等待（毫秒）", "Delay After Tab Key (ms)")), _tabDelayInput } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("单字符输入间隔（毫秒，防丢字）", "Per-Character Interval (ms)")), _charIntervalInput } }
             }
         };
         Grid.SetColumn((Control)timingGrid.Children[1], 2);
@@ -1656,14 +1839,14 @@ public sealed class MainWindow : Window
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = "Auto-Type 行为与服务器", FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                new TextBlock { Text = I18n.S("Auto-Type 行为与服务器", "Auto-Type Behavior & Server"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 timingGrid,
                 _autoSubmitCheck,
                 new StackPanel
                 {
                     Children =
                     {
-                        UiControls.SectionLabel("Bitwarden 服务器地址（官方云 US / EU 或自建 Vaultwarden HTTPS 地址）"),
+                        UiControls.SectionLabel(I18n.S("Bitwarden 服务器地址（官方云 US / EU 或自建 Vaultwarden HTTPS 地址）", "Bitwarden Server URL (Official US / EU Cloud or self-hosted Vaultwarden HTTPS URL)")),
                         _serverUrlBox
                     }
                 },
@@ -1677,29 +1860,33 @@ public sealed class MainWindow : Window
         });
         Grid.SetColumn(savePrefsBtn, 2);
 
-        return new ScrollViewer
+        viewer.Content = new StackPanel
         {
-            Padding = new Thickness(28, 22),
-            Content = new StackPanel
+            MaxWidth = 760,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Spacing = 18,
+            Children =
             {
-                MaxWidth = 760,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Spacing = 18,
-                Children =
+                new StackPanel
                 {
-                    new StackPanel
+                    Spacing = 3,
+                    Children =
                     {
-                        Spacing = 3,
-                        Children =
+                        new TextBlock { Text = I18n.S("偏好设置", "Settings"), FontSize = 22, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                        new TextBlock
                         {
-                            new TextBlock { Text = "偏好设置", FontSize = 22, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                            new TextBlock { Text = "自定义全局快捷键、Windows Hello / PIN 快捷解锁、输入节奏及服务器地址。", FontSize = 13, Foreground = UiPalette.InkMuted }
+                            Text = I18n.S(
+                                "自定义全局快捷键、界面语言包、Windows Hello / PIN 快捷解锁、输入节奏及服务器地址。",
+                                "Configure interface language packs, global shortcut, Windows Hello / PIN Quick Unlock, Auto-Type timing, and server URL."),
+                            FontSize = 13,
+                            Foreground = UiPalette.InkMuted
                         }
-                    },
-                    hotkeyCard,
-                    securityCard,
-                    behaviorCard
-                }
+                    }
+                },
+                languageCard,
+                hotkeyCard,
+                securityCard,
+                behaviorCard
             }
         };
     }
@@ -1707,9 +1894,35 @@ public sealed class MainWindow : Window
     private void RefreshSettingsControls()
     {
         var p = _controller.Preferences;
+
+        // Populate Language Selector
+        var options = I18n.GetSupportedOptions();
+        _suppressLanguageSelectionEvent = true;
+        try
+        {
+            _languageCombo.ItemsSource = options;
+            string wantedCode = I18n.NormalizeCode(p.Language);
+            int langIdx = 0;
+            for (int i = 0; i < options.Count; i++)
+            {
+                if (string.Equals(options[i].Code, wantedCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    langIdx = i;
+                    break;
+                }
+            }
+            _languageCombo.SelectedIndex = langIdx;
+        }
+        finally
+        {
+            _suppressLanguageSelectionEvent = false;
+        }
+
         _recordHotkeyBtn.Content = new TextBlock
         {
-            Text = _controller.HotkeyAvailable ? $"当前热键：{p.HotkeyLabel}（点击更换）" : $"{p.HotkeyLabel}（被占用，点击更换）",
+            Text = _controller.HotkeyAvailable
+                ? I18n.Format("当前热键：{0}（点击更换）", "Active shortcut: {0} (Click to change)", p.HotkeyLabel)
+                : I18n.Format("{0}（被占用，点击更换）", "{0} (Occupied, click to change)", p.HotkeyLabel),
             Foreground = _controller.HotkeyAvailable ? UiPalette.InkPrimary : UiPalette.DangerText,
             FontWeight = FontWeight.SemiBold
         };
@@ -1717,19 +1930,25 @@ public sealed class MainWindow : Window
         bool hasSavedCreds = _controller.SavedCredentials.HasSavedCredentials;
         var loadedCred = hasSavedCreds ? _controller.SavedCredentials.TryLoad() : null;
         _savedCredStatusLabel.Text = loadedCred != null
-            ? $"本机加密凭据：已保存（{loadedCred.DisplayIdentity}）"
-            : "本机加密凭据：未保存";
+            ? I18n.Format("本机加密凭据：已保存（{0}）", "Saved Credentials: Encrypted ({0})", loadedCred.DisplayIdentity)
+            : I18n.S("本机加密凭据：未保存", "Saved Credentials: Not saved");
         _clearSavedCredBtn.IsVisible = hasSavedCreds;
 
         bool hasPin = _controller.QuickUnlock.HasPinConfigured;
-        _pinStatusLabel.Text = hasPin ? "快捷 PIN：已启用" : "快捷 PIN：未设置";
+        _pinStatusLabel.Text = hasPin
+            ? I18n.S("快捷 PIN：已启用", "Quick PIN: Enabled")
+            : I18n.S("快捷 PIN：未设置", "Quick PIN: Not set");
         _clearPinBtn.IsVisible = hasPin;
 
         bool hasBio = _controller.QuickUnlock.HasBiometricConfigured;
-        _helloStatusLabel.Text = hasBio ? "Windows Hello：已开启" : "Windows Hello：未开启";
+        _helloStatusLabel.Text = hasBio
+            ? I18n.S("Windows Hello：已开启", "Windows Hello: Enabled")
+            : I18n.S("Windows Hello：未开启", "Windows Hello: Disabled");
         _toggleHelloBtn.Content = new TextBlock
         {
-            Text = hasBio ? "关闭 Windows Hello" : "开启 Windows Hello",
+            Text = hasBio
+                ? I18n.S("关闭 Windows Hello", "Disable Windows Hello")
+                : I18n.S("开启 Windows Hello", "Enable Windows Hello"),
             Foreground = UiPalette.InkPrimary
         };
 
@@ -1760,7 +1979,7 @@ public sealed class MainWindow : Window
             !string.IsNullOrEmpty(parsedUri.Query) ||
             !string.IsNullOrEmpty(parsedUri.Fragment))
         {
-            _footerStatusText.Text = "请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。";
+            _footerStatusText.Text = I18n.S("请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。", "Please enter a valid HTTPS server URL, e.g. https://vault.bitwarden.com.");
             return;
         }
 
@@ -1769,7 +1988,7 @@ public sealed class MainWindow : Window
 
         if (serverChanged && _controller.AccountStatus == VaultStatus.SignedIn)
         {
-            _footerStatusText.Text = "请先点击左下角「退出当前 Bitwarden 账号」，再切换服务器地址。";
+            _footerStatusText.Text = I18n.S("请先点击左下角「退出当前 Bitwarden 账号」，再切换服务器地址。", "Please sign out of your current Bitwarden account before changing the server URL.");
             return;
         }
 
@@ -1795,7 +2014,41 @@ public sealed class MainWindow : Window
             await _controller.InitializeStatusAsync();
         }
 
-        _footerStatusText.Text = "偏好设置已保存并立即生效。";
+        _footerStatusText.Text = I18n.S("偏好设置已保存并立即生效。", "Settings saved and applied immediately.");
+    }
+
+    private void OnLanguageChanged()
+    {
+        // 1. Update Navigation Rail
+        _navVaultLabel.Text = I18n.S("保管库", "Vault");
+        _navCoreLabel.Text = I18n.S("核心管理", "Core CLI");
+        _navSettingsLabel.Text = I18n.S("偏好设置", "Settings");
+        _railBottomTitle.Text = I18n.S("全局快捷填充", "Global Auto-Type");
+        _railChangeHotkeyLabel.Text = I18n.S("修改快捷键 →", "Change shortcut →");
+
+        // 2. Update Vault Master Toolbar
+        _vaultMasterHeaderTitle.Text = I18n.S("登录条目", "Logins");
+        _vaultSearchBox.Watermark = I18n.S("搜索名称、用户名或域名…", "Search name, username, or domain…");
+        _newEntryBtn = UiControls.ActionButton(I18n.S("新建", "New"), UiIcons.Plus, primary: true, padding: new Thickness(12, 6));
+        _newEntryBtn.Click += async (_, _) => await OpenEntryEditorAsync(existing: null);
+        _syncVaultBtn = UiControls.ActionButton(I18n.S("同步", "Sync"), UiIcons.Refresh, padding: new Thickness(12, 6));
+        _syncVaultBtn.Click += async (_, _) => await _controller.SyncVaultAsync();
+        _vaultToolbarBtns.Children.Clear();
+        _vaultToolbarBtns.Children.Add(_newEntryBtn);
+        _vaultToolbarBtns.Children.Add(_syncVaultBtn);
+
+        // Force master ListBox item templates to re-render badges
+        _entriesListBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LoginSummary>(BuildMasterListRow);
+
+        // 3. Re-populate Core Manager & Settings pages
+        PopulateCoreManagerPage(_corePage);
+        PopulateSettingsPage(_settingsPage);
+
+        // 4. Refresh live state across all panes
+        OnControllerStateChanged();
+        RenderInspectorPane();
+        RefreshCoreLists();
+        RefreshSettingsControls();
     }
 
     // =========================================================================
@@ -1811,7 +2064,7 @@ public sealed class MainWindow : Window
         if (e.Key == Key.Escape)
         {
             _recordingHotkey = false;
-            _hotkeyFeedbackText.Text = "已取消修改快捷键。";
+            _hotkeyFeedbackText.Text = I18n.S("已取消修改快捷键。", "Shortcut change canceled.");
             RefreshSettingsControls();
             return;
         }
@@ -1832,7 +2085,9 @@ public sealed class MainWindow : Window
         uint vk = MapAvaloniaKeyToWin32Vk(e.Key);
         if (mods == HotkeyModifiers.None || vk == 0)
         {
-            _hotkeyFeedbackText.Text = "请至少按住一个修饰键（Ctrl / Alt / Shift / Win）并搭配普通按键。";
+            _hotkeyFeedbackText.Text = I18n.S(
+                "请至少按住一个修饰键（Ctrl / Alt / Shift / Win）并搭配普通按键。",
+                "Please hold at least one modifier key (Ctrl / Alt / Shift / Win) with a regular key.");
             return;
         }
 
@@ -1841,11 +2096,15 @@ public sealed class MainWindow : Window
         bool registered = _controller.TryChangeGlobalHotkey(mods, vk);
         if (registered)
         {
-            _hotkeyFeedbackText.Text = $"已成功切换全局快捷键为 {attemptedLabel}。";
+            _hotkeyFeedbackText.Text = I18n.Format("已成功切换全局快捷键为 {0}。", "Global shortcut changed to {0}.", attemptedLabel);
         }
         else
         {
-            _hotkeyFeedbackText.Text = $"组合键 {attemptedLabel} 已被其他程序占用，已自动保留原快捷键 {_controller.Preferences.HotkeyLabel}。";
+            _hotkeyFeedbackText.Text = I18n.Format(
+                "组合键 {0} 已被其他程序占用，已自动保留原快捷键 {1}。",
+                "Shortcut {0} is in use by another app; kept previous shortcut {1}.",
+                attemptedLabel,
+                _controller.Preferences.HotkeyLabel);
         }
         RefreshSettingsControls();
     }
@@ -1894,7 +2153,7 @@ public sealed class MainWindow : Window
     {
         if (_controller.IsUnlocked)
         {
-            _controller.LockVault("已手动锁定保管库。", Clipboard);
+            _controller.LockVault(I18n.S("已手动锁定保管库。", "Vault locked manually."), Clipboard);
             return;
         }
 
@@ -1936,7 +2195,7 @@ public sealed class MainWindow : Window
         if (string.IsNullOrEmpty(_controller.CliPath))
         {
             SwitchPage(1);
-            _footerStatusText.Text = "请先下载或选择官方 Bitwarden CLI 核心，再填写连接凭据。";
+            _footerStatusText.Text = I18n.S("请先下载或选择官方 Bitwarden CLI 核心，再填写连接凭据。", "Please download or select the official Bitwarden CLI before connecting your account.");
             return;
         }
 
@@ -1994,17 +2253,30 @@ public sealed class MainWindow : Window
             ? UiPalette.EmeraldText
             : (signedIn ? UiPalette.AmberText : UiPalette.DangerText);
 
-        _railVaultTitle.Text = unlocked ? "保管库已解锁" : (noCore ? "未配置核心" : (signedIn ? "保管库已锁定" : "尚未登录账号"));
-        _railVaultSub.Text = unlocked
-            ? $"{_controller.Entries.Count} 条登录记录"
-            : (noCore ? "需要下载 bw.exe" : (signedIn ? "点击下方按钮解锁" : "连接官方或自建服务"));
+        _railVaultTitle.Text = unlocked
+            ? I18n.S("保管库已解锁", "Vault Unlocked")
+            : (noCore
+                ? I18n.S("未配置核心", "CLI Missing")
+                : (signedIn ? I18n.S("保管库已锁定", "Vault Locked") : I18n.S("尚未登录账号", "Not Signed In")));
 
-        _railVaultActionLabel.Text = unlocked ? "锁定保管库" : (noCore ? "配置核心" : (signedIn ? "解锁保管库" : "连接账号"));
+        _railVaultSub.Text = unlocked
+            ? I18n.Format("{0} 条登录记录", "{0} logins", _controller.Entries.Count)
+            : (noCore
+                ? I18n.S("需要下载 bw.exe", "Download bw.exe")
+                : (signedIn
+                    ? I18n.S("点击下方按钮解锁", "Click below to unlock")
+                    : I18n.S("连接官方或自建服务", "Bitwarden / Vaultwarden")));
+
+        _railVaultActionLabel.Text = unlocked
+            ? I18n.S("锁定保管库", "Lock Vault")
+            : (noCore
+                ? I18n.S("配置核心", "Setup CLI")
+                : (signedIn ? I18n.S("解锁保管库", "Unlock Vault") : I18n.S("连接账号", "Connect Account")));
         _railVaultActionBtn.IsEnabled = !_controller.IsBusy;
 
         _railHotkeyLabel.Text = _controller.HotkeyAvailable
             ? _controller.Preferences.HotkeyLabel
-            : $"{_controller.Preferences.HotkeyLabel} (冲突)";
+            : I18n.Format("{0} (冲突)", "{0} (Conflict)", _controller.Preferences.HotkeyLabel);
 
         _vaultSearchBox.IsEnabled = unlocked;
         _newEntryBtn.IsEnabled = unlocked && !_controller.IsBusy;
@@ -2031,8 +2303,10 @@ public sealed class MainWindow : Window
             finally { _suppressMasterSelectionEvent = false; }
 
             _listEmptyHint.Text = string.IsNullOrEmpty(_controller.CliPath)
-                ? "请先配置 Bitwarden CLI 核心。"
-                : (_controller.AccountStatus == VaultStatus.SignedIn ? "解锁后即可浏览和搜索条目。" : "登录账号后即可同步保管库。");
+                ? I18n.S("请先配置 Bitwarden CLI 核心。", "Please configure the Bitwarden CLI core first.")
+                : (_controller.AccountStatus == VaultStatus.SignedIn
+                    ? I18n.S("解锁后即可浏览和搜索条目。", "Unlock the vault to browse and search logins.")
+                    : I18n.S("登录账号后即可同步保管库。", "Connect your account to sync the vault."));
             _listEmptyHint.IsVisible = true;
             return;
         }
@@ -2056,8 +2330,8 @@ public sealed class MainWindow : Window
             _entriesListBox.ItemsSource = filtered;
             _listEmptyHint.IsVisible = filtered.Count == 0;
             _listEmptyHint.Text = _controller.Entries.Count == 0
-                ? "还没有登录记录，点击右上角「新建」或「同步」。"
-                : "没有符合搜索关键词的条目。";
+                ? I18n.S("还没有登录记录，点击右上角「新建」或「同步」。", "No logins yet. Click 'New' or 'Sync' above.")
+                : I18n.S("没有符合搜索关键词的条目。", "No logins match your search.");
 
             if (filtered.Count > 0)
             {

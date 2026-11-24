@@ -44,6 +44,7 @@ desktop.ini
 # Portable runtime data (if launched directly from root)
 /core/
 /vault/
+/locales/
 /settings.json
 /quick-*.bin
 /credentials.bin

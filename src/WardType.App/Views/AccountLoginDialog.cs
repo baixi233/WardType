@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using WardType.App.Services;
 using WardType.App.UI;
+using WardType.Core.Localization;
 using WardType.Core.Security;
 
 namespace WardType.App.Views;
@@ -47,15 +48,14 @@ public sealed class AccountLoginDialog : Window
         _controller = controller;
         var saved = controller.SavedCredentials.TryLoad();
 
-        Title = "连接 Bitwarden 账号";
+        Title = I18n.S("连接 Bitwarden 账号", "Connect Bitwarden Account");
         Icon = UiPalette.CreateBrandWindowIcon();
-        Width = 540;
+        Width = 550;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = UiPalette.CanvasBg;
 
-        // 1. Server URL + Presets
         _serverBox = new TextBox
         {
             Text = saved?.Server ?? controller.Preferences.Server,
@@ -64,9 +64,9 @@ public sealed class AccountLoginDialog : Window
             CornerRadius = new CornerRadius(8)
         };
 
-        var usBtn = UiControls.ActionButton("官方美国云 (US)", padding: new Thickness(10, 4));
-        var euBtn = UiControls.ActionButton("官方欧洲云 (EU)", padding: new Thickness(10, 4));
-        var selfBtn = UiControls.ActionButton("自建 Vaultwarden", padding: new Thickness(10, 4));
+        var usBtn = UiControls.ActionButton(I18n.S("官方美国云 (US)", "Official US"), padding: new Thickness(10, 4));
+        var euBtn = UiControls.ActionButton(I18n.S("官方欧洲云 (EU)", "Official EU"), padding: new Thickness(10, 4));
+        var selfBtn = UiControls.ActionButton(I18n.S("自建 Vaultwarden", "Self-Hosted"), padding: new Thickness(10, 4));
         usBtn.Click += (_, _) => _serverBox.Text = "https://vault.bitwarden.com";
         euBtn.Click += (_, _) => _serverBox.Text = "https://vault.bitwarden.eu";
         selfBtn.Click += (_, _) =>
@@ -77,26 +77,24 @@ public sealed class AccountLoginDialog : Window
             _serverBox.CaretIndex = (_serverBox.Text ?? string.Empty).Length;
         };
 
-        // 2. Login Mode Selector
         bool startInApiKey = saved == null || saved.Mode == AccountLoginMode.ApiKey;
         _apiKeyModeRadio = new RadioButton
         {
-            Content = "API Key + 主密码（官方云推荐，免邮件设备验证）",
+            Content = I18n.S("API Key + 主密码（官方云推荐，免邮件设备验证）", "API Key + Master Password (Recommended for Cloud)"),
             IsChecked = startInApiKey,
             GroupName = "LoginMode"
         };
         _passwordModeRadio = new RadioButton
         {
-            Content = "邮箱 + 主密码（适合自建 Vaultwarden）",
+            Content = I18n.S("邮箱 + 主密码（适合自建 Vaultwarden）", "Email + Master Password (Self-Hosted / 2FA)"),
             IsChecked = !startInApiKey,
             GroupName = "LoginMode"
         };
 
-        // API Key inputs
         _clientIdBox = new TextBox
         {
             Text = saved?.ClientId ?? string.Empty,
-            Watermark = "例如：user.xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+            Watermark = I18n.S("例如：user.xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", "e.g. user.xxxxxxxx-xxxx-..."),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
@@ -104,7 +102,7 @@ public sealed class AccountLoginDialog : Window
         {
             Text = saved?.ClientSecret ?? string.Empty,
             PasswordChar = '●',
-            Watermark = "粘贴 Personal API Key 的 client_secret",
+            Watermark = I18n.S("粘贴 Personal API Key 的 client_secret", "Paste Personal API Key client_secret"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
@@ -118,7 +116,9 @@ public sealed class AccountLoginDialog : Window
             Padding = new Thickness(12, 8),
             Child = new TextBlock
             {
-                Text = "获取位置：登录网页保管库 → 设置 (Settings) → 安全 (Security) → 密钥 (Keys) → 查看 API Key。",
+                Text = I18n.S(
+                    "获取位置：登录网页保管库 → 设置 (Settings) → 安全 (Security) → 密钥 (Keys) → 查看 API Key。",
+                    "Where to find: Web Vault → Settings → Security → Keys → View API Key."),
                 FontSize = 11.5,
                 Foreground = UiPalette.Accent,
                 TextWrapping = TextWrapping.Wrap
@@ -137,7 +137,6 @@ public sealed class AccountLoginDialog : Window
             }
         };
 
-        // Email + Password (+ optional TOTP) inputs
         _emailBox = new TextBox
         {
             Text = saved?.Email ?? string.Empty,
@@ -147,7 +146,7 @@ public sealed class AccountLoginDialog : Window
         };
         _totpCodeBox = new TextBox
         {
-            Watermark = "选填：若开启了两步验证 (2FA)，输入当前 6 位验证码",
+            Watermark = I18n.S("选填：若开启了两步验证 (2FA)，输入当前 6 位验证码", "Optional: 6-digit TOTP code if 2FA is enabled"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
@@ -158,22 +157,21 @@ public sealed class AccountLoginDialog : Window
             IsVisible = !startInApiKey,
             Children =
             {
-                new StackPanel { Children = { UiControls.SectionLabel("账号邮箱 *"), _emailBox } },
-                new StackPanel { Children = { UiControls.SectionLabel("两步验证码 (TOTP，未开启请留空)"), _totpCodeBox } }
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("账号邮箱 *", "Email Address *")), _emailBox } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("两步验证码 (TOTP，未开启请留空)", "2FA TOTP Code (Optional)")), _totpCodeBox } }
             }
         };
 
-        // Shared Master Password input
         _masterPasswordBox = new TextBox
         {
             Text = saved?.MasterPassword ?? string.Empty,
             PasswordChar = '●',
-            Watermark = "输入 Bitwarden 主密码（用于本地解密保管库）",
+            Watermark = I18n.S("输入 Bitwarden 主密码（用于本地解密保管库）", "Enter Bitwarden Master Password"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
 
-        var revealBtn = UiControls.ActionButton("显示", UiIcons.Eye, padding: new Thickness(10, 6));
+        var revealBtn = UiControls.ActionButton(I18n.S("显示", "Show"), UiIcons.Eye, padding: new Thickness(10, 6));
         revealBtn.Click += (_, _) =>
         {
             _revealSecrets = !_revealSecrets;
@@ -190,7 +188,9 @@ public sealed class AccountLoginDialog : Window
 
         _saveEncryptedCheck = new CheckBox
         {
-            Content = "加密保存凭据到本机（DPAPI + AES-256 绑定当前系统账户，后续免输密码一键连接解锁）",
+            Content = I18n.S(
+                "加密保存凭据到本机（DPAPI + AES-256 绑定系统账户，后续免输密码一键连接解锁）",
+                "Save encrypted credentials on this device (DPAPI + AES-256 for auto-connect & unlock)"),
             IsChecked = true,
             FontSize = 12
         };
@@ -203,8 +203,10 @@ public sealed class AccountLoginDialog : Window
             IsVisible = false
         };
 
-        _terminalFallbackBtn = UiControls.ActionButton("命令行交互登录…", padding: new Thickness(10, 6));
-        ToolTip.SetTip(_terminalFallbackBtn, "遇到硬件密钥或特殊两步验证时，可打开官方 CLI 交互终端登录");
+        _terminalFallbackBtn = UiControls.ActionButton(I18n.S("命令行交互登录…", "CLI Terminal Login…"), padding: new Thickness(10, 6));
+        ToolTip.SetTip(_terminalFallbackBtn, I18n.S(
+            "遇到硬件密钥或特殊两步验证时，可打开官方 CLI 交互终端登录",
+            "Fallback interactive terminal login for hardware keys or custom SSO"));
         _terminalFallbackBtn.Click += async (_, _) =>
         {
             Hide();
@@ -212,10 +214,10 @@ public sealed class AccountLoginDialog : Window
             Close(_controller.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn);
         };
 
-        var cancelBtn = UiControls.ActionButton("取消");
+        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
         cancelBtn.Click += (_, _) => Close(false);
 
-        _connectBtn = UiControls.ActionButton("连接并解锁", UiIcons.Unlock, primary: true);
+        _connectBtn = UiControls.ActionButton(I18n.S("连接并解锁", "Connect & Unlock"), UiIcons.Unlock, primary: true);
         _connectBtn.Click += async (_, _) => await SubmitConnectAsync();
 
         _apiKeyModeRadio.IsCheckedChanged += (_, _) =>
@@ -247,7 +249,7 @@ public sealed class AccountLoginDialog : Window
                     Spacing = 6,
                     Children =
                     {
-                        UiControls.SectionLabel("服务器地址 (HTTPS)"),
+                        UiControls.SectionLabel(I18n.S("服务器地址 (HTTPS)", "Server URL (HTTPS)")),
                         new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { usBtn, euBtn, selfBtn } },
                         _serverBox
                     }
@@ -257,7 +259,7 @@ public sealed class AccountLoginDialog : Window
                     Spacing = 5,
                     Children =
                     {
-                        UiControls.SectionLabel("认证方式"),
+                        UiControls.SectionLabel(I18n.S("认证方式", "Authentication Method")),
                         _apiKeyModeRadio,
                         _passwordModeRadio
                     }
@@ -268,7 +270,7 @@ public sealed class AccountLoginDialog : Window
                 {
                     Children =
                     {
-                        UiControls.SectionLabel("主密码 (Master Password) *"),
+                        UiControls.SectionLabel(I18n.S("主密码 (Master Password) *", "Master Password *")),
                         pwdGrid
                     }
                 },
@@ -292,14 +294,16 @@ public sealed class AccountLoginDialog : Window
                         {
                             new TextBlock
                             {
-                                Text = "连接 Bitwarden / Vaultwarden 账号",
+                                Text = I18n.S("连接 Bitwarden / Vaultwarden 账号", "Connect Bitwarden / Vaultwarden"),
                                 FontSize = 18,
                                 FontWeight = FontWeight.Bold,
                                 Foreground = UiPalette.InkPrimary
                             },
                             new TextBlock
                             {
-                                Text = "在后台通过本地官方 CLI 静默认证并直接解锁保管库，全程无需打开命令行窗口。",
+                                Text = I18n.S(
+                                    "在后台通过本地官方 CLI 静默认证并直接解锁保管库，全程无需打开命令行窗口。",
+                                    "Authenticates and unlocks silently via the official local CLI without opening a terminal window."),
                                 FontSize = 12.5,
                                 Foreground = UiPalette.InkMuted
                             }
@@ -339,7 +343,9 @@ public sealed class AccountLoginDialog : Window
             !string.IsNullOrEmpty(serverUri.Query) ||
             !string.IsNullOrEmpty(serverUri.Fragment))
         {
-            ShowError("请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。");
+            ShowError(I18n.S(
+                "请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。",
+                "Please enter a valid HTTPS server URL, e.g. https://vault.bitwarden.com."));
             return;
         }
 
@@ -354,7 +360,7 @@ public sealed class AccountLoginDialog : Window
         {
             if (string.IsNullOrEmpty(clientId) || string.IsNullOrEmpty(clientSecret))
             {
-                ShowError("请完整填写 Client ID 和 Client Secret。");
+                ShowError(I18n.S("请完整填写 Client ID 和 Client Secret。", "Please enter both Client ID and Client Secret."));
                 return;
             }
         }
@@ -362,14 +368,14 @@ public sealed class AccountLoginDialog : Window
         {
             if (string.IsNullOrEmpty(email))
             {
-                ShowError("请输入 Bitwarden 账号邮箱。");
+                ShowError(I18n.S("请输入 Bitwarden 账号邮箱。", "Please enter your Bitwarden email address."));
                 return;
             }
         }
 
         if (string.IsNullOrEmpty(masterPassword))
         {
-            ShowError("请输入 Bitwarden 主密码。");
+            ShowError(I18n.S("请输入 Bitwarden 主密码。", "Please enter your Bitwarden Master Password."));
             return;
         }
 
@@ -405,7 +411,9 @@ public sealed class AccountLoginDialog : Window
                 return;
             }
 
-            ShowError(latestMsg ?? "连接未能完成，请核对服务器地址、凭据与网络连接。");
+            ShowError(latestMsg ?? I18n.S(
+                "连接未能完成，请核对服务器地址、凭据与网络连接。",
+                "Connection failed. Please verify your server URL, credentials, and network."));
         }
         finally
         {

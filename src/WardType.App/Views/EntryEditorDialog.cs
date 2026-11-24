@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using WardType.App.Services;
 using WardType.App.UI;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Rules;
 using WardType.Core.Security;
@@ -12,12 +13,7 @@ using WardType.Core.Security;
 namespace WardType.App.Views;
 
 /// <summary>
-/// Full-featured Login Entry Editor with:
-/// - Built-in cryptographic Password Generator drawer
-/// - TOTP secret / otpauth:// field
-/// - Website URIs preservation &amp; editing
-/// - Desktop Auto-Type Rules list with Drag-to-Detect Rule Editor launch
-/// - Dual-device optimistic concurrency revision tracking
+/// Full-featured Login Entry Editor with built-in Password Generator, TOTP, Website URIs, and Desktop Auto-Type Rules.
 /// </summary>
 public sealed class EntryEditorDialog : Window
 {
@@ -70,7 +66,9 @@ public sealed class EntryEditorDialog : Window
             }
             : new LoginDetails();
 
-        Title = existing == null ? "新建登录条目" : "编辑登录条目";
+        Title = existing == null
+            ? I18n.S("新建登录条目", "New Login Item")
+            : I18n.S("编辑登录条目", "Edit Login Item");
         Icon = UiPalette.CreateBrandWindowIcon();
         Width = 580;
         Height = 680;
@@ -79,37 +77,48 @@ public sealed class EntryEditorDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = UiPalette.CanvasBg;
 
-        _nameBox = new TextBox { Text = _workingCopy.Name, Watermark = "例如：企业微信 / Steam / 财务系统", Height = 36, CornerRadius = new CornerRadius(8) };
-        _favoriteCheck = new CheckBox { Content = "设为收藏条目（优先排序）", IsChecked = _workingCopy.Favorite };
-        _usernameBox = new TextBox { Text = _workingCopy.Username, Watermark = "用户名 / 邮箱 / 手机号", Height = 36, CornerRadius = new CornerRadius(8) };
+        _nameBox = new TextBox
+        {
+            Text = _workingCopy.Name,
+            Watermark = I18n.S("例如：企业微信 / Steam / 财务系统", "e.g. WeChat / Steam / Finance ERP"),
+            Height = 36,
+            CornerRadius = new CornerRadius(8)
+        };
+        _favoriteCheck = new CheckBox { Content = I18n.S("设为收藏条目（优先排序）", "Favorite (prioritize in lists)"), IsChecked = _workingCopy.Favorite };
+        _usernameBox = new TextBox
+        {
+            Text = _workingCopy.Username,
+            Watermark = I18n.S("用户名 / 邮箱 / 手机号", "Username / Email / Phone"),
+            Height = 36,
+            CornerRadius = new CornerRadius(8)
+        };
 
         _passwordBox = new TextBox
         {
             Text = _workingCopy.Password,
             PasswordChar = '●',
-            Watermark = "登录密码",
+            Watermark = I18n.S("登录密码", "Password"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
 
-        var revealBtn = UiControls.ActionButton("显示", UiIcons.Eye, padding: new Thickness(10, 6));
+        var revealBtn = UiControls.ActionButton(I18n.S("显示", "Show"), UiIcons.Eye, padding: new Thickness(10, 6));
         revealBtn.Click += (_, _) =>
         {
             _passwordRevealed = !_passwordRevealed;
             _passwordBox.PasswordChar = _passwordRevealed ? '\0' : '●';
         };
 
-        var genToggleBtn = UiControls.ActionButton("生成密码", UiIcons.Sparkles, padding: new Thickness(10, 6));
+        var genToggleBtn = UiControls.ActionButton(I18n.S("生成密码", "Generate"), UiIcons.Sparkles, padding: new Thickness(10, 6));
 
-        // Built-in Password Generator Drawer
         _lengthSlider = new Slider { Minimum = 8, Maximum = 48, Value = 20, Width = 220 };
-        _lengthValueText = new TextBlock { Text = "20 位", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        _lengthValueText = new TextBlock { Text = "20", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         _genUpper = new CheckBox { Content = "A-Z", IsChecked = true };
         _genLower = new CheckBox { Content = "a-z", IsChecked = true };
         _genDigits = new CheckBox { Content = "0-9", IsChecked = true };
         _genSymbols = new CheckBox { Content = "!@#$", IsChecked = true };
 
-        var regenNowBtn = UiControls.ActionButton("换一个", UiIcons.Refresh, primary: true, padding: new Thickness(12, 5));
+        var regenNowBtn = UiControls.ActionButton(I18n.S("换一个", "Regenerate"), UiIcons.Refresh, primary: true, padding: new Thickness(12, 5));
         void FillGeneratedPassword()
         {
             string pwd = PasswordGenerator.Generate(new PasswordGeneratorOptions(
@@ -127,7 +136,7 @@ public sealed class EntryEditorDialog : Window
         _lengthSlider.PropertyChanged += (_, e) =>
         {
             if (e.Property == Slider.ValueProperty)
-                _lengthValueText.Text = $"{(int)Math.Round(_lengthSlider.Value)} 位";
+                _lengthValueText.Text = $"{(int)Math.Round(_lengthSlider.Value)}";
         };
         regenNowBtn.Click += (_, _) => FillGeneratedPassword();
 
@@ -136,7 +145,7 @@ public sealed class EntryEditorDialog : Window
             ColumnDefinitions = new ColumnDefinitions("Auto,10,*,10,Auto,10,Auto"),
             Children =
             {
-                new TextBlock { Text = "长度", VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary }
+                new TextBlock { Text = I18n.S("长度", "Length"), VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary }
             }
         };
         Grid.SetColumn(_lengthSlider, 2);
@@ -177,10 +186,7 @@ public sealed class EntryEditorDialog : Window
                 FillGeneratedPassword();
         };
 
-        var passwordRow = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,8,Auto,8,Auto")
-        };
+        var passwordRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto,8,Auto") };
         Grid.SetColumn(_passwordBox, 0);
         Grid.SetColumn(revealBtn, 2);
         Grid.SetColumn(genToggleBtn, 4);
@@ -191,14 +197,13 @@ public sealed class EntryEditorDialog : Window
         _totpBox = new TextBox
         {
             Text = _workingCopy.Totp,
-            Watermark = "Base32 密钥或 otpauth://totp/...（留空则无动态验证码）",
+            Watermark = I18n.S("Base32 密钥或 otpauth://totp/...（留空则无动态验证码）", "Base32 secret or otpauth://totp/... (optional)"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
 
-        // Desktop Rules Editor Section
         _rulesListPanel = new StackPanel { Spacing = 6 };
-        var addRuleBtn = UiControls.ActionButton("添加 / 拖动捕获窗口规则…", UiIcons.Crosshair, padding: new Thickness(12, 6));
+        var addRuleBtn = UiControls.ActionButton(I18n.S("添加 / 拖动捕获窗口规则…", "Add / Drag Window Rule…"), UiIcons.Crosshair, padding: new Thickness(12, 6));
         addRuleBtn.Click += async (_, _) =>
         {
             var handles = new HashSet<nint>();
@@ -214,10 +219,9 @@ public sealed class EntryEditorDialog : Window
             }
         };
 
-        // Website URIs Section
         _websitesListPanel = new StackPanel { Spacing = 6 };
         _newWebsiteBox = new TextBox { Watermark = "https://example.com/login", Height = 34, CornerRadius = new CornerRadius(8) };
-        var addWebBtn = UiControls.ActionButton("添加网址", UiIcons.Plus, padding: new Thickness(12, 5));
+        var addWebBtn = UiControls.ActionButton(I18n.S("添加网址", "Add URI"), UiIcons.Plus, padding: new Thickness(12, 5));
         addWebBtn.Click += (_, _) =>
         {
             string raw = (_newWebsiteBox.Text ?? string.Empty).Trim();
@@ -235,7 +239,7 @@ public sealed class EntryEditorDialog : Window
         _notesBox = new TextBox
         {
             Text = _workingCopy.Notes,
-            Watermark = "安全备注（随 Bitwarden 加密同步）",
+            Watermark = I18n.S("安全备注（随 Bitwarden 加密同步）", "Encrypted notes (synced with Bitwarden)"),
             AcceptsReturn = true,
             Height = 76,
             TextWrapping = TextWrapping.Wrap,
@@ -250,10 +254,10 @@ public sealed class EntryEditorDialog : Window
             IsVisible = false
         };
 
-        var cancelBtn = UiControls.ActionButton("取消");
+        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
         cancelBtn.Click += (_, _) => Close(null);
 
-        _saveBtn = UiControls.ActionButton("保存到保管库", UiIcons.Vault, primary: true);
+        _saveBtn = UiControls.ActionButton(I18n.S("保存到保管库", "Save Item"), UiIcons.Vault, primary: true);
         _saveBtn.Click += async (_, _) => await SaveAsync();
 
         RebuildRulesList();
@@ -272,11 +276,11 @@ public sealed class EntryEditorDialog : Window
                     Spacing = 11,
                     Children =
                     {
-                        new StackPanel { Children = { UiControls.SectionLabel("条目名称 *"), _nameBox } },
+                        new StackPanel { Children = { UiControls.SectionLabel(I18n.S("条目名称 *", "Item Name *")), _nameBox } },
                         _favoriteCheck,
-                        new StackPanel { Children = { UiControls.SectionLabel("用户名"), _usernameBox } },
-                        new StackPanel { Spacing = 6, Children = { UiControls.SectionLabel("密码"), passwordRow, _generatorPanel } },
-                        new StackPanel { Children = { UiControls.SectionLabel("两步验证码密钥 (TOTP)"), _totpBox } }
+                        new StackPanel { Children = { UiControls.SectionLabel(I18n.S("用户名", "Username")), _usernameBox } },
+                        new StackPanel { Spacing = 6, Children = { UiControls.SectionLabel(I18n.S("密码", "Password")), passwordRow, _generatorPanel } },
+                        new StackPanel { Children = { UiControls.SectionLabel(I18n.S("两步验证码密钥 (TOTP)", "Authenticator Key (TOTP)")), _totpBox } }
                     }
                 }),
                 UiControls.Card(new StackPanel
@@ -293,8 +297,8 @@ public sealed class EntryEditorDialog : Window
                                 {
                                     Children =
                                     {
-                                        new TextBlock { Text = "桌面 Auto-Type 规则", FontWeight = FontWeight.SemiBold, Foreground = UiPalette.InkPrimary },
-                                        new TextBlock { Text = "以「永不匹配」保存在条目 URI 中，跨设备自动同步。", FontSize = 11.5, Foreground = UiPalette.InkMuted }
+                                        new TextBlock { Text = I18n.S("桌面 Auto-Type 规则", "Desktop Auto-Type Rules"), FontWeight = FontWeight.SemiBold, Foreground = UiPalette.InkPrimary },
+                                        new TextBlock { Text = I18n.S("以「永不匹配」保存在条目 URI 中，跨设备自动同步。", "Stored as 'Never Match' URIs and synced across devices."), FontSize = 11.5, Foreground = UiPalette.InkMuted }
                                     }
                                 },
                                 addRuleHolder
@@ -308,10 +312,10 @@ public sealed class EntryEditorDialog : Window
                     Spacing = 10,
                     Children =
                     {
-                        new TextBlock { Text = "网站 URI（供浏览器扩展使用，原样保留匹配方式）", FontWeight = FontWeight.SemiBold, Foreground = UiPalette.InkPrimary },
+                        new TextBlock { Text = I18n.S("网站 URI（供浏览器扩展使用，原样保留匹配方式）", "Website URIs (Preserved for Browser Extension)"), FontWeight = FontWeight.SemiBold, Foreground = UiPalette.InkPrimary },
                         _websitesListPanel,
                         addWebGrid,
-                        UiControls.SectionLabel("备注"),
+                        UiControls.SectionLabel(I18n.S("备注", "Notes")),
                         _notesBox
                     }
                 })
@@ -367,7 +371,7 @@ public sealed class EntryEditorDialog : Window
         {
             _rulesListPanel.Children.Add(new TextBlock
             {
-                Text = "暂未绑定桌面应用规则。",
+                Text = I18n.S("暂未绑定桌面应用规则。", "No desktop application rules bound yet."),
                 FontSize = 12,
                 Foreground = UiPalette.InkMuted
             });
@@ -376,10 +380,7 @@ public sealed class EntryEditorDialog : Window
 
         foreach (var rule in _workingCopy.DesktopRules.ToList())
         {
-            var row = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("Auto,8,*,8,Auto")
-            };
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,8,*,8,Auto") };
             row.Children.Add(UiControls.Pill(
                 $"{rule.Platform.ToSchemeHost()} · {rule.FieldDisplayName}",
                 UiPalette.BlueBg, UiPalette.BlueBorder, UiPalette.BlueText));
@@ -387,7 +388,7 @@ public sealed class EntryEditorDialog : Window
             var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             mid.Children.Add(new TextBlock
             {
-                Text = rule.Value + (rule.MatchKind == RuleMatchKind.Regex ? "  [正则]" : ""),
+                Text = rule.Value + (rule.MatchKind == RuleMatchKind.Regex ? $"  [{I18n.S("正则", "Regex")}]" : ""),
                 FontWeight = FontWeight.Medium,
                 Foreground = UiPalette.InkPrimary,
                 TextTrimming = TextTrimming.CharacterEllipsis
@@ -396,7 +397,7 @@ public sealed class EntryEditorDialog : Window
             {
                 mid.Children.Add(new TextBlock
                 {
-                    Text = $"序列：{rule.CustomSequence}",
+                    Text = $"{I18n.S("序列", "Seq")}: {rule.CustomSequence}",
                     FontSize = 11,
                     Foreground = UiPalette.InkMuted
                 });
@@ -404,7 +405,7 @@ public sealed class EntryEditorDialog : Window
             Grid.SetColumn(mid, 2);
             row.Children.Add(mid);
 
-            var removeBtn = UiControls.ActionButton("移除", danger: true, padding: new Thickness(8, 3));
+            var removeBtn = UiControls.ActionButton(I18n.S("移除", "Remove"), danger: true, padding: new Thickness(8, 3));
             removeBtn.Click += (_, _) =>
             {
                 _workingCopy.DesktopRules.Remove(rule);
@@ -432,7 +433,7 @@ public sealed class EntryEditorDialog : Window
         {
             _websitesListPanel.Children.Add(new TextBlock
             {
-                Text = "暂无网站 URI。",
+                Text = I18n.S("暂无网站 URI。", "No website URIs."),
                 FontSize = 12,
                 Foreground = UiPalette.InkMuted
             });
@@ -449,7 +450,7 @@ public sealed class EntryEditorDialog : Window
                 Foreground = UiPalette.InkPrimary,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
-            var del = UiControls.ActionButton("移除", padding: new Thickness(8, 3));
+            var del = UiControls.ActionButton(I18n.S("移除", "Remove"), padding: new Thickness(8, 3));
             del.Click += (_, _) =>
             {
                 _workingCopy.WebsiteUris.Remove(web);
@@ -473,7 +474,7 @@ public sealed class EntryEditorDialog : Window
         string entryName = (_nameBox.Text ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(entryName))
         {
-            _errorText.Text = "请输入条目名称。";
+            _errorText.Text = I18n.S("请输入条目名称。", "Please enter an item name.");
             _errorText.IsVisible = true;
             _nameBox.Focus();
             return;
@@ -508,7 +509,7 @@ public sealed class EntryEditorDialog : Window
                 Close(saved);
                 return;
             }
-            _errorText.Text = lastMsg ?? "保存失败，请检查网络连接或同步后重试。";
+            _errorText.Text = lastMsg ?? I18n.S("保存失败，请检查网络连接或同步后重试。", "Failed to save. Check your connection or sync first.");
             _errorText.IsVisible = true;
         }
         finally

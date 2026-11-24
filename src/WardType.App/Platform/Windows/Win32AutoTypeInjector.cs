@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using WardType.Core.AutoType;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Platform;
 
@@ -45,8 +46,9 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
 
         if (target.Context.IsElevated)
         {
-            throw new AutoTypeException(
-                "目标窗口以管理员权限运行（Windows UIPI 隔离），普通进程无法直接注入按键。请使用面板上的「复制密码」（30 秒自动清空剪贴板）或以管理员身份运行 WardType。");
+            throw new AutoTypeException(I18n.S(
+                "目标窗口以管理员权限运行（Windows UIPI 隔离），普通进程无法直接注入按键。请使用面板上的「复制密码」（30 秒自动清空剪贴板）或以管理员身份运行 WardType。",
+                "Target window is running as Administrator (Windows UIPI isolation). Use 'Copy Password' (auto-clears clipboard) or run WardType as Administrator."));
         }
 
         // 1. Wait up to 650ms for user to release hotkey modifiers (Ctrl+Alt+...) and Enter/Mouse
@@ -60,7 +62,9 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
         }
 
         if (AreModifiersDown())
-            throw new AutoTypeException("检测到修饰键（Ctrl/Alt/Shift/Win）仍处于按下状态，已安全中止填充。");
+            throw new AutoTypeException(I18n.S(
+                "检测到修饰键（Ctrl/Alt/Shift/Win）仍处于按下状态，已安全中止填充。",
+                "Modifier keys (Ctrl/Alt/Shift/Win) are still held down; autofill aborted safely."));
 
         nint currentExpectedFocus = target.FocusHandle;
         bool tabOccurred = false;
@@ -215,7 +219,9 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
         uint sent = SendInput((uint)inputs.Length, inputs, InputStructSize);
         if (sent != (uint)inputs.Length)
         {
-            throw new AutoTypeException("Windows 阻止了模拟按键（目标窗口可能处于高权限隔离状态），已停止填充。");
+            throw new AutoTypeException(I18n.S(
+                "Windows 阻止了模拟按键（目标窗口可能处于高权限隔离状态），已停止填充。",
+                "Windows blocked simulated input (target window may run at higher integrity). Autofill stopped."));
         }
     }
 
@@ -224,7 +230,9 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
         if (!Win32WindowPlatform.IsSameWindowProcess(target.WindowHandle, target.ThreadId, target.ProcessId) ||
             GetForegroundWindow() != target.WindowHandle)
         {
-            throw new AutoTypeException("目标窗口焦点已切换，已立即中止自动输入以保护密码。");
+            throw new AutoTypeException(I18n.S(
+                "目标窗口焦点已切换，已立即中止自动输入以保护密码。",
+                "Target window lost focus; auto-type aborted immediately to protect credentials."));
         }
 
         nint focus = Win32WindowPlatform.GetFocusedControl(target.ThreadId, target.WindowHandle);
@@ -236,7 +244,9 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
             focus != target.WindowHandle &&
             focus != expectedControlFocus)
         {
-            throw new AutoTypeException("检测到目标输入框在开始前已改变，已中止自动输入。");
+            throw new AutoTypeException(I18n.S(
+                "检测到目标输入框在开始前已改变，已中止自动输入。",
+                "Focused input control changed before typing started; auto-type aborted."));
         }
 
         return focus;
@@ -247,15 +257,15 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
         if (!enabled) return;
 
         if (IsKeyDown(VK_ESCAPE))
-            throw new AutoTypeException("检测到按下 Esc，已中止填充。");
+            throw new AutoTypeException(I18n.S("检测到按下 Esc，已中止填充。", "Esc pressed; autofill aborted."));
 
         if (IsKeyDown(VK_LBUTTON) || IsKeyDown(VK_RBUTTON) || IsKeyDown(VK_MBUTTON))
-            throw new AutoTypeException("检测到鼠标点击，已安全中止填充。");
+            throw new AutoTypeException(I18n.S("检测到鼠标点击，已安全中止填充。", "Mouse click detected; autofill aborted safely."));
 
         if (IsKeyDown(VK_CONTROL) || IsKeyDown(VK_MENU) || IsKeyDown(VK_LWIN) || IsKeyDown(VK_RWIN) ||
             (!allowShift && IsKeyDown(VK_SHIFT)) || IsKeyDown(VK_BACK))
         {
-            throw new AutoTypeException("检测到物理按键干预，已安全中止填充。");
+            throw new AutoTypeException(I18n.S("检测到物理按键干预，已安全中止填充。", "Physical keyboard input detected; autofill aborted safely."));
         }
     }
 
