@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -1617,11 +1618,93 @@ public sealed class MainWindow : Window
             RefreshSettingsControls();
         };
 
-        var langRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
+        var openLocalesDirBtn = UiControls.ActionButton(
+            I18n.S("打开语言包目录", "Open Locales Folder"));
+        openLocalesDirBtn.Click += (_, _) =>
+        {
+            try
+            {
+                string dir = Preferences.LocalesDirectory;
+                I18n.ExportDefaultLanguagePacks(dir, overwrite: false);
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = dir,
+                    UseShellExecute = true
+                });
+                _footerStatusText.Text = I18n.Format("已打开语言包目录：{0}", "Opened locales folder: {0}", dir);
+            }
+            catch (Exception ex)
+            {
+                _footerStatusText.Text = I18n.Format("无法打开目录：{0}", "Unable to open folder: {0}", ex.Message);
+            }
+        };
+
+        var langRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto,8,Auto") };
         Grid.SetColumn(_languageCombo, 0);
         Grid.SetColumn(exportReloadLangBtn, 2);
+        Grid.SetColumn(openLocalesDirBtn, 4);
         langRow.Children.Add(_languageCombo);
         langRow.Children.Add(exportReloadLangBtn);
+        langRow.Children.Add(openLocalesDirBtn);
+
+        var languageGuideBox = new Border
+        {
+            Background = UiPalette.SubtleSurfaceBg,
+            BorderBrush = UiPalette.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(14, 12),
+            Child = new StackPanel
+            {
+                Spacing = 5,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = I18n.S("如何加载或扩展单语言包", "How to Load or Add Custom Single-Language Packs"),
+                        FontSize = 12.5,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = UiPalette.InkPrimary
+                    },
+                    new TextBlock
+                    {
+                        Text = I18n.S(
+                            "1. 点击「打开语言包目录」查看内置的 4 套语言包模板（zh-CN.json / zh-TW.json / en-US.json / ja-JP.json）。",
+                            "1. Click 'Open Locales Folder' to inspect the 4 default pack templates (zh-CN.json / zh-TW.json / en-US.json / ja-JP.json)."),
+                        FontSize = 12,
+                        Foreground = UiPalette.InkSecondary,
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    new TextBlock
+                    {
+                        Text = I18n.S(
+                            "2. 将新的单语言 .json 文件直接放入 locales/ 根目录（推荐按 BCP-47 命名，如 ko-KR.json、de-DE.json、fr-FR.json），包含 code、name、translations 字段（未填 code 时自动使用文件名）。",
+                            "2. Drop a standalone .json pack directly into the locales/ root folder (BCP-47 names recommended, e.g. ko-KR.json, de-DE.json, fr-FR.json) with 'code', 'name', and 'translations' fields (defaults to filename if 'code' is omitted)."),
+                        FontSize = 12,
+                        Foreground = UiPalette.InkSecondary,
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    new TextBlock
+                    {
+                        Text = I18n.S(
+                            "3. 点击「导出 / 刷新语言包」（或重启软件），新语言包会自动出现在上方下拉菜单中，选中即可实时生效；未翻译词条自动回退英文。",
+                            "3. Click 'Export / Reload Packs' (or restart WardType). The new language appears in the selector above and switches live; untranslated entries fall back to English."),
+                        FontSize = 12,
+                        Foreground = UiPalette.InkSecondary,
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    new TextBlock
+                    {
+                        Text = I18n.Format("语言包目录：{0}", "Locales folder: {0}", Preferences.LocalesDirectory),
+                        FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+                        FontSize = 11.5,
+                        Foreground = UiPalette.InkMuted,
+                        Margin = new Thickness(0, 3, 0, 0),
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                }
+            }
+        };
 
         var languageCard = UiControls.Card(new StackPanel
         {
@@ -1645,14 +1728,7 @@ public sealed class MainWindow : Window
                     TextWrapping = TextWrapping.Wrap
                 },
                 langRow,
-                new TextBlock
-                {
-                    Text = I18n.Format("语言包目录：{0}", "Locales folder: {0}", Preferences.LocalesDirectory),
-                    FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
-                    FontSize = 11.5,
-                    Foreground = UiPalette.InkMuted,
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                }
+                languageGuideBox
             }
         });
 
