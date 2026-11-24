@@ -1740,12 +1740,12 @@ public sealed class MainWindow : Window
             }
         };
 
-        var exportReloadLangBtn = UiControls.ActionButton(
-            I18n.S("导出 / 刷新语言包", "Export / Reload Packs"),
+        var reloadLangBtn = UiControls.ActionButton(
+            I18n.S("刷新语言包", "Reload Packs"),
             UiIcons.Refresh);
-        exportReloadLangBtn.Click += (_, _) =>
+        reloadLangBtn.Click += (_, _) =>
         {
-            _controller.ExportAndReloadLanguagePacks();
+            _controller.ReloadExternalLanguagePacks();
             RefreshSettingsControls();
         };
 
@@ -1756,7 +1756,7 @@ public sealed class MainWindow : Window
             try
             {
                 string dir = Preferences.LocalesDirectory;
-                I18n.ExportDefaultLanguagePacks(dir, overwrite: false);
+                Directory.CreateDirectory(dir);
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = dir,
@@ -1768,6 +1768,15 @@ public sealed class MainWindow : Window
             {
                 _footerStatusText.Text = I18n.Format("无法打开目录：{0}", "Unable to open folder: {0}", ex.Message);
             }
+        };
+
+        var exportTemplatesBtn = UiControls.ActionButton(
+            I18n.S("导出参考模板", "Export Templates"),
+            padding: new Thickness(10, 4));
+        exportTemplatesBtn.Click += (_, _) =>
+        {
+            _controller.ExportTemplateLanguagePacks();
+            RefreshSettingsControls();
         };
 
         _themeCombo = new ComboBox { Height = 36, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -1812,10 +1821,10 @@ public sealed class MainWindow : Window
 
         var langRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto,8,Auto") };
         Grid.SetColumn(_languageCombo, 0);
-        Grid.SetColumn(exportReloadLangBtn, 2);
+        Grid.SetColumn(reloadLangBtn, 2);
         Grid.SetColumn(openLocalesDirBtn, 4);
         langRow.Children.Add(_languageCombo);
-        langRow.Children.Add(exportReloadLangBtn);
+        langRow.Children.Add(reloadLangBtn);
         langRow.Children.Add(openLocalesDirBtn);
 
         var themeRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,16,*") };
@@ -1825,6 +1834,18 @@ public sealed class MainWindow : Window
         Grid.SetColumn(startupRight, 2);
         themeRow.Children.Add(themeLeft);
         themeRow.Children.Add(startupRight);
+
+        var guideHeaderGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        guideHeaderGrid.Children.Add(new TextBlock
+        {
+            Text = I18n.S("如何加载或扩展单语言包", "How to Load or Add Custom Single-Language Packs"),
+            FontSize = 12.5,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = UiPalette.InkPrimary,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        Grid.SetColumn(exportTemplatesBtn, 1);
+        guideHeaderGrid.Children.Add(exportTemplatesBtn);
 
         var languageGuideBox = new Border
         {
@@ -1838,18 +1859,12 @@ public sealed class MainWindow : Window
                 Spacing = 5,
                 Children =
                 {
-                    new TextBlock
-                    {
-                        Text = I18n.S("如何加载或扩展单语言包", "How to Load or Add Custom Single-Language Packs"),
-                        FontSize = 12.5,
-                        FontWeight = FontWeight.SemiBold,
-                        Foreground = UiPalette.InkPrimary
-                    },
+                    guideHeaderGrid,
                     new TextBlock
                     {
                         Text = I18n.S(
-                            "1. 点击「打开语言包目录」查看内置的 4 套语言包模板（zh-CN.json / zh-TW.json / en-US.json / ja-JP.json）。",
-                            "1. Click 'Open Locales Folder' to inspect the 4 default pack templates (zh-CN.json / zh-TW.json / en-US.json / ja-JP.json)."),
+                            "1. 程序已内置简中 / 繁中 / 英文 / 日文 4 套常用语言，默认不会在硬盘生成 locales/ 目录。",
+                            "1. Four common languages (zh-CN, zh-TW, en-US, ja-JP) are built directly into WardType; no locales/ folder is created until needed."),
                         FontSize = 12,
                         Foreground = UiPalette.InkSecondary,
                         TextWrapping = TextWrapping.Wrap
@@ -1857,8 +1872,8 @@ public sealed class MainWindow : Window
                     new TextBlock
                     {
                         Text = I18n.S(
-                            "2. 将新的单语言 .json 文件直接放入 locales/ 根目录（推荐按 BCP-47 命名，如 ko-KR.json、de-DE.json、fr-FR.json），包含 code、name、translations 字段（未填 code 时自动使用文件名）。",
-                            "2. Drop a standalone .json pack directly into the locales/ root folder (BCP-47 names recommended, e.g. ko-KR.json, de-DE.json, fr-FR.json) with 'code', 'name', and 'translations' fields (defaults to filename if 'code' is omitted)."),
+                            "2. 如需扩展其他语言，点击「打开语言包目录」（自动创建目录）或手动新建 locales/，放入单语言 .json 文件（推荐 BCP-47 命名如 ko-KR.json、de-DE.json，含 code、name、translations 字段；如需参考结构可点右上角「导出参考模板」）。",
+                            "2. To add another language, click 'Open Locales Folder' (creates the folder on demand) or create locales/ manually, and drop a standalone .json pack inside (BCP-47 names like ko-KR.json / de-DE.json recommended, with 'code', 'name', 'translations'; click 'Export Templates' if you want a sample)."),
                         FontSize = 12,
                         Foreground = UiPalette.InkSecondary,
                         TextWrapping = TextWrapping.Wrap
@@ -1866,8 +1881,8 @@ public sealed class MainWindow : Window
                     new TextBlock
                     {
                         Text = I18n.S(
-                            "3. 点击「导出 / 刷新语言包」（或重启软件），新语言包会自动出现在上方下拉菜单中，选中即可实时生效；未翻译词条自动回退英文。",
-                            "3. Click 'Export / Reload Packs' (or restart WardType). The new language appears in the selector above and switches live; untranslated entries fall back to English."),
+                            "3. 点击「刷新语言包」（或重启软件），新语言会自动出现在上方下拉菜单中，选中即可实时生效；未翻译词条自动回退英文。",
+                            "3. Click 'Reload Packs' (or restart WardType). The new language appears in the selector above and switches live; untranslated entries fall back to English."),
                         FontSize = 12,
                         Foreground = UiPalette.InkSecondary,
                         TextWrapping = TextWrapping.Wrap

@@ -51,7 +51,7 @@
   - 应用内支持配置 GitHub HTTPS 加速前缀（失败自动回退直连），一键下载、切换官方 `bw` 核心，强制校验压缩包字节大小、SHA-256 摘要及 Windows `Bitwarden Inc.` Authenticode 数字签名。
 - **🌐 多语言国际化与独立单语言包扩展 (i18n)**
   - 默认自动跟随当前系统语言（`auto`），内置 **简体中文 (`zh-CN`)**、**繁體中文 (`zh-TW`)**、**English (`en-US`)** 与 **日本語 (`ja-JP`)** 四套常用单语言包，可在偏好设置中即时热切换（主窗口、弹窗与系统托盘菜单无需重启立即刷新）。
-  - 采用**独立单语言包架构**：启动时自动在程序目录生成 `locales/zh-CN.json`、`locales/zh-TW.json`、`locales/en-US.json`、`locales/ja-JP.json`，社区用户只需在 `locales/` 目录下新建或放入任意单语言 JSON 文件（如 `de-DE.json`、`fr-FR.json`、`ko-KR.json`）并点击「导出 / 刷新语言包」即可零编译扩展新语言。
+  - 采用**独立单语言包架构**：默认 4 套常用语言直接内置于单文件程序，启动时**不会**在目录中产生额外 `locales/` 文件夹；用户如需扩展其他语言，只需手动创建 `locales/`（或在偏好设置中点击「打开语言包目录」按需创建），放入单语言 JSON 文件（如 `de-DE.json`、`fr-FR.json`、`ko-KR.json`）并点击「刷新语言包」即可零编译扩展。
 
 ---
 

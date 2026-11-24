@@ -64,12 +64,11 @@ jobs:
           # 1. Portable (requires .NET 10 Runtime)
           ./build.ps1 -OutputDirectory artifacts/portable -SkipTests
 
-          # 2. Standalone Self-Contained (zero .NET prerequisite, includes locales/)
+          # 2. Standalone Self-Contained (zero .NET prerequisite)
           New-Item -ItemType Directory -Path artifacts/standalone -Force | Out-Null
           dotnet publish src/WardType.App/WardType.App.csproj -c Release -r win-x64 --self-contained true `
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -o artifacts/standalone --nologo
-          & artifacts/standalone/WardType.exe --export-locales
-          Compress-Archive -Path artifacts/standalone/WardType.exe, artifacts/standalone/locales -DestinationPath "artifacts/WardType-$tag-win-x64-standalone.zip" -Force
+          Compress-Archive -Path artifacts/standalone/WardType.exe -DestinationPath "artifacts/WardType-$tag-win-x64-standalone.zip" -Force
           $portableZip = Get-ChildItem -Path artifacts/portable -Filter 'WardType-*-win-x64.zip' | Select-Object -First 1
           Copy-Item $portableZip.FullName "artifacts/WardType-$tag-win-x64-portable.zip" -Force
 

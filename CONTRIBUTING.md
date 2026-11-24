@@ -36,6 +36,6 @@ dotnet test WardType.sln -c Release
 
 WardType 采用独立的单语言 JSON 包机制（位于可执行文件同级 `locales/` 目录）：
 
-1. 运行软件后，在「偏好设置 → 打开语言包目录」中复制一份 `en-US.json` 或 `zh-CN.json`，重命名为目标语言的 BCP-47 代码（例如 `ko-KR.json`、`de-DE.json`、`fr-FR.json`）。
+1. 运行软件后，在「偏好设置 → 界面语言」中点击 **「导出参考模板」** 与 **「打开语言包目录」**，复制一份 `en-US.json` 或 `zh-CN.json`，重命名为目标语言的 BCP-47 代码（例如 `ko-KR.json`、`de-DE.json`、`fr-FR.json`）。
 2. 更新 JSON 顶部的 `"code"` 与 `"name"` 字段，并翻译 `"translations"` 字典中的词条。
 3. 欢迎将你翻译完成的单语言包 JSON、功能优化或 Bug 修复通过 Pull Request 提交给我们！请同时参阅 [SECURITY.md](SECURITY.md) 了解安全规范。

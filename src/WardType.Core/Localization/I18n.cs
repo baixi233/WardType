@@ -741,24 +741,31 @@ public static class I18n
         Seed("默认自动跟随系统语言。支持将独立的单语言 JSON 包放入 locales/ 目录扩展更多语言。",
             "Defaults to your OS language. Drop standalone single-language JSON files into the locales/ folder to add or customize languages.",
             "既定では OS のシステム言語に自動追従します。locales/ フォルダに単一言語 JSON ファイルを配置して言語を追加・カスタマイズできます。");
-        Seed("导出 / 刷新语言包", "Export / Reload Packs", "言語パック出力・再読込");
+        Seed("刷新语言包", "Reload Packs", "言語パックを再読込");
+        Seed("导出参考模板", "Export Templates", "テンプレート出力");
         Seed("打开语言包目录", "Open Locales Folder", "フォルダを開く");
         Seed("语言包目录：{0}", "Locales folder: {0}", "言語パックフォルダ：{0}");
         Seed("已打开语言包目录：{0}", "Opened locales folder: {0}", "言語パックフォルダを開きました：{0}");
         Seed("无法打开目录：{0}", "Unable to open folder: {0}", "フォルダを開けませんでした：{0}");
         Seed("如何加载或扩展单语言包", "How to Load or Add Custom Single-Language Packs", "カスタム単一言語パックの読み込み・拡張方法");
-        Seed("1. 点击「打开语言包目录」查看内置的 4 套语言包模板（zh-CN.json / zh-TW.json / en-US.json / ja-JP.json）。",
-            "1. Click 'Open Locales Folder' to inspect the 4 default pack templates (zh-CN.json / zh-TW.json / en-US.json / ja-JP.json).",
-            "1. 「フォルダを開く」をクリックして既定の 4 テンプレート (zh-CN.json / zh-TW.json / en-US.json / ja-JP.json) を確認します。");
-        Seed("2. 将新的单语言 .json 文件直接放入 locales/ 根目录（推荐按 BCP-47 命名，如 ko-KR.json、de-DE.json、fr-FR.json），包含 code、name、translations 字段（未填 code 时自动使用文件名）。",
-            "2. Drop a standalone .json pack directly into the locales/ root folder (BCP-47 names recommended, e.g. ko-KR.json, de-DE.json, fr-FR.json) with 'code', 'name', and 'translations' fields (defaults to filename if 'code' is omitted).",
-            "2. 単一言語の .json ファイルを locales/ 直下に配置します（ko-KR.json、de-DE.json など BCP-47 形式を推奨）。code・name・translations フィールドを記述します（code 省略時はファイル名を使用）。");
-        Seed("3. 点击「导出 / 刷新语言包」（或重启软件），新语言包会自动出现在上方下拉菜单中，选中即可实时生效；未翻译词条自动回退英文。",
-            "3. Click 'Export / Reload Packs' (or restart WardType). The new language appears in the selector above and switches live; untranslated entries fall back to English.",
-            "3. 「言語パック出力・再読込」をクリック（または再起動）すると上のドロップダウンに追加され即時切替できます。未翻訳項目は英語にフォールバックします。");
-        Seed("已导出默认单语言包并加载 {0} 个语言包文件（目录：{1}）。",
-            "Exported default language packs and loaded {0} pack file(s) from {1}.",
-            "既定の単一言語パックを出力し、{0} 個の言語パックを読み込みました（{1}）。");
+        Seed("1. 程序已内置简中 / 繁中 / 英文 / 日文 4 套常用语言，默认不会在硬盘生成 locales/ 目录。",
+            "1. Four common languages (zh-CN, zh-TW, en-US, ja-JP) are built directly into WardType; no locales/ folder is created until needed.",
+            "1. 簡体字・繁体字・英語・日本語の 4 言語が内蔵されており、通常は locales/ フォルダを作成しません。");
+        Seed("2. 如需扩展其他语言，点击「打开语言包目录」（自动创建目录）或手动新建 locales/，放入单语言 .json 文件（推荐 BCP-47 命名如 ko-KR.json、de-DE.json，含 code、name、translations 字段；如需参考结构可点右上角「导出参考模板」）。",
+            "2. To add another language, click 'Open Locales Folder' (creates the folder on demand) or create locales/ manually, and drop a standalone .json pack inside (BCP-47 names like ko-KR.json / de-DE.json recommended, with 'code', 'name', 'translations'; click 'Export Templates' if you want a sample).",
+            "2. 他の言語を追加する場合は「フォルダを開く」をクリック（自動作成）するか手動で locales/ を作成し、単一言語 .json ファイル（例: ko-KR.json、de-DE.json）を配置します。雛形が必要な場合は右上の「テンプレート出力」を使用できます。");
+        Seed("3. 点击「刷新语言包」（或重启软件），新语言会自动出现在上方下拉菜单中，选中即可实时生效；未翻译词条自动回退英文。",
+            "3. Click 'Reload Packs' (or restart WardType). The new language appears in the selector above and switches live; untranslated entries fall back to English.",
+            "3. 「言語パックを再読込」をクリック（または再起動）すると上のドロップダウンに追加され即時切替できます。未翻訳項目は英語にフォールバックします。");
+        Seed("已从 locales/ 目录加载 {0} 个外部单语言包。",
+            "Loaded {0} external language pack(s) from locales/.",
+            "locales/ フォルダから {0} 個の外部言語パックを読み込みました。");
+        Seed("未发现外部语言包文件，当前使用内置 4 套语言包。",
+            "No external language packs found; using the 4 built-in languages.",
+            "外部言語パックは見つかりませんでした。内蔵の 4 言語を使用しています。");
+        Seed("已导出 {0} 份默认单语言包模板至：{1}",
+            "Exported {0} default language pack template(s) to: {1}",
+            "{0} 件の既定言語パックテンプレートを出力しました：{1}");
         Seed("全局快捷填充热键", "Global Auto-Type Shortcut", "グローバル自動入力ホットキー");
         Seed("请直接按下新组合键（Esc 取消）…", "Press new key combination now (Esc to cancel)…", "新しいキーの組み合わせを押してください（Esc でキャンセル）…");
         Seed("支持 Ctrl / Alt / Shift / Win 搭配任意字母、数字、空格或功能键。",

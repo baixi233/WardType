@@ -181,15 +181,30 @@ public sealed class AppController : IDisposable
         }, silentStatus: true);
     }
 
-    public int ExportAndReloadLanguagePacks()
+    public int ReloadExternalLanguagePacks()
     {
         string localesDir = Preferences.LocalesDirectory;
-        I18n.ExportDefaultLanguagePacks(localesDir, overwrite: false);
+        I18n.ResetToBuiltInPacks();
+        int count = Directory.Exists(localesDir)
+            ? I18n.LoadExternalLanguagePacks(localesDir, notify: true)
+            : 0;
+        I18n.Configure(Preferences.Language, forceNotify: true);
+        ReportStatus(count > 0
+            ? I18n.Format("已从 locales/ 目录加载 {0} 个外部单语言包。", "Loaded {0} external language pack(s) from locales/.", count)
+            : I18n.S("未发现外部语言包文件，当前使用内置 4 套语言包。", "No external language packs found; using the 4 built-in languages."));
+        StateChanged?.Invoke();
+        return count;
+    }
+
+    public int ExportTemplateLanguagePacks()
+    {
+        string localesDir = Preferences.LocalesDirectory;
+        var exported = I18n.ExportDefaultLanguagePacks(localesDir, overwrite: false);
         int count = I18n.LoadExternalLanguagePacks(localesDir, notify: true);
         ReportStatus(I18n.Format(
-            "已导出默认单语言包并加载 {0} 个语言包文件（目录：{1}）。",
-            "Exported default language packs and loaded {0} pack file(s) from {1}.",
-            count,
+            "已导出 {0} 份默认单语言包模板至：{1}",
+            "Exported {0} default language pack template(s) to: {1}",
+            exported.Count,
             localesDir));
         StateChanged?.Invoke();
         return count;
@@ -199,17 +214,6 @@ public sealed class AppController : IDisposable
     {
         try
         {
-            string? processPath = Environment.ProcessPath;
-            string procName = string.IsNullOrEmpty(processPath) ? string.Empty : Path.GetFileNameWithoutExtension(processPath);
-            bool isStandaloneExe = !string.IsNullOrEmpty(procName) &&
-                                   !procName.Equals("dotnet", StringComparison.OrdinalIgnoreCase) &&
-                                   !procName.StartsWith("testhost", StringComparison.OrdinalIgnoreCase);
-
-            if (isStandaloneExe)
-            {
-                I18n.ExportDefaultLanguagePacks(Preferences.LocalesDirectory, overwrite: false);
-            }
-
             if (Directory.Exists(Preferences.LocalesDirectory))
             {
                 I18n.LoadExternalLanguagePacks(Preferences.LocalesDirectory, notify: false);
