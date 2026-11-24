@@ -43,6 +43,13 @@ if (-not $SkipTests) {
 }
 
 New-Item -ItemType Directory -Path $output -Force | Out-Null
+$targetExe = Join-Path $output 'WardType.exe'
+$running = Get-Process -Name 'WardType' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $targetExe }
+if ($running) {
+    Write-Warning "WardType.exe (PID: $($running.Id -join ', ')) is currently running. Please exit WardType from the system tray and re-run build.ps1 to replace $targetExe."
+    exit 0
+}
+
 & $dotnet publish $appProject -c $Configuration -r win-x64 --self-contained false `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `

@@ -20,7 +20,7 @@ public sealed class VaultConcurrencyAndCoreTests
         Directory.CreateDirectory(tempRoot);
         try
         {
-            string zipPath = Path.Combine(tempRoot, "bw-oss-windows-2026.10.0.zip");
+            string zipPath = Path.Combine(tempRoot, "bw-windows-2026.10.0.zip");
             using (var fs = File.Create(zipPath))
             using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
             {
@@ -35,13 +35,32 @@ public sealed class VaultConcurrencyAndCoreTests
             string feedJson = $$"""
             [
               {
+                "tag_name": "cli-v2026.11.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  {
+                    "name": "bw-bit-windows-2026.11.0.zip",
+                    "browser_download_url": "https://github.com/bitwarden/clients/releases/download/cli-v2026.11.0/bw-bit-windows-2026.11.0.zip",
+                    "digest": "sha256:{{sha256}}",
+                    "size": {{zipBytes.Length}}
+                  },
+                  {
+                    "name": "bw-oss-windows-2026.11.0.zip",
+                    "browser_download_url": "https://github.com/bitwarden/clients/releases/download/cli-v2026.11.0/bw-oss-windows-2026.11.0.zip",
+                    "digest": "sha256:{{sha256}}",
+                    "size": {{zipBytes.Length}}
+                  }
+                ]
+              },
+              {
                 "tag_name": "cli-v2026.10.0",
                 "draft": false,
                 "prerelease": false,
                 "assets": [
                   {
-                    "name": "bw-oss-windows-2026.10.0.zip",
-                    "browser_download_url": "https://github.com/bitwarden/clients/releases/download/cli-v2026.10.0/bw-oss-windows-2026.10.0.zip",
+                    "name": "bw-windows-2026.10.0.zip",
+                    "browser_download_url": "https://github.com/bitwarden/clients/releases/download/cli-v2026.10.0/bw-windows-2026.10.0.zip",
                     "digest": "sha256:{{sha256}}",
                     "size": {{zipBytes.Length}}
                   }
@@ -50,9 +69,9 @@ public sealed class VaultConcurrencyAndCoreTests
             ]
             """;
 
-            var releases = CoreManager.ParseReleases(feedJson, "bw-oss-windows-", "Windows x64");
+            var releases = CoreManager.ParseReleases(feedJson, "windows", null, "Windows x64");
             Assert.Single(releases);
-            Assert.Equal(new Version(2026, 10, 0), releases[0].Version);
+            Assert.Equal(new Version(2026, 11, 0), releases[0].Version);
 
             string installedDir = Path.Combine(tempRoot, "installed");
             string exePath = CoreManager.ExtractAndVerifyArchive(
@@ -85,17 +104,17 @@ public sealed class VaultConcurrencyAndCoreTests
     public async Task CoreManager_Mirror_Query_Falls_Back_To_Official_When_Mirror_Fails()
     {
         const string validSha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        string specPrefix = CoreManager.GetPlatformPackageSpec().AssetPrefix;
+        string osToken = CoreManager.GetPlatformPackageSpec().OsToken;
         string officialJson = $$"""
         [
           {
-            "tag_name": "cli-v2026.9.1",
+            "tag_name": "cli-v2026.11.0",
             "draft": false,
             "prerelease": false,
             "assets": [
               {
-                "name": "{{specPrefix}}2026.9.1.zip",
-                "browser_download_url": "https://github.com/bitwarden/clients/releases/download/cli-v2026.9.1/{{specPrefix}}2026.9.1.zip",
+                "name": "bw-oss-{{osToken}}-2026.11.0.zip",
+                "browser_download_url": "https://github.com/bitwarden/clients/releases/download/cli-v2026.11.0/bw-oss-{{osToken}}-2026.11.0.zip",
                 "digest": "sha256:{{validSha}}",
                 "size": 1024
               }

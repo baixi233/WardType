@@ -21,7 +21,8 @@ public sealed record CoreRelease
     public bool FromMirror { get; init; }
 
     public string DisplayLabel =>
-        string.Format(CultureInfo.InvariantCulture, "v{0}  ·  {1}  ·  {2:0.0} MiB", Version, PlatformLabel, Size / 1048576d);
+        string.Format(CultureInfo.InvariantCulture, "v{0}  ·  {1}  ·  {2:0.0} MiB",
+            Version, PlatformLabel, Size / 1048576d);
 
     public override string ToString() => DisplayLabel;
 }
@@ -30,12 +31,14 @@ public sealed record InstalledCore
 {
     public required Version Version { get; init; }
     public required string FilePath { get; init; }
+
     public override string ToString() => $"Bitwarden CLI v{Version}";
 }
 
 /// <summary>
 /// Downloads, verifies, and manages official Bitwarden CLI distributions from GitHub Releases:
-/// - Selects the platform-appropriate archive (Windows x64, macOS x64/arm64, Linux x64).
+/// - Matches CLI package naming for each supported version.
+/// - Selects the platform-appropriate archive (Windows x64, macOS x64/arm64, Linux x64/arm64).
 /// - Supports optional HTTPS acceleration mirrors with automatic fallback to direct GitHub.
 /// - Enforces strict byte-length limits, SHA-256 archive verification, and OS publisher signature checks.
 /// </summary>
@@ -49,15 +52,21 @@ public static class CoreManager
 
     private static readonly Regex StableTag = new(@"\Acli-v([0-9]+\.[0-9]+\.[0-9]+)\z", RegexOptions.CultureInvariant);
     private static readonly Regex AssetDigest = new(@"\Asha256:([0-9a-fA-F]{64})\z", RegexOptions.CultureInvariant);
-    private static readonly Regex CoreFolder = new(@"\Av([0-9]+\.[0-9]+\.[0-9]+)-[0-9a-f]{12}\z", RegexOptions.CultureInvariant);
+    private static readonly Regex CoreFolder = new(@"\Av([0-9]+\.[0-9]+\.[0-9]+)(?:-oss)?-[0-9a-f]{12}\z", RegexOptions.CultureInvariant);
 
-    public static (string AssetPrefix, string ExecutableName, string PlatformLabel) GetPlatformPackageSpec()
+    public static (string OsToken, string? FallbackOsToken, string ExecutableName, string PlatformLabel) GetPlatformPackageSpec()
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            return ("bw-oss-windows-", "bw.exe", "Windows x64");
+            return ("windows", null, "bw.exe", "Windows x64");
         if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            return (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "bw-oss-macos-arm64-" : "bw-oss-macos-", "bw", "macOS");
-        return ("bw-oss-linux-", "bw", "Linux x64");
+        {
+            return RuntimeInformation.OSArchitecture == Architecture.Arm64
+                ? ("macos-arm64", "macos", "bw", "macOS ARM64")
+                : ("macos", null, "bw", "macOS x64");
+        }
+        return RuntimeInformation.OSArchitecture == Architecture.Arm64
+            ? ("linux-arm64", "linux", "bw", "Linux ARM64")
+            : ("linux", null, "bw", "Linux x64");
     }
 
     public static List<InstalledCore> GetInstalled(string rootDirectory)
@@ -77,7 +86,9 @@ public static class CoreManager
             }
         }
 
-        return found.OrderByDescending(x => x.Version).ToList();
+        return found
+            .OrderByDescending(x => x.Version)
+            .ToList();
     }
 
     public static async Task<List<CoreRelease>> GetReleasesAsync(
@@ -130,7 +141,11 @@ public static class CoreManager
         }
     }
 
-    public static List<CoreRelease> ParseReleases(string json, string? assetPrefixOverride = null, string? labelOverride = null)
+    public static List<CoreRelease> ParseReleases(
+        string json,
+        string? osTokenOverride = null,
+        string? fallbackOsTokenOverride = null,
+        string? labelOverride = null)
     {
         JsonArray? array;
         try
@@ -146,7 +161,8 @@ public static class CoreManager
             throw new CoreException("无法读取 GitHub 版本列表。");
 
         var spec = GetPlatformPackageSpec();
-        string prefix = assetPrefixOverride ?? spec.AssetPrefix;
+        string osToken = osTokenOverride ?? spec.OsToken;
+        string? fallbackOs = osTokenOverride != null ? fallbackOsTokenOverride : spec.FallbackOsToken;
         string label = labelOverride ?? spec.PlatformLabel;
 
         var results = new List<CoreRelease>();
@@ -160,18 +176,40 @@ public static class CoreManager
 
             if (item["assets"] is not JsonArray assets) continue;
             string verToken = match.Groups[1].Value;
-            string expectedAssetName = $"{prefix}{verToken}.zip";
-            string fallbackAssetName = prefix == "bw-oss-macos-arm64-" ? $"bw-oss-macos-{verToken}.zip" : expectedAssetName;
 
+            // Match OSS build ('bw-oss-{os}-{ver}.zip')
+            var ossCandidates = new List<string> { $"bw-oss-{osToken}-{verToken}.zip" };
+            if (!string.IsNullOrEmpty(fallbackOs))
+                ossCandidates.Add($"bw-oss-{fallbackOs}-{verToken}.zip");
+
+            var ossRelease = TryMatchReleaseAsset(assets, tag, version, label, ossCandidates);
+            if (ossRelease != null)
+                results.Add(ossRelease);
+
+        }
+
+        return results
+            .OrderByDescending(r => r.Version)
+            .ToList();
+    }
+
+    private static CoreRelease? TryMatchReleaseAsset(
+        JsonArray assets,
+        string tag,
+        Version version,
+        string platformLabel,
+        IReadOnlyList<string> candidateNames)
+    {
+        foreach (string expectedName in candidateNames)
+        {
+            string expectedUrl = $"{ReleaseDownloads}{tag}/{expectedName}";
             foreach (var assetNode in assets)
             {
                 if (assetNode is not JsonObject asset) continue;
                 string assetName = asset["name"]?.GetValue<string>() ?? string.Empty;
-                if (!string.Equals(assetName, expectedAssetName, StringComparison.Ordinal) &&
-                    !string.Equals(assetName, fallbackAssetName, StringComparison.Ordinal))
+                if (!string.Equals(assetName, expectedName, StringComparison.Ordinal))
                     continue;
 
-                string expectedUrl = $"{ReleaseDownloads}{tag}/{assetName}";
                 string downloadUrl = asset["browser_download_url"]?.GetValue<string>() ?? string.Empty;
                 if (!string.Equals(downloadUrl, expectedUrl, StringComparison.Ordinal))
                     continue;
@@ -182,19 +220,18 @@ public static class CoreManager
                 if (!digestMatch.Success || size <= 0 || size > MaxArchiveBytes)
                     continue;
 
-                results.Add(new CoreRelease
+                return new CoreRelease
                 {
                     Version = version,
                     Download = new Uri(expectedUrl),
                     Digest = digestMatch.Groups[1].Value.ToLowerInvariant(),
                     Size = size,
-                    PlatformLabel = label
-                });
-                break;
+                    PlatformLabel = platformLabel
+                };
             }
         }
 
-        return results.OrderByDescending(r => r.Version).ToList();
+        return null;
     }
 
     public static string NormalizeMirror(string? text)
@@ -270,7 +307,7 @@ public static class CoreManager
             throw new CoreException("核心压缩包 SHA-256 校验不匹配，已拒绝安装。");
 
         string exeName = GetPlatformPackageSpec().ExecutableName;
-        string location = Path.Combine(coreDirectory, $"v{release.Version}-{computedHex.Substring(0, 12)}");
+        string location = Path.Combine(coreDirectory, $"v{release.Version}-oss-{computedHex.Substring(0, 12)}");
         string stagingPayload = Path.Combine(Path.GetDirectoryName(archivePath)!, "payload");
         Directory.CreateDirectory(stagingPayload);
         string stagedExe = Path.Combine(stagingPayload, exeName);
