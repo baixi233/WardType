@@ -35,6 +35,7 @@ public sealed class MainWindow : Window
     private readonly TextBlock _railVaultTitle;
     private readonly TextBlock _railVaultSub;
     private readonly Button _railVaultActionBtn;
+    private readonly TextBlock _railVaultActionLabel;
     private readonly Button _navVaultBtn;
     private readonly Button _navCoreBtn;
     private readonly Button _navSettingsBtn;
@@ -113,6 +114,7 @@ public sealed class MainWindow : Window
             out _railVaultTitle,
             out _railVaultSub,
             out _railVaultActionBtn,
+            out _railVaultActionLabel,
             out _navVaultBtn,
             out _navCoreBtn,
             out _navSettingsBtn,
@@ -280,6 +282,7 @@ public sealed class MainWindow : Window
         out TextBlock vaultTitle,
         out TextBlock vaultSub,
         out Button vaultActionBtn,
+        out TextBlock vaultActionLabel,
         out Button navVault,
         out Button navCore,
         out Button navSettings,
@@ -324,17 +327,28 @@ public sealed class MainWindow : Window
         };
         vaultTitle = new TextBlock { Text = "未解锁", FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = UiPalette.RailTextPrimary };
         vaultSub = new TextBlock { Text = "正在检查状态…", FontSize = 11, Foreground = UiPalette.RailTextMuted, TextTrimming = TextTrimming.CharacterEllipsis };
+        vaultActionLabel = new TextBlock
+        {
+            Text = "连接账号",
+            Foreground = Brushes.White,
+            FontWeight = FontWeight.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
         vaultActionBtn = new Button
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Background = UiPalette.Accent,
             Foreground = Brushes.White,
+            BorderBrush = UiPalette.Accent,
+            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(7),
             Padding = new Thickness(10, 6),
             Cursor = new Cursor(StandardCursorType.Hand),
             HorizontalContentAlignment = HorizontalAlignment.Center,
-            Content = "连接账号"
+            Content = vaultActionLabel
         };
+        vaultActionBtn.Classes.Add("primary");
         vaultActionBtn.Click += async (_, _) => await PrimaryAccountOrUnlockActionAsync();
 
         var statusCard = new Border
@@ -377,6 +391,7 @@ public sealed class MainWindow : Window
             Cursor = new Cursor(StandardCursorType.Hand),
             Content = new TextBlock { Text = "修改快捷键 →", FontSize = 11, Foreground = new SolidColorBrush(Color.Parse("#60A5FA")) }
         };
+        changeHkBtn.Classes.Add("rail-link");
         changeHkBtn.Click += (_, _) => SwitchPage(2);
 
         var bottomCard = new Border
@@ -437,6 +452,7 @@ public sealed class MainWindow : Window
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Background = Brushes.Transparent,
+            Foreground = Brushes.White,
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12, 9),
             BorderThickness = new Thickness(0),
@@ -448,6 +464,7 @@ public sealed class MainWindow : Window
                 Children = { icon, label }
             }
         };
+        btn.Classes.Add("rail-nav");
         btn.Click += (_, _) => onClick();
         return btn;
     }
@@ -1862,6 +1879,9 @@ public sealed class MainWindow : Window
         _corePage.IsVisible = index == 1;
         _settingsPage.IsVisible = index == 2;
 
+        _navVaultBtn.Classes.Set("active", index == 0);
+        _navCoreBtn.Classes.Set("active", index == 1);
+        _navSettingsBtn.Classes.Set("active", index == 2);
         _navVaultBtn.Background = index == 0 ? UiPalette.RailActiveBg : Brushes.Transparent;
         _navCoreBtn.Background = index == 1 ? UiPalette.RailActiveBg : Brushes.Transparent;
         _navSettingsBtn.Background = index == 2 ? UiPalette.RailActiveBg : Brushes.Transparent;
@@ -1979,7 +1999,7 @@ public sealed class MainWindow : Window
             ? $"{_controller.Entries.Count} 条登录记录"
             : (noCore ? "需要下载 bw.exe" : (signedIn ? "点击下方按钮解锁" : "连接官方或自建服务"));
 
-        _railVaultActionBtn.Content = unlocked ? "锁定保管库" : (noCore ? "配置核心" : (signedIn ? "解锁保管库" : "连接账号"));
+        _railVaultActionLabel.Text = unlocked ? "锁定保管库" : (noCore ? "配置核心" : (signedIn ? "解锁保管库" : "连接账号"));
         _railVaultActionBtn.IsEnabled = !_controller.IsBusy;
 
         _railHotkeyLabel.Text = _controller.HotkeyAvailable

@@ -8,6 +8,7 @@
       <Setter Property="FontFamily" Value="Inter, Microsoft YaHei UI, PingFang SC, Segoe UI, sans-serif" />
       <Setter Property="FontSize" Value="13" />
     </Style>
+
     <Style Selector="ListBoxItem">
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="8,6" />
@@ -16,15 +17,88 @@
     <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
       <Setter Property="Background" Value="#EFF6FF" />
     </Style>
+
+    <!-- Primary Accent Buttons (Normal / Hover / Pressed / Disabled) -->
+    <Style Selector="Button.primary /template/ ContentPresenter">
+      <Setter Property="Background" Value="#2563EB" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="BorderBrush" Value="#2563EB" />
+    </Style>
     <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="#1D4ED8" />
       <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="BorderBrush" Value="#1D4ED8" />
     </Style>
+    <Style Selector="Button.primary:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="#1E40AF" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="BorderBrush" Value="#1E40AF" />
+    </Style>
+    <Style Selector="Button.primary:disabled /template/ ContentPresenter">
+      <Setter Property="Background" Value="#93C5FD" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="BorderBrush" Value="#93C5FD" />
+    </Style>
+
+    <!-- Neutral White/Slate Action Buttons -->
     <Style Selector="Button.neutral:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="#F1F5F9" />
+      <Setter Property="Foreground" Value="#0F172A" />
+      <Setter Property="BorderBrush" Value="#94A3B8" />
     </Style>
+    <Style Selector="Button.neutral:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="#E2E8F0" />
+      <Setter Property="Foreground" Value="#0F172A" />
+      <Setter Property="BorderBrush" Value="#94A3B8" />
+    </Style>
+
+    <!-- Danger / Destructive Action Buttons -->
     <Style Selector="Button.danger:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="#FEE2E2" />
+      <Setter Property="Foreground" Value="#B91C1C" />
+      <Setter Property="BorderBrush" Value="#FCA5A5" />
+    </Style>
+    <Style Selector="Button.danger:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="#FECACA" />
+      <Setter Property="Foreground" Value="#991B1B" />
+      <Setter Property="BorderBrush" Value="#F87171" />
+    </Style>
+
+    <!-- Dark Left-Rail Navigation Buttons -->
+    <Style Selector="Button.rail-nav /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#F8FAFC" />
+    </Style>
+    <Style Selector="Button.rail-nav:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#1E293B" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Button.rail-nav:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="#334155" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Button.rail-nav.active /template/ ContentPresenter">
+      <Setter Property="Background" Value="#2563EB" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Button.rail-nav.active:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#1D4ED8" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Button.rail-nav.active:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="#1E40AF" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+
+    <!-- Dark Left-Rail Inline Link Button -->
+    <Style Selector="Button.rail-link /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.rail-link:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.rail-link:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
     </Style>
   </Application.Styles>
 </Application>
