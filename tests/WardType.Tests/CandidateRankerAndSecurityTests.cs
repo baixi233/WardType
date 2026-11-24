@@ -258,4 +258,79 @@ public sealed class CandidateRankerAndSecurityTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
         }
     }
+
+    [Fact]
+    public void Preferences_MigrateLegacyPortableLayout_ConsolidatesAllDataAndFixesCliPath()
+    {
+        string legacyAppDir = Path.Combine(Path.GetTempPath(), "vt-migrate-app-" + Guid.NewGuid().ToString("N"));
+        string dataDir = Path.Combine(legacyAppDir, "data");
+        string relocatedDataDir = Path.Combine(Path.GetTempPath(), "vt-migrate-relocated-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(legacyAppDir);
+        try
+        {
+            // 1. Fresh directory with no legacy files should NOT create an empty data/ folder.
+            Assert.False(WardType.Core.Configuration.Preferences.MigrateLegacyPortableLayout(legacyAppDir, dataDir));
+            Assert.False(Directory.Exists(dataDir));
+
+            // 2. Populate legacy root-level layout (settings.json with absolute core path, credentials, pin, core, vault, locales)
+            string legacyCoreExe = Path.Combine(legacyAppDir, "core", "v2026.11.0-abc123", "bw.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(legacyCoreExe)!);
+            File.WriteAllText(legacyCoreExe, "stub-bw");
+
+            string legacyVaultData = Path.Combine(legacyAppDir, "vault", "data.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(legacyVaultData)!);
+            File.WriteAllText(legacyVaultData, "{\"encrypted\":true}");
+
+            string legacyLocale = Path.Combine(legacyAppDir, "locales", "de-DE.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(legacyLocale)!);
+            File.WriteAllText(legacyLocale, "{\"code\":\"de-DE\",\"name\":\"Deutsch\",\"translations\":{}}");
+
+            File.WriteAllText(Path.Combine(legacyAppDir, "credentials.bin"), "enc-creds");
+            File.WriteAllText(Path.Combine(legacyAppDir, "quick-pin.bin"), "enc-pin");
+
+            // Intentionally write an absolute path pointing at legacyAppDir\core\... to verify path rewrite during migration
+            string legacySettingsJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Cli = legacyCoreExe,
+                Server = "https://vault.example.test"
+            });
+            File.WriteAllText(Path.Combine(legacyAppDir, "settings.json"), legacySettingsJson);
+
+            // 3. Run one-time migration into unified data/ directory
+            Assert.True(WardType.Core.Configuration.Preferences.MigrateLegacyPortableLayout(legacyAppDir, dataDir));
+
+            Assert.True(File.Exists(Path.Combine(dataDir, "settings.json")));
+            Assert.True(File.Exists(Path.Combine(dataDir, "credentials.bin")));
+            Assert.True(File.Exists(Path.Combine(dataDir, "quick-pin.bin")));
+            Assert.True(File.Exists(Path.Combine(dataDir, "core", "v2026.11.0-abc123", "bw.exe")));
+            Assert.True(File.Exists(Path.Combine(dataDir, "vault", "data.json")));
+            Assert.True(File.Exists(Path.Combine(dataDir, "locales", "de-DE.json")));
+
+            // Old root paths should have been moved out cleanly
+            Assert.False(File.Exists(Path.Combine(legacyAppDir, "settings.json")));
+            Assert.False(File.Exists(Path.Combine(legacyAppDir, "credentials.bin")));
+            Assert.False(Directory.Exists(Path.Combine(legacyAppDir, "core")));
+            Assert.False(Directory.Exists(Path.Combine(legacyAppDir, "vault")));
+
+            // Loaded settings should point to the migrated data\core\...\bw.exe and be stored as a relative path on disk
+            var migratedPrefs = WardType.Core.Configuration.Preferences.Load(Path.Combine(dataDir, "settings.json"));
+            Assert.Equal("https://vault.example.test", migratedPrefs.Server);
+            Assert.Equal(Path.Combine(dataDir, "core", "v2026.11.0-abc123", "bw.exe"), migratedPrefs.Cli);
+            string migratedRawJson = File.ReadAllText(Path.Combine(dataDir, "settings.json"));
+            Assert.DoesNotContain(legacyAppDir.Replace("\\", "\\\\"), migratedRawJson, StringComparison.OrdinalIgnoreCase);
+
+            // 4. Subsequent migration call is a clean idempotent no-op
+            Assert.False(WardType.Core.Configuration.Preferences.MigrateLegacyPortableLayout(legacyAppDir, dataDir));
+
+            // 5. Moving ONLY the data/ folder elsewhere keeps relative CLI resolution working
+            Directory.Move(dataDir, relocatedDataDir);
+            var afterMovePrefs = WardType.Core.Configuration.Preferences.Load(Path.Combine(relocatedDataDir, "settings.json"));
+            Assert.Equal(Path.Combine(relocatedDataDir, "core", "v2026.11.0-abc123", "bw.exe"), afterMovePrefs.Cli);
+        }
+        finally
+        {
+            if (Directory.Exists(legacyAppDir)) Directory.Delete(legacyAppDir, true);
+            if (Directory.Exists(relocatedDataDir)) Directory.Delete(relocatedDataDir, true);
+        }
+    }
 }

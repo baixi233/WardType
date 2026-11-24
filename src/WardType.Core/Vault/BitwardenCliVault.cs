@@ -51,6 +51,8 @@ public sealed class BitwardenCliVault : IVault
             candidates.Add(managedCores[0].FilePath);
         }
 
+        candidates.Add(Path.Combine(Configuration.Preferences.AppDirectory, exeName));
+
         string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
         foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {

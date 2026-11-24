@@ -746,9 +746,9 @@ public static class I18n
             "Configure interface language packs, global shortcut, built-in Quick PIN unlock, Auto-Type timing, and server URL.",
             "表示言語パック、グローバルホットキー、内蔵クイック PIN 解除、自動入力タイミング、サーバー URL を設定します。");
         Seed("界面语言与单语言包扩展 (i18n)", "Interface Language & Single-Language Packs (i18n)", "表示言語と単一言語パック拡張 (i18n)");
-        Seed("默认自动跟随系统语言。支持将独立的单语言 JSON 包放入 locales/ 目录扩展更多语言。",
-            "Defaults to your OS language. Drop standalone single-language JSON files into the locales/ folder to add or customize languages.",
-            "既定では OS のシステム言語に自動追従します。locales/ フォルダに単一言語 JSON ファイルを配置して言語を追加・カスタマイズできます。");
+        Seed("默认自动跟随系统语言。支持将独立的单语言 JSON 包放入 data/locales/ 目录扩展更多语言。",
+            "Defaults to your OS language. Drop standalone single-language JSON files into the data/locales/ folder to add or customize languages.",
+            "既定では OS のシステム言語に自動追従します。data/locales/ フォルダに単一言語 JSON ファイルを配置して言語を追加・カスタマイズできます。");
         Seed("刷新语言包", "Reload Packs", "言語パックを再読込");
         Seed("导出参考模板", "Export Templates", "テンプレート出力");
         Seed("打开语言包目录", "Open Locales Folder", "フォルダを開く");
@@ -756,18 +756,18 @@ public static class I18n
         Seed("已打开语言包目录：{0}", "Opened locales folder: {0}", "言語パックフォルダを開きました：{0}");
         Seed("无法打开目录：{0}", "Unable to open folder: {0}", "フォルダを開けませんでした：{0}");
         Seed("如何加载或扩展单语言包", "How to Load or Add Custom Single-Language Packs", "カスタム単一言語パックの読み込み・拡張方法");
-        Seed("1. 程序已内置简中 / 繁中 / 英文 / 日文 4 套常用语言，默认不会在硬盘生成 locales/ 目录。",
-            "1. Four common languages (zh-CN, zh-TW, en-US, ja-JP) are built directly into WardType; no locales/ folder is created until needed.",
-            "1. 簡体字・繁体字・英語・日本語の 4 言語が内蔵されており、通常は locales/ フォルダを作成しません。");
-        Seed("2. 如需扩展其他语言，点击「打开语言包目录」（自动创建目录）或手动新建 locales/，放入单语言 .json 文件（推荐 BCP-47 命名如 ko-KR.json、de-DE.json，含 code、name、translations 字段；如需参考结构可点右上角「导出参考模板」）。",
-            "2. To add another language, click 'Open Locales Folder' (creates the folder on demand) or create locales/ manually, and drop a standalone .json pack inside (BCP-47 names like ko-KR.json / de-DE.json recommended, with 'code', 'name', 'translations'; click 'Export Templates' if you want a sample).",
-            "2. 他の言語を追加する場合は「フォルダを開く」をクリック（自動作成）するか手動で locales/ を作成し、単一言語 .json ファイル（例: ko-KR.json、de-DE.json）を配置します。雛形が必要な場合は右上の「テンプレート出力」を使用できます。");
+        Seed("1. 程序已内置简中 / 繁中 / 英文 / 日文 4 套常用语言，默认不会在硬盘生成 data/locales/ 目录。",
+            "1. Four common languages (zh-CN, zh-TW, en-US, ja-JP) are built directly into WardType; no data/locales/ folder is created until needed.",
+            "1. 簡体字・繁体字・英語・日本語の 4 言語が内蔵されており、通常は data/locales/ フォルダを作成しません。");
+        Seed("2. 如需扩展其他语言，点击「打开语言包目录」（自动创建目录）或手动新建 data/locales/，放入单语言 .json 文件（推荐 BCP-47 命名如 ko-KR.json、de-DE.json，含 code、name、translations 字段；如需参考结构可点右上角「导出参考模板」）。",
+            "2. To add another language, click 'Open Locales Folder' (creates the folder on demand) or create data/locales/ manually, and drop a standalone .json pack inside (BCP-47 names like ko-KR.json / de-DE.json recommended, with 'code', 'name', 'translations'; click 'Export Templates' if you want a sample).",
+            "2. 他の言語を追加する場合は「フォルダを開く」をクリック（自動作成）するか手動で data/locales/ を作成し、単一言語 .json ファイル（例: ko-KR.json、de-DE.json）を配置します。雛形が必要な場合は右上の「テンプレート出力」を使用できます。");
         Seed("3. 点击「刷新语言包」（或重启软件），新语言会自动出现在上方下拉菜单中，选中即可实时生效；未翻译词条自动回退英文。",
             "3. Click 'Reload Packs' (or restart WardType). The new language appears in the selector above and switches live; untranslated entries fall back to English.",
             "3. 「言語パックを再読込」をクリック（または再起動）すると上のドロップダウンに追加され即時切替できます。未翻訳項目は英語にフォールバックします。");
-        Seed("已从 locales/ 目录加载 {0} 个外部单语言包。",
-            "Loaded {0} external language pack(s) from locales/.",
-            "locales/ フォルダから {0} 個の外部言語パックを読み込みました。");
+        Seed("已从 data/locales/ 目录加载 {0} 个外部单语言包。",
+            "Loaded {0} external language pack(s) from data/locales/.",
+            "data/locales/ フォルダから {0} 個の外部言語パックを読み込みました。");
         Seed("未发现外部语言包文件，当前使用内置 4 套语言包。",
             "No external language packs found; using the 4 built-in languages.",
             "外部言語パックは見つかりませんでした。内蔵の 4 言語を使用しています。");

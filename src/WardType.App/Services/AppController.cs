@@ -53,6 +53,10 @@ public sealed class AppController : IDisposable
 
     public AppController(PlatformServices? customPlatform = null, IVault? customVault = null, Preferences? customPreferences = null)
     {
+        if (customPreferences == null)
+        {
+            Preferences.EnsurePortableDataDirectoryMigrated();
+        }
         Preferences = customPreferences ?? Preferences.Load();
         InitializeLanguagePacksOnStartup();
         I18n.Configure(Preferences.Language);
@@ -190,7 +194,7 @@ public sealed class AppController : IDisposable
             : 0;
         I18n.Configure(Preferences.Language, forceNotify: true);
         ReportStatus(count > 0
-            ? I18n.Format("已从 locales/ 目录加载 {0} 个外部单语言包。", "Loaded {0} external language pack(s) from locales/.", count)
+            ? I18n.Format("已从 data/locales/ 目录加载 {0} 个外部单语言包。", "Loaded {0} external language pack(s) from data/locales/.", count)
             : I18n.S("未发现外部语言包文件，当前使用内置 4 套语言包。", "No external language packs found; using the 4 built-in languages."));
         StateChanged?.Invoke();
         return count;

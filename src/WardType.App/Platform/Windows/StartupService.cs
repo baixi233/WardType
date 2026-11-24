@@ -105,7 +105,7 @@ public static class StartupAndElevationService
                 Arguments = "--restarting",
                 UseShellExecute = true,
                 Verb = "runas",
-                WorkingDirectory = Preferences.DataDirectory
+                WorkingDirectory = Preferences.AppDirectory
             };
             Process.Start(psi);
             return true;

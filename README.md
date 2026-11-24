@@ -53,9 +53,9 @@
 - **🧰 Built-in Live 2FA Panel, Password/Passphrase Generator, Theme & Core Manager**
   - Includes a live 30-second countdown RFC 6238 TOTP / Steam Guard viewer, a standalone cryptographic **Password & Passphrase Generator**, **System / Light / Dark** appearance themes, Windows silent-to-tray auto-start, single-instance wake-up on re-launch, and redacted diagnostic report export.
   - Built-in official Bitwarden CLI manager supporting custom HTTPS acceleration mirror prefixes (with automatic direct fallback), enforcing ZIP size, SHA-256 digest, and Windows `Bitwarden Inc.` Authenticode signature verification.
-- **🌐 Extensible Single-Language Pack i18n (`locales/*.json`)**
+- **🌐 Extensible Single-Language Pack i18n (`data/locales/*.json`)**
   - Defaults to current OS language (`auto`) with 4 built-in languages (**Simplified Chinese `zh-CN`**, **Traditional Chinese `zh-TW`**, **English `en-US`**, **Japanese `ja-JP`**) and live hot-reload across all windows and tray menus.
-  - Built-in languages stay cleanly embedded inside `WardType.exe` with zero `locales/` files created on startup; drop standalone JSON packs (e.g. `de-DE.json`, `fr-FR.json`, `ko-KR.json`, or partial overrides for built-in languages) into `locales/` on demand and click **Reload Packs**.
+  - Built-in languages stay cleanly embedded inside `WardType.exe` with zero `data/locales/` files created on startup; drop standalone JSON packs (e.g. `de-DE.json`, `fr-FR.json`, `ko-KR.json`, or partial overrides for built-in languages) into `data/locales/` on demand and click **Reload Packs**.
 
 ---
 
@@ -140,7 +140,7 @@ flowchart LR
 - **Zero Master Password Disk Persistence by Default**: Master passwords are passed exclusively to the local official Bitwarden CLI via scrubbed environment variables to obtain an in-memory session token; locking, OS lock screen, sleep, or inactivity timeout clear the local CLI session.
 - **Focus Re-Verification & Abort Guard**: Follows a strict **Capture → Search → Confirm → Re-Verify & Type** loop, verifying HWND/PID/TID/focus before typing and aborting immediately upon physical mouse or keyboard intervention.
 - **Supply-Chain Verification**: Validates archive byte length, SHA-256 digest, Windows `Bitwarden Inc.` Authenticode signature (when fetched via mirrors), and binary `--version` output before activating a downloaded CLI.
-- **Portable Self-Contained Storage**: All runtime data (`settings.json`, `core/`, `vault/`, optional `locales/`) resides directly alongside `WardType.exe` with relative CLI paths so the entire folder can be moved freely.
+- **Unified Portable `data/` Directory**: All runtime data (`data/settings.json`, `data/credentials.bin`, `data/quick-pin.bin`, `data/core/*/bw.exe`, `data/vault/data.json`, and optional `data/locales/`) resides cleanly inside a single `data/` folder alongside `WardType.exe` using relative CLI paths—migrating or backing up your setup only requires copying `data/`. Legacy root-level layouts are auto-migrated transparently on startup.
 
 ---
 
