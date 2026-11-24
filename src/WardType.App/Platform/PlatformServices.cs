@@ -1,3 +1,4 @@
+using WardType.App.Platform.MacOS;
 using WardType.App.Platform.Windows;
 using WardType.Core.AutoType;
 using WardType.Core.Configuration;
@@ -7,7 +8,8 @@ using WardType.Core.Rules;
 namespace WardType.App.Platform;
 
 /// <summary>
-/// Dependency container wiring OS-specific platform services (Win32 on Windows, extensible stubs on macOS/Linux).
+/// Dependency container wiring OS-specific platform services (Win32 on Windows, Cocoa/AX/CGEvent/Carbon on macOS,
+/// extensible fallback on Linux).
 /// </summary>
 public sealed class PlatformServices : IDisposable
 {
@@ -38,7 +40,21 @@ public sealed class PlatformServices : IDisposable
             };
         }
 
-        // Cross-platform fallback shell for macOS / Linux (Phase 2/3 integration hooks)
+        if (OperatingSystem.IsMacOS())
+        {
+            var macHook = new MacOsHotkeyAndSessionService();
+            return new PlatformServices
+            {
+                WindowPlatform = new MacOsWindowPlatform(),
+                AutoTypeInjector = new MacOsAutoTypeInjector(),
+                HotkeyService = macHook,
+                SessionMonitor = macHook,
+                SignatureVerifier = new MacOsCodeSignVerifier(),
+                BindMainWindowHandle = _ => macHook.Start()
+            };
+        }
+
+        // Cross-platform fallback shell for Linux (Phase 3 integration hooks)
         var noopHook = new NoOpHotkeyAndSessionService();
         return new PlatformServices
         {

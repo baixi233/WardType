@@ -76,14 +76,13 @@ jobs:
             Copy-Item $standZip.FullName "artifacts/WardType-$tag-$rid-standalone.zip" -Force
           }
 
-          # 3. Generate SHA256SUMS.txt
           Push-Location artifacts
           $sums = @()
           foreach ($file in Get-ChildItem -Filter '*.zip' | Sort-Object Name) {
             $hash = (Get-FileHash -Algorithm SHA256 $file.FullName).Hash.ToLowerInvariant()
             $sums += "$hash  $($file.Name)"
           }
-          $sums | Set-Content -Path SHA256SUMS.txt -Encoding utf8NoBOM
+          $sums | Set-Content -Path SHA256SUMS-windows.txt -Encoding utf8NoBOM
           Pop-Location
 
       - name: Upload Windows build artifacts
@@ -92,13 +91,94 @@ jobs:
           name: WardType-windows-release
           path: |
             artifacts/*.zip
-            artifacts/SHA256SUMS.txt
+            artifacts/SHA256SUMS-windows.txt
+
+  package-macos:
+    name: Package macOS Apple Silicon (arm64) & Intel (x64) .app / .dmg
+    needs: test-core
+    runs-on: macos-latest
+    if: github.event_name != 'pull_request'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build macOS .app Bundles, ZIPs & DMGs (osx-arm64 & osx-x64)
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME:-v1.0.0}"
+          if [[ "${GITHUB_REF_TYPE:-}" != "tag" ]]; then
+            TAG="v1.0.0"
+          fi
+
+          chmod +x packaging/macos/build-macos.sh
+          mkdir -p artifacts
+
+          for rid in osx-arm64 osx-x64; do
+            ./packaging/macos/build-macos.sh \
+              --runtime "${rid}" \
+              --version "${TAG}" \
+              --output "artifacts/stage-${rid}" \
+              --self-contained \
+              --skip-tests
+
+            # Verify .app bundle structure
+            test -x "artifacts/stage-${rid}/WardType.app/Contents/MacOS/WardType"
+            test -f "artifacts/stage-${rid}/WardType.app/Contents/Info.plist"
+            test -f "artifacts/stage-${rid}/WardType.app/Contents/Resources/WardType.icns"
+
+            package="WardType-${TAG}-macos-${rid#osx-}"
+            cp "artifacts/stage-${rid}/${package}.zip" "artifacts/"
+            cp "artifacts/stage-${rid}/${package}.dmg" "artifacts/"
+          done
+
+          (
+            cd artifacts
+            shasum -a 256 WardType-*.zip WardType-*.dmg > SHA256SUMS-macos.txt
+          )
+
+      - name: Upload macOS build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WardType-macos-release
+          path: |
+            artifacts/*.zip
+            artifacts/*.dmg
+            artifacts/SHA256SUMS-macos.txt
+
+  release:
+    name: Publish Unified GitHub Release (Windows + macOS)
+    needs: [ package-windows, package-macos ]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+
+    steps:
+      - name: Download Windows & macOS release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Merge SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          cat SHA256SUMS-windows.txt SHA256SUMS-macos.txt | sort -k2 > SHA256SUMS.txt
+          rm -f SHA256SUMS-windows.txt SHA256SUMS-macos.txt
+          cat SHA256SUMS.txt
 
       - name: Create GitHub Release on Tag
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            artifacts/*.zip
-            artifacts/SHA256SUMS.txt
+            release-assets/*.zip
+            release-assets/*.dmg
+            release-assets/SHA256SUMS.txt

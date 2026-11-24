@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Controls.ApplicationLifetimes;
+using WardType.App.Platform.MacOS;
 using WardType.App.Platform.Windows;
 using WardType.App.Services;
 using WardType.App.UI;
@@ -73,9 +74,21 @@ public sealed class QuickAccessWindow : Window
         PositionAboveTargetScreen();
 
         Bitmap? appBitmap = null;
-        var extracted = Win32WindowPlatform.TryExtractExeIconBgra(target.Context.ExecutablePath);
-        if (extracted is { } iconData)
-            appBitmap = UiPalette.CreateBitmapFromBgra(iconData.Width, iconData.Height, iconData.BgraPixels);
+        if (target.AppIconPng is { Length: > 0 } pngBytes)
+        {
+            try
+            {
+                using var ms = new MemoryStream(pngBytes, writable: false);
+                appBitmap = new Bitmap(ms);
+            }
+            catch { }
+        }
+        if (appBitmap == null)
+        {
+            var extracted = Win32WindowPlatform.TryExtractExeIconBgra(target.Context.ExecutablePath);
+            if (extracted is { } iconData)
+                appBitmap = UiPalette.CreateBitmapFromBgra(iconData.Width, iconData.Height, iconData.BgraPixels);
+        }
 
         Control appVisual = appBitmap != null
             ? new Image { Source = appBitmap, Width = 30, Height = 30 }
@@ -110,6 +123,18 @@ public sealed class QuickAccessWindow : Window
             }
         };
 
+        var macAccessibilityBtn = UiControls.ActionButton(
+            I18n.S("前往辅助功能授权", "Grant Accessibility"),
+            UiIcons.Shield,
+            danger: true,
+            padding: new Thickness(10, 4));
+        macAccessibilityBtn.Click += (_, _) =>
+        {
+            MacOsWindowPlatform.OpenAccessibilitySettings();
+            Close();
+        };
+
+        bool macNeedsAccessibility = OperatingSystem.IsMacOS() && !MacOsWindowPlatform.IsAccessibilityTrusted();
         var elevatedAlertBanner = new Border
         {
             Background = UiPalette.DangerBg,
@@ -117,7 +142,7 @@ public sealed class QuickAccessWindow : Window
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(10, 7),
-            IsVisible = target.Context.IsElevated,
+            IsVisible = target.Context.IsElevated || macNeedsAccessibility,
             Child = new Grid
             {
                 ColumnDefinitions = new ColumnDefinitions("*,10,Auto"),
@@ -125,14 +150,21 @@ public sealed class QuickAccessWindow : Window
                 {
                     new TextBlock
                     {
-                        Text = I18n.S("管理员窗口 · 建议按 Ctrl+Shift+C 安全复制，或提权后自动填充", "Elevated App · Press Ctrl+Shift+C to Copy, or Restart as Admin"),
+                        Text = macNeedsAccessibility
+                            ? I18n.S("未授予 macOS「辅助功能」权限 · 授权后即可读取窗口标题并自动填充，或按 Ctrl+Shift+C 安全复制", "macOS Accessibility Permission Required · Grant access for Auto-Type & window titles, or press Ctrl+Shift+C to copy")
+                            : I18n.S("管理员窗口 · 建议按 Ctrl+Shift+C 安全复制，或提权后自动填充", "Elevated App · Press Ctrl+Shift+C to Copy, or Restart as Admin"),
                         Foreground = UiPalette.DangerText,
                         FontSize = 12,
                         FontWeight = FontWeight.Medium,
                         VerticalAlignment = VerticalAlignment.Center,
                         TextWrapping = TextWrapping.Wrap
                     },
-                    new Border { [Grid.ColumnProperty] = 2, Child = elevateBtn, VerticalAlignment = VerticalAlignment.Center }
+                    new Border
+                    {
+                        [Grid.ColumnProperty] = 2,
+                        Child = macNeedsAccessibility ? macAccessibilityBtn : elevateBtn,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
                 }
             }
         };

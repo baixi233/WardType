@@ -9,11 +9,11 @@
    - Optional local saved credentials (`data/credentials.bin`) and built-in Quick PIN session wrappers (`data/quick-pin.bin`) are opt-in and protected with:
      - **AES-256-GCM** + **PBKDF2-SHA256 (210,000 iterations)** for Quick PIN, automatically wiped after 3 consecutive failed attempts
      - **Windows DPAPI** (`ProtectedData`, `DataProtectionScope.CurrentUser` with WardType-specific entropy) outer protection on Windows
-   - All local secrets, settings, CLI cores, and caches stay strictly inside a single unified portable `data/` directory alongside `WardType.exe` (`data/settings.json`, `data/credentials.bin`, `data/quick-pin.bin`, `data/vault/`, `data/core/`, optional `data/locales/`) with **zero telemetry or third-party analytics**.
+   - All local secrets, settings, CLI cores, and caches stay strictly inside a single unified `data/` directory (alongside `WardType.exe` on Windows, or `~/Library/Application Support/WardType/data` when running inside a macOS `WardType.app` bundle: `data/settings.json`, `data/credentials.bin`, `data/quick-pin.bin`, `data/vault/`, `data/core/`, optional `data/locales/`) with **zero telemetry or third-party analytics**.
 
 2. **Supply-Chain Verification for Bitwarden CLI (`bw`)**
    - Every downloaded CLI archive is checked against expected ZIP byte length and **SHA-256 digest** before extraction.
-   - When metadata is fetched via a user-configured HTTPS mirror, WardType additionally runs **Windows Authenticode** verification (`Bitwarden Inc.`) prior to activation, and verifies the reported CLI binary version matches the release tag.
+   - When metadata is fetched via a user-configured HTTPS mirror, WardType additionally runs OS code signature verification (**Windows Authenticode** / **macOS `codesign`** checking `Bitwarden Inc.`) prior to activation, and verifies the reported CLI binary version matches the release tag.
 
 3. **Auto-Type Execution Safeguards**
    - **Four-step closed loop**: Capture target window -> Match & wait for user confirmation -> Re-verify foreground window HWND, PID/TID, and input focus -> Execute typing.

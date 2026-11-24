@@ -903,6 +903,35 @@ public static class I18n
         Seed("仅输入密码", "Password Only", "パスワードのみ");
         Seed("仅输入账号", "Username Only", "ユーザー名のみ");
         Seed("仅输入验证码 (TOTP)", "TOTP Code Only", "ワンタイムコード (TOTP) のみ");
+
+        // macOS Accessibility & CodeSign
+        Seed("前往辅助功能授权", "Grant Accessibility", "アクセシビリティを許可");
+        Seed("未授予 macOS「辅助功能」权限 · 授权后即可读取窗口标题并自动填充，或按 Ctrl+Shift+C 安全复制",
+            "macOS Accessibility Permission Required · Grant access for Auto-Type & window titles, or press Ctrl+Shift+C to copy",
+            "macOS アクセシビリティ権限が必要です · 許可すると自動入力とウィンドウタイトル取得が有効になります（Ctrl+Shift+C で安全コピー可）");
+        Seed("已授予 macOS 辅助功能权限", "macOS Accessibility Permission Granted", "macOS アクセシビリティ権限は許可済み");
+        Seed("授权 macOS 辅助功能（启用自动填充）", "Grant macOS Accessibility Permission", "macOS アクセシビリティを許可（自動入力を有効化）");
+        Seed("已打开「系统设置 → 隐私与安全性 → 辅助功能」，勾选 WardType 后立即生效。",
+            "Opened System Settings → Privacy & Security → Accessibility; enable WardType to activate Auto-Type.",
+            "「システム設定 → プライバシーとセキュリティ → アクセシビリティ」を開きました。WardType をオンにすると即時有効になります。");
+        Seed("macOS 尚未授予 WardType「辅助功能」权限，无法模拟按键。请前往「系统设置 → 隐私与安全性 → 辅助功能」勾选 WardType，或暂时使用安全复制密码。",
+            "macOS Accessibility permission is required to simulate keystrokes. Enable WardType in System Settings → Privacy & Security → Accessibility, or use ephemeral Copy Password.",
+            "キー入力を送信するには macOS のアクセシビリティ権限が必要です。「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で WardType を許可するか、安全コピーをご利用ください。");
+        Seed("尚未授予「辅助功能」权限，无法读取窗口标题（Bundle ID 与应用名称仍可用；在系统设置授权后即可读取标题并自动填充）。",
+            "Accessibility permission is not granted, so the window title cannot be read yet (Bundle ID and App Name still work; grant Accessibility in System Settings to enable title reading and Auto-Type).",
+            "アクセシビリティ権限が未許可のためウィンドウタイトルを読み取れません（Bundle ID とアプリ名は利用可能です。システム設定で許可するとタイトル取得と自動入力が有効になります）。");
+        Seed("目标窗口未公开窗口标题，建议使用 Bundle ID 或应用名称匹配。",
+            "Target window has no visible title; matching by Bundle ID or App Name is recommended.",
+            "対象ウィンドウにタイトルがありません。Bundle ID またはアプリ名での一致をおすすめします。");
+        Seed("检测到修饰键（Ctrl/Option/Shift/Cmd）仍处于按下状态，已安全中止填充。",
+            "Modifier keys (Ctrl/Option/Shift/Cmd) are still held down; autofill aborted safely.",
+            "修飾キー（Ctrl/Option/Shift/Cmd）が押されたままのため、自動入力を安全に中止しました。");
+        Seed("macOS codesign 未能验证 bw 的代码签名，核心已拒绝安装。",
+            "macOS codesign could not verify the signature of bw; installation refused.",
+            "macOS codesign による bw のコード署名検証に失敗したため、インストールを中止しました。");
+        Seed("bw 的 macOS 代码签名发布者与 Bitwarden Inc. 不符，核心已拒绝安装。",
+            "bw macOS code signing authority does not match Bitwarden Inc.; installation refused.",
+            "bw の macOS 署名発行者が Bitwarden Inc. と一致しないため、インストールを中止しました。");
     }
 
     private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>

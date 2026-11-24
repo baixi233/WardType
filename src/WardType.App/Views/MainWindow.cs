@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using WardType.App.Platform.MacOS;
 using WardType.App.Platform.Windows;
 using WardType.App.Services;
 using WardType.App.UI;
@@ -2095,6 +2096,23 @@ public sealed class MainWindow : Window
             }
         };
 
+        var macAccessibilityBtn = UiControls.ActionButton(
+            OperatingSystem.IsMacOS() && MacOsWindowPlatform.IsAccessibilityTrusted()
+                ? I18n.S("已授予 macOS 辅助功能权限", "macOS Accessibility Permission Granted")
+                : I18n.S("授权 macOS 辅助功能（启用自动填充）", "Grant macOS Accessibility Permission"),
+            UiIcons.Shield);
+        macAccessibilityBtn.IsVisible = OperatingSystem.IsMacOS();
+        macAccessibilityBtn.IsEnabled = OperatingSystem.IsMacOS() && !MacOsWindowPlatform.IsAccessibilityTrusted();
+        macAccessibilityBtn.Click += (_, _) =>
+        {
+            if (MacOsWindowPlatform.OpenAccessibilitySettings())
+            {
+                _footerStatusText.Text = I18n.S(
+                    "已打开「系统设置 → 隐私与安全性 → 辅助功能」，勾选 WardType 后立即生效。",
+                    "Opened System Settings → Privacy & Security → Accessibility; enable WardType to activate Auto-Type.");
+            }
+        };
+
         var copyDiagBtn = UiControls.ActionButton(I18n.S("复制脱敏诊断报告", "Copy Redacted Diagnostics"), UiIcons.Copy);
         copyDiagBtn.Click += async (_, _) =>
         {
@@ -2126,7 +2144,7 @@ public sealed class MainWindow : Window
         {
             Orientation = Orientation.Horizontal,
             Spacing = 10,
-            Children = { elevateSelfBtn, copyDiagBtn }
+            Children = { elevateSelfBtn, macAccessibilityBtn, copyDiagBtn }
         };
 
         var behaviorCard = UiControls.Card(new StackPanel

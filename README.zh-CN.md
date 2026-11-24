@@ -8,7 +8,7 @@
 
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Avalonia UI](https://img.shields.io/badge/Avalonia_UI-11.2-8B5CF6)](https://avaloniaui.net/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(Planned)%20%7C%20Linux%20(Planned)-0EA5E9)](#跨平台路线图)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20(Planned)-0EA5E9)](#跨平台路线图)
 [![源码许可：仅限个人使用](https://img.shields.io/badge/Source%20License-Personal%20Use-10B981.svg)](LICENSE)
 
 [核心特性](#-核心特性) · [界面预览](#-界面预览) · [桌面规则协议 (`wardtype://`)](#-桌面规则与同步协议-wardtype) · [架构与安全](#️-系统架构与安全设计) · [系统要求](#-系统要求与架构支持) · [快速开始](#-快速开始) · [源码构建](#️-从源码构建与测试)
@@ -127,7 +127,7 @@ flowchart LR
 
     subgraph OS["平台系统集成层"]
         Win["Windows (Win32 / SendInput / WTS / Authenticode)"]
-        Mac["macOS (NSWorkspace / Accessibility - 规划中)"]
+        Mac["macOS (NSWorkspace / Accessibility / CGEvent / Carbon / codesign)"]
         Linux["Linux (X11 / Wayland - 规划中)"]
     end
 
@@ -139,8 +139,8 @@ flowchart LR
 ### 安全边界说明（详见 [SECURITY.md](SECURITY.md)）
 - **默认零主密码持久化**：主密码仅通过清洗后的环境变量传递给本地官方 Bitwarden CLI 换取内存解锁会话密钥，默认绝不写入磁盘；进程锁定、系统锁屏、睡眠挂起或闲置超时会清除本地 CLI 会话。
 - **填充焦点复核与中断保护**：快捷填充流程严格遵循 **「捕获 → 查找 → 确认 → 复核输入」** 四步闭环。切回原窗口后再次核验顶层窗口句柄、所属进程与线程及控件焦点；输入过程中实时监测物理鼠标按键与键盘修饰键/`Esc` 键，目标切换或人为干预时立即中止。
-- **供应链多重校验**：核心管理器从 GitHub Releases（或用户配置的 HTTPS 镜像加速站）获取 `bw` 发行包时，严格核验 ZIP 文件字节长度与 SHA-256 哈希；经镜像渠道取得元数据时，安装前额外调用 Windows Authenticode 独立核验 `Bitwarden Inc.` 官方数字签名，并在启用时复核二进制报告版本号。
-- **统一绿色便携 `data/` 数据目录**：所有本地运行数据（`data/settings.json`、`data/credentials.bin`、`data/quick-pin.bin`、`data/core/*/bw.exe`、`data/vault/data.json` 以及可选的 `data/locales/`）统一收敛在 `WardType.exe` 同级的单个 `data/` 目录内，且内部核心路径自动保存为相对路径——日后备份或迁移目录只需整体复制 `data/` 文件夹即可，旧版本根目录数据会在启动时自动无感迁移。
+- **供应链多重校验**：核心管理器从 GitHub Releases（或用户配置的 HTTPS 镜像加速站）获取 `bw` 发行包时，严格核验 ZIP 文件字节长度与 SHA-256 哈希；经镜像渠道取得元数据时，安装前额外调用系统原生代码签名校验（Windows Authenticode 与 macOS `codesign` 核验 `Bitwarden Inc.` 官方发布者），并在启用时复核二进制报告版本号。
+- **统一绿色便携 `data/` 数据目录**：所有本地运行数据（`data/settings.json`、`data/credentials.bin`、`data/quick-pin.bin`、`data/core/*/bw[.exe]`、`data/vault/data.json` 以及可选的 `data/locales/`）统一收敛在单个 `data/` 目录内（Windows/便携模式位于程序同级 `data/`，macOS `.app` 应用包模式位于 `~/Library/Application Support/WardType/data` 以保持签名包只读完整），且内部核心路径自动保存为相对路径——日后备份或迁移目录只需整体复制 `data/` 文件夹即可，旧版本根目录数据会在启动时自动无感迁移。
 
 ---
 
@@ -151,7 +151,8 @@ flowchart LR
 | **Windows** | **x64 (AMD64)** | **[.NET 10 支持的 Windows 版本](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)** | ✅ **完整原生支持**（提供轻量便携版 `portable.zip` 与免安装 .NET 独立版 `standalone.zip`） |
 | **Windows** | **ARM64** | **Windows 11 ARM64** 及以上 | ✅ **原生客户端支持**（`win-arm64` 原生运行；底层官方 Bitwarden `bw.exe` 通过 Windows 11 Prism x64 模拟层无缝运行） |
 | **Windows** | x86 (32-bit) / Win7 / Win8.1 | — | ❌ 这些平台没有 WardType 发行包 |
-| **macOS** | Apple Silicon (`arm64`) / Intel (`x64`) | macOS 15 Sequoia+ | 🗓️ **Phase 2 规划中**（核心库与共享界面已在 CI `macos-latest` 持续验证，待补齐原生窗口探测与注入后开放 `.app` 发行包） |
+| **macOS** | **Apple Silicon (`arm64`)** | **macOS 15 Sequoia** 及以上 | ✅ **完整原生支持**（独立免运行库 `WardType.app` `.dmg` / `.zip`；原生 NSWorkspace、辅助功能、CGEvent、Carbon 热键与 `codesign` 校验） |
+| **macOS** | **Intel (`x64`)** | **macOS 15 Sequoia** 及以上 | ✅ **完整原生支持**（独立免运行库 `WardType.app` `.dmg` / `.zip`，由 GitHub Actions `macos-latest` 构建，使用临时签名（ad-hoc）） |
 | **Linux** | `x64` / `arm64` | 主流现代发行版 (glibc 2.31+) | 🗓️ **Phase 3 规划中**（核心库与共享界面已在 CI `ubuntu-latest` 持续验证） |
 
 ---
@@ -170,12 +171,12 @@ flowchart LR
 ## 🛠️ 从源码构建与测试
 
 ### 环境要求
-- [.NET 10 支持的 Windows 版本](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)（支持 `win-x64` 与 `win-arm64` 交叉发布）
+- [.NET 10 支持的 Windows 版本](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)（`win-x64` 与 `win-arm64`）或 macOS 15 Sequoia+（`osx-arm64` 与 `osx-x64`）
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 
 ### 一键测试与打包
 
-在 PowerShell 中执行仓库根目录的构建脚本：
+**Windows（PowerShell）：**
 
 ```powershell
 # 构建并打包 Windows x64（AMD64）便携版
@@ -186,6 +187,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-arm
 
 # 如需免装 .NET 运行时的独立单文件版，附加 -SelfContained
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64 -SelfContained
+```
+
+**macOS（终端 — 自动生成含 Retina `.icns` 图标的 `WardType.app`、`.zip` 与 `.dmg`）：**
+
+```bash
+# 自动识别本机芯片（Apple Silicon osx-arm64 或 Intel osx-x64），执行测试并打包 .app / .dmg / .zip
+./packaging/macos/build-macos.sh
+
+# 显式构建 Apple Silicon 或 Intel 发行包
+./packaging/macos/build-macos.sh --runtime osx-arm64 --output dist/macos
+./packaging/macos/build-macos.sh --runtime osx-x64 --output dist/macos
 ```
 
 该脚本会自动执行 `tests/WardType.Tests` 中的全部单元测试与 Avalonia Skia 无头 UI 渲染测试，并在输出目录生成单文件可执行程序 `WardType.exe` 与对应发行压缩包。
@@ -199,18 +211,19 @@ dotnet test WardType.sln --configuration Release
 ### 目录结构
 
 ```text
-├── .github/workflows/ci.yml      # GitHub Actions 跨平台自动测试与 Windows x64/ARM64 自动发布流水线
+├── .github/workflows/ci.yml      # GitHub Actions 跨平台自动测试与 Windows/macOS (x64 + ARM64) 自动发布流水线
 ├── docs/images/                  # README 界面实测渲染截图
+├── packaging/macos/              # macOS .app 应用包构建脚本（build-macos.sh、Info.plist.template、1024px 品牌图标）
 ├── src/
 │   ├── WardType.Core/           # 跨平台核心库（保管库通信、URI 规则、排序、TOTP、加密存储、i18n、核心管理）
-│   └── WardType.App/            # Avalonia 11 桌面界面与各操作系统底层集成实现
+│   └── WardType.App/            # Avalonia 11 桌面界面与各操作系统底层集成（Windows Win32 与 macOS Cocoa/AX/CGEvent/Carbon）
 ├── tests/
 │   └── WardType.Tests/          # xUnit 单元测试、双设备并发模拟测试与 Headless UI 渲染核验
 ├── Directory.Build.props         # 统一编译属性与版本元数据
 ├── SECURITY.md                   # 安全架构说明与漏洞私密披露策略
 ├── CONTRIBUTING.md               # 参与贡献与单语言包翻译 PR 指南
 ├── WardType.sln                 # Visual Studio / .NET 解决方案
-└── build.ps1                     # 自动化测试与单文件发布脚本
+└── build.ps1                     # Windows 自动化测试与单文件发布脚本
 ```
 
 ---
@@ -220,7 +233,7 @@ dotnet test WardType.sln --configuration Release
 | 阶段 | 平台范围 | 状态与验收重点 |
 | :--- | :--- | :--- |
 | **Phase 1** | **Windows** | **已实现** — 完整支持现代 Avalonia 主从界面（深浅主题）、Spotlight 快捷填充、按住拖动窗口探测（含 UWP 穿透）、`wardtype://` 精确与正则规则同步、双设备并发合并与冲突保护、自定义字段（`{FIELD:字段名}`）、文件夹筛选与自动同步、独立密码/短语生成器、自定义热键录制、内置快捷 PIN 解锁、单语言包 i18n （x64 与 ARM64）。 |
-| **Phase 2** | **macOS** | **规划中** — 复用共享界面、`WardType.Core` 与内置快捷 PIN 解锁，接入 `NSRunningApplication`（Bundle ID / 应用名称）、Accessibility API（窗口标题读取与键盘注入）、全局快捷键、辅助功能权限恢复引导与 `.app` 发行包。 |
+| **Phase 2** | **macOS** | **已实现** — 原生集成 `NSWorkspace` / `NSRunningApplication`（Bundle ID、应用名、原生应用图标 PNG 与窗口焦点恢复）、Accessibility API（`AXUIElement` 焦点窗口标题读取与一键授权引导）、`CGWindowListCopyWindowInfo` 按住拖动探测、`CGEvent` Unicode 自动填充与物理键鼠干预实时中止、Carbon `RegisterEventHotKey` 全局热键、`CGSession` 锁屏/休眠自动锁定、`codesign` 核心签名校验，以及 Apple Silicon (`macos-arm64`) & Intel (`macos-x64`) 的 `.app` / `.dmg` / `.zip` 自动发布流水线。 |
 | **Phase 3** | **Linux** | **规划中** — 率先发布跨平台保管库管理与快捷搜索能力；按 X11 与各主流 Wayland 合成器环境分阶段验证全局热键、活动窗口识别与输入注入支持范围。 |
 
 ---

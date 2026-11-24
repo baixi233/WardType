@@ -13,7 +13,9 @@ namespace WardType.App;
 /// </summary>
 public static class Program
 {
-    private const string MutexName = @"Local\WardType.Desktop";
+    private static readonly string MutexName = OperatingSystem.IsWindows()
+        ? @"Local\WardType.Desktop"
+        : "WardType.Desktop";
     private const string ActivationPipeName = "WardType.Desktop.Activate.v1";
 
     public static event Action? ActivateExistingWindowRequested;

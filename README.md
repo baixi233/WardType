@@ -8,7 +8,7 @@
 
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Avalonia UI](https://img.shields.io/badge/Avalonia_UI-11.2-8B5CF6)](https://avaloniaui.net/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(Planned)%20%7C%20Linux%20(Planned)-0EA5E9)](#cross-platform-roadmap)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20(Planned)-0EA5E9)](#cross-platform-roadmap)
 [![Source License: Personal Use](https://img.shields.io/badge/Source%20License-Personal%20Use-10B981.svg)](LICENSE)
 
 [Key Features](#-key-features) · [Screenshots](#-screenshots) · [Desktop Rule Protocol (`wardtype://`)](#-desktop-rule--sync-protocol-wardtype) · [Architecture & Security](#️-architecture--security) · [System Requirements](#-system-requirements--architecture-support) · [Quick Start](#-quick-start) · [Build from Source](#️-build--test-from-source)
@@ -127,7 +127,7 @@ flowchart LR
 
     subgraph OS["OS Integration Layer"]
         Win["Windows (Win32 / SendInput / WTS / Authenticode)"]
-        Mac["macOS (NSWorkspace / Accessibility - Planned)"]
+        Mac["macOS (NSWorkspace / Accessibility / CGEvent / Carbon / codesign)"]
         Linux["Linux (X11 / Wayland - Planned)"]
     end
 
@@ -139,8 +139,8 @@ flowchart LR
 ### Security Boundaries (see [SECURITY.md](SECURITY.md))
 - **Zero Master Password Disk Persistence by Default**: Master passwords are passed exclusively to the local official Bitwarden CLI via scrubbed environment variables to obtain an in-memory session token; locking, OS lock screen, sleep, or inactivity timeout clear the local CLI session.
 - **Focus Re-Verification & Abort Guard**: Follows a strict **Capture → Search → Confirm → Re-Verify & Type** loop, verifying HWND/PID/TID/focus before typing and aborting immediately upon physical mouse or keyboard intervention.
-- **Supply-Chain Verification**: Validates archive byte length, SHA-256 digest, Windows `Bitwarden Inc.` Authenticode signature (when fetched via mirrors), and binary `--version` output before activating a downloaded CLI.
-- **Unified Portable `data/` Directory**: All runtime data (`data/settings.json`, `data/credentials.bin`, `data/quick-pin.bin`, `data/core/*/bw.exe`, `data/vault/data.json`, and optional `data/locales/`) resides cleanly inside a single `data/` folder alongside `WardType.exe` using relative CLI paths—migrating or backing up your setup only requires copying `data/`. Legacy root-level layouts are auto-migrated transparently on startup.
+- **Supply-Chain Verification**: Validates archive byte length, SHA-256 digest, OS publisher code signatures (Windows `Bitwarden Inc.` Authenticode & macOS `codesign` Developer ID when fetched via mirrors), and binary `--version` output before activating a downloaded CLI.
+- **Unified Portable `data/` Directory**: All runtime data (`data/settings.json`, `data/credentials.bin`, `data/quick-pin.bin`, `data/core/*/bw[.exe]`, `data/vault/data.json`, and optional `data/locales/`) resides cleanly inside a single `data/` folder—alongside `WardType.exe` on Windows/portable builds, or in `~/Library/Application Support/WardType/data` when launched from a signed macOS `WardType.app` bundle—using relative CLI paths so backing up or migrating only requires copying `data/`. Legacy root-level layouts are auto-migrated transparently on startup.
 
 ---
 
@@ -151,7 +151,8 @@ flowchart LR
 | **Windows** | **x64 (AMD64)** | **[Windows versions supported by .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)** | ✅ **Full Native Support** (Portable `portable.zip` & Self-Contained `standalone.zip`) |
 | **Windows** | **ARM64** | **Windows 11 ARM64+** | ✅ **Native Client Support** (`win-arm64` native binary; official Bitwarden `bw.exe` runs seamlessly via Windows 11 Prism x64 emulation) |
 | **Windows** | x86 (32-bit) / Win7 / Win8.1 | — | ❌ No WardType release for these platforms |
-| **macOS** | Apple Silicon (`arm64`) / Intel (`x64`) | macOS 15 Sequoia+ | 🗓️ **Phase 2 Planned** (Core & UI built/tested on `macos-latest` CI; `.app` bundle releases will follow native Accessibility integration) |
+| **macOS** | **Apple Silicon (`arm64`)** | **macOS 15 Sequoia+** | ✅ **Full Native Support** (Self-contained `WardType.app` `.dmg` & `.zip`; native NSWorkspace, Accessibility, CGEvent, Carbon Hotkey & `codesign`) |
+| **macOS** | **Intel (`x64`)** | **macOS 15 Sequoia+** | ✅ **Full Native Support** (Self-contained `WardType.app` `.dmg` & `.zip` built on GitHub Actions `macos-latest` with ad-hoc signing) |
 | **Linux** | `x64` / `arm64` | Modern distros (glibc 2.31+) | 🗓️ **Phase 3 Planned** (Core & UI continuously verified on `ubuntu-latest` CI) |
 
 ---
@@ -170,12 +171,12 @@ flowchart LR
 ## 🛠️ Build & Test from Source
 
 ### Prerequisites
-- [Windows versions supported by .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows) (supports `win-x64` and `win-arm64` cross-publishing)
+- [Windows versions supported by .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows) (`win-x64` & `win-arm64`) or macOS 15 Sequoia+ (`osx-arm64` & `osx-x64`)
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 
 ### One-Command Test & Publish
 
-Run the root build script in PowerShell:
+**Windows (PowerShell):**
 
 ```powershell
 # Test and publish Windows x64 (AMD64) portable package
@@ -186,6 +187,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-arm
 
 # Add -SelfContained for a zero-prerequisite standalone executable
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64 -SelfContained
+```
+
+**macOS (Terminal — builds `WardType.app`, `.zip`, and `.dmg` with Retina `.icns`):**
+
+```bash
+# Auto-detect host arch (Apple Silicon osx-arm64 or Intel osx-x64), test & package .app / .dmg / .zip
+./packaging/macos/build-macos.sh
+
+# Explicitly cross-package Apple Silicon or Intel
+./packaging/macos/build-macos.sh --runtime osx-arm64 --output dist/macos
+./packaging/macos/build-macos.sh --runtime osx-x64 --output dist/macos
 ```
 
 The script automatically executes all unit tests and Avalonia Skia Headless UI render tests in `tests/WardType.Tests` before publishing `WardType.exe` and its release ZIP archive.
@@ -199,18 +211,19 @@ dotnet test WardType.sln --configuration Release
 ### Repository Structure
 
 ```text
-├── .github/workflows/ci.yml      # GitHub Actions cross-platform test & Windows x64/ARM64 release workflow
+├── .github/workflows/ci.yml      # GitHub Actions cross-platform test & Windows/macOS (x64 + ARM64) release workflow
 ├── docs/images/                  # Rendered UI screenshots for README
+├── packaging/macos/              # macOS .app bundle packager (build-macos.sh, Info.plist.template, 1024px brand PNG)
 ├── src/
 │   ├── WardType.Core/           # Platform-independent core (Vault, URI rules, Ranker, TOTP, Security, i18n, CoreManager)
-│   └── WardType.App/            # Avalonia 11 desktop UI and OS platform integrations
+│   └── WardType.App/            # Avalonia 11 desktop UI and OS platform integrations (Windows Win32 & macOS Cocoa/AX/CGEvent/Carbon)
 ├── tests/
 │   └── WardType.Tests/          # xUnit unit tests, dual-device sync simulation & Headless UI render verification
 ├── Directory.Build.props         # Shared build properties and version metadata
 ├── SECURITY.md                   # Security architecture & vulnerability disclosure policy
 ├── CONTRIBUTING.md               # Contribution & single-language pack translation guide
 ├── WardType.sln                 # .NET solution file
-└── build.ps1                     # Automated test and single-file release build script
+└── build.ps1                     # Automated Windows test and single-file release build script
 ```
 
 ---
@@ -220,7 +233,7 @@ dotnet test WardType.sln --configuration Release
 | Phase | Platform | Status & Milestones |
 | :--- | :--- | :--- |
 | **Phase 1** | **Windows** | **Implemented** — Modern Avalonia Master-Detail shell (Light/Dark), Spotlight Quick Access, Drag-to-Detect window probing (including UWP unwrapping), `wardtype://` exact & regex sync, dual-device merge & conflict guard, custom fields (`{FIELD:Name}`), folders & auto-sync, standalone Password/Passphrase Generator, interactive hotkey recorder, built-in Quick PIN, single-language pack i18n (x64 & ARM64). |
-| **Phase 2** | **macOS** | **Planned** — Reuses shared UI, `WardType.Core`, and built-in Quick PIN; integrates `NSRunningApplication` (Bundle ID / App Name), Accessibility API (window title & keystroke injection), global hotkeys, permission recovery guidance, and `.app` bundle releases. |
+| **Phase 2** | **macOS** | **Implemented** — Native `NSWorkspace` / `NSRunningApplication` (Bundle ID, App Name, native app icon PNG & focus restoration), Accessibility API (`AXUIElement`) focused window title reading & one-click permission guidance, `CGWindowListCopyWindowInfo` Drag-to-Detect cursor probing, `CGEvent` Unicode Auto-Type with live physical-interruption abort guard, Carbon `RegisterEventHotKey` global shortcuts, `CGSession` screen-lock & sleep auto-lock, `codesign` CLI verification, and automated `.app` / `.dmg` / `.zip` releases for Apple Silicon (`macos-arm64`) & Intel (`macos-x64`). |
 | **Phase 3** | **Linux** | **Planned** — Delivers cross-platform vault browser & quick search first, followed by phased X11 / Wayland global hotkey, active window identification, and keystroke injection support. |
 
 ---

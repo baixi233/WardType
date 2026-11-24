@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using WardType.App.Platform;
+using WardType.App.Platform.MacOS;
 using WardType.App.Platform.Windows;
 using WardType.App.UI;
 using WardType.Core.AutoType;
@@ -162,6 +163,8 @@ public sealed class AppController : IDisposable
         sb.AppendLine($"OS: {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})");
         sb.AppendLine($"Runtime: {RuntimeInformation.FrameworkDescription}");
         sb.AppendLine($"Elevated: {StartupAndElevationService.IsRunningAsAdministrator}");
+        if (OperatingSystem.IsMacOS())
+            sb.AppendLine($"MacAccessibilityTrusted: {MacOsWindowPlatform.IsAccessibilityTrusted()}");
         sb.AppendLine($"AutoStart: {StartupAndElevationService.IsAutoStartEnabled()}");
         sb.AppendLine($"Language: config={Preferences.Language}, active={I18n.ActiveCode}");
         sb.AppendLine($"ThemeMode: {Preferences.ThemeMode} (isDark={UiPalette.IsDarkMode})");

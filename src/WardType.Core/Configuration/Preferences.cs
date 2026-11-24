@@ -86,10 +86,28 @@ public sealed class Preferences
     }
 
     /// <summary>
-    /// Unified portable data directory (<see cref="AppDirectory"/>\data) storing settings.json,
-    /// credentials.bin, quick-pin.bin, core/, vault/, and optional locales/.
+    /// Unified portable data directory storing settings.json, credentials.bin, quick-pin.bin,
+    /// core/, vault/, and optional locales/:
+    /// - Windows / Linux / standalone binary: <c>&lt;AppDirectory&gt;/data</c>
+    /// - macOS <c>.app</c> bundle (<c>.../WardType.app/Contents/MacOS</c>):
+    ///   <c>~/Library/Application Support/WardType/data</c> (keeps the signed .app bundle immutable).
     /// </summary>
-    public static string DataDirectory => Path.Combine(AppDirectory, "data");
+    public static string DataDirectory => ResolveDataDirectory(AppDirectory, OperatingSystem.IsMacOS());
+
+    public static string ResolveDataDirectory(string appDir, bool isMacOs, string? userHomeDir = null)
+    {
+        string normalized = appDir.Replace('\\', '/').TrimEnd('/');
+        if (isMacOs && normalized.EndsWith(".app/Contents/MacOS", StringComparison.OrdinalIgnoreCase))
+        {
+            string home = !string.IsNullOrWhiteSpace(userHomeDir)
+                ? userHomeDir
+                : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!string.IsNullOrWhiteSpace(home))
+                return Path.Combine(home, "Library", "Application Support", "WardType", "data");
+        }
+
+        return Path.Combine(appDir, "data");
+    }
 
     public static string CliDataDirectory => Path.Combine(DataDirectory, "vault");
 
@@ -314,13 +332,14 @@ public sealed class Preferences
             StringComparer.OrdinalIgnoreCase);
     }
 
-    public static string FormatHotkey(HotkeyModifiers modifiers, uint virtualKey)
+    public static string FormatHotkey(HotkeyModifiers modifiers, uint virtualKey, bool? macStyle = null)
     {
+        bool useMacNames = macStyle ?? OperatingSystem.IsMacOS();
         var parts = new List<string>(5);
         if (modifiers.HasFlag(HotkeyModifiers.Control)) parts.Add("Ctrl");
-        if (modifiers.HasFlag(HotkeyModifiers.Alt)) parts.Add("Alt");
+        if (modifiers.HasFlag(HotkeyModifiers.Alt)) parts.Add(useMacNames ? "Option" : "Alt");
         if (modifiers.HasFlag(HotkeyModifiers.Shift)) parts.Add("Shift");
-        if (modifiers.HasFlag(HotkeyModifiers.Win)) parts.Add("Win");
+        if (modifiers.HasFlag(HotkeyModifiers.Win)) parts.Add(useMacNames ? "Cmd" : "Win");
         parts.Add(VirtualKeyName(virtualKey));
         return string.Join(" + ", parts);
     }
