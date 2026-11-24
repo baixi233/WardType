@@ -95,4 +95,72 @@ public sealed class I18nLanguagePackTests
                 Directory.Delete(tempLocalesDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void External_Locales_Files_Override_BuiltIn_Four_Languages_Partially_Or_Fully()
+    {
+        string tempLocalesDir = Path.Combine(Path.GetTempPath(), "vt-locales-override-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempLocalesDir);
+        try
+        {
+            I18n.ResetToBuiltInPacks();
+
+            // 1. Partial override of built-in zh-CN without specifying "name"
+            File.WriteAllText(Path.Combine(tempLocalesDir, "zh-CN.json"), """
+            {
+              "code": "zh-CN",
+              "translations": {
+                "保管库": "我的密码箱"
+              }
+            }
+            """, new UTF8Encoding(false));
+
+            // 2. Partial override of built-in en-US using English key directly ("Vault")
+            File.WriteAllText(Path.Combine(tempLocalesDir, "en-US.json"), """
+            {
+              "code": "en-US",
+              "translations": {
+                "Vault": "My Secrets"
+              }
+            }
+            """, new UTF8Encoding(false));
+
+            // 3. Partial override of built-in ja-JP
+            File.WriteAllText(Path.Combine(tempLocalesDir, "ja-JP.json"), """
+            {
+              "code": "ja-JP",
+              "translations": {
+                "保管库": "マイ金庫"
+              }
+            }
+            """, new UTF8Encoding(false));
+
+            int loaded = I18n.LoadExternalLanguagePacks(tempLocalesDir, notify: false);
+            Assert.Equal(3, loaded);
+
+            // Verify zh-CN override + fallback to built-in for untouched keys + preserved display name
+            I18n.Configure(I18n.ZhCnCode);
+            Assert.Equal("我的密码箱", I18n.S("保管库", "Vault"));
+            Assert.Equal("核心管理", I18n.S("核心管理", "Core CLI"));
+            var zhOpt = I18n.GetSupportedOptions().First(o => o.Code == I18n.ZhCnCode);
+            Assert.Contains("简体中文", zhOpt.NativeLabel);
+
+            // Verify en-US override via English key + built-in fallback
+            I18n.Configure(I18n.EnUsCode);
+            Assert.Equal("My Secrets", I18n.S("保管库", "Vault"));
+            Assert.Equal("Core CLI", I18n.S("核心管理", "Core CLI"));
+
+            // Verify ja-JP override + built-in fallback
+            I18n.Configure(I18n.JaJpCode);
+            Assert.Equal("マイ金庫", I18n.S("保管库", "Vault"));
+            Assert.Equal("コア管理 (CLI)", I18n.S("核心管理", "Core CLI"));
+        }
+        finally
+        {
+            I18n.ResetToBuiltInPacks();
+            I18n.Configure(I18n.ZhCnCode);
+            if (Directory.Exists(tempLocalesDir))
+                Directory.Delete(tempLocalesDir, recursive: true);
+        }
+    }
 }

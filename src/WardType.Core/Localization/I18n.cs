@@ -285,25 +285,33 @@ public static class I18n
 
     /// <summary>
     /// Registers or merges a single-language pack in memory.
+    /// External packs with a built-in code (e.g. zh-CN, zh-TW, en-US, ja-JP) cleanly override matching keys
+    /// whether keyed by Chinese source string or English string, while keeping unspecified keys on built-in defaults.
     /// </summary>
     public static void RegisterLanguagePack(LocalePack pack)
     {
         if (pack == null || string.IsNullOrWhiteSpace(pack.Code))
             throw new ArgumentException("Language pack code cannot be empty.", nameof(pack));
 
-        string code = pack.Code.Trim().Replace('_', '-');
-        string name = string.IsNullOrWhiteSpace(pack.Name) ? code : pack.Name.Trim();
+        string normalized = NormalizeCode(pack.Code);
+        string code = normalized.Equals(AutoCode, StringComparison.OrdinalIgnoreCase)
+            ? pack.Code.Trim().Replace('_', '-')
+            : normalized;
+        string? explicitName = string.IsNullOrWhiteSpace(pack.Name) ? null : pack.Name.Trim();
 
         lock (SyncRoot)
         {
             if (Packs.TryGetValue(code, out var existing))
             {
-                existing.Name = name;
+                if (explicitName != null && !string.Equals(explicitName, code, StringComparison.OrdinalIgnoreCase))
+                    existing.Name = explicitName;
                 existing.IsBuiltIn = existing.IsBuiltIn && pack.IsBuiltIn;
                 foreach (var kv in pack.Translations)
                 {
-                    if (!string.IsNullOrEmpty(kv.Key) && kv.Value != null)
-                        existing.Translations[kv.Key] = kv.Value;
+                    if (string.IsNullOrEmpty(kv.Key) || kv.Value == null) continue;
+                    existing.Translations[kv.Key] = kv.Value;
+                    if (EnToZhKeyMap.TryGetValue(kv.Key, out var canonicalZhKey))
+                        existing.Translations[canonicalZhKey] = kv.Value;
                 }
             }
             else
@@ -311,14 +319,16 @@ public static class I18n
                 var copy = new LocalePack
                 {
                     Code = code,
-                    Name = name,
+                    Name = explicitName ?? code,
                     IsBuiltIn = pack.IsBuiltIn,
                     Translations = new Dictionary<string, string>(StringComparer.Ordinal)
                 };
                 foreach (var kv in pack.Translations)
                 {
-                    if (!string.IsNullOrEmpty(kv.Key) && kv.Value != null)
-                        copy.Translations[kv.Key] = kv.Value;
+                    if (string.IsNullOrEmpty(kv.Key) || kv.Value == null) continue;
+                    copy.Translations[kv.Key] = kv.Value;
+                    if (EnToZhKeyMap.TryGetValue(kv.Key, out var canonicalZhKey))
+                        copy.Translations[canonicalZhKey] = kv.Value;
                 }
                 Packs[code] = copy;
             }
@@ -346,8 +356,6 @@ public static class I18n
 
                 if (string.IsNullOrWhiteSpace(pack.Code))
                     pack.Code = Path.GetFileNameWithoutExtension(file);
-                if (string.IsNullOrWhiteSpace(pack.Name))
-                    pack.Name = pack.Code;
 
                 pack.IsBuiltIn = false;
                 RegisterLanguagePack(pack);
