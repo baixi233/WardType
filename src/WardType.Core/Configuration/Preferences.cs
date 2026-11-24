@@ -15,8 +15,8 @@ public enum HotkeyModifiers : uint
 }
 
 /// <summary>
-/// Persists user settings in %LOCALAPPDATA%/WardType/settings.json while keeping property names
-/// backward-compatible with WardType 0.2.1 (Cli, Server, GitHubMirror, Delay, Bindings).
+/// Persists user settings in portable mode directly inside the executable's directory (settings.json),
+/// keeping all local cache folders (core/, vault/) self-contained alongside WardType.exe.
 /// </summary>
 public sealed class Preferences
 {
@@ -45,8 +45,29 @@ public sealed class Preferences
         set => HotkeyModifiersRaw = (uint)value;
     }
 
-    public static string DataDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WardType");
+    /// <summary>
+    /// Portable base directory resolved to the directory containing the running WardType executable.
+    /// When running under dotnet test / testhost, falls back to <see cref="AppContext.BaseDirectory"/>.
+    /// </summary>
+    public static string DataDirectory
+    {
+        get
+        {
+            string? processPath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(processPath))
+            {
+                string fileName = Path.GetFileNameWithoutExtension(processPath);
+                if (!string.Equals(fileName, "dotnet", StringComparison.OrdinalIgnoreCase) &&
+                    !fileName.StartsWith("testhost", StringComparison.OrdinalIgnoreCase))
+                {
+                    string? exeDir = Path.GetDirectoryName(processPath);
+                    if (!string.IsNullOrEmpty(exeDir))
+                        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(exeDir));
+                }
+            }
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory));
+        }
+    }
 
     public static string CliDataDirectory => Path.Combine(DataDirectory, "vault");
 
@@ -62,7 +83,8 @@ public sealed class Preferences
 
     public static Preferences Load(string? customPath = null)
     {
-        string path = customPath ?? SettingsFilePath;
+        string path = Path.GetFullPath(customPath ?? SettingsFilePath);
+        string baseDir = Path.GetDirectoryName(path) ?? DataDirectory;
         try
         {
             if (File.Exists(path))
@@ -71,6 +93,10 @@ public sealed class Preferences
                 if (loaded != null)
                 {
                     loaded.Normalize();
+                    if (!string.IsNullOrWhiteSpace(loaded.Cli) && !Path.IsPathRooted(loaded.Cli))
+                    {
+                        loaded.Cli = Path.GetFullPath(Path.Combine(baseDir, loaded.Cli));
+                    }
                     return loaded;
                 }
             }
@@ -88,12 +114,32 @@ public sealed class Preferences
     public void Save(string? customPath = null)
     {
         Normalize();
-        string path = customPath ?? SettingsFilePath;
+        string path = Path.GetFullPath(customPath ?? SettingsFilePath);
         string dir = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(dir);
-        string tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(this, JsonOptions), new UTF8Encoding(false));
-        File.Move(tmp, path, overwrite: true);
+
+        // Store managed CLI paths inside the portable directory as relative paths so moving the folder never breaks core config.
+        string? originalCli = Cli;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(originalCli) && Path.IsPathRooted(originalCli))
+            {
+                string fullCli = Path.GetFullPath(originalCli);
+                string dirPrefix = Path.TrimEndingDirectorySeparator(dir) + Path.DirectorySeparatorChar;
+                if (fullCli.StartsWith(dirPrefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                {
+                    Cli = Path.GetRelativePath(dir, fullCli);
+                }
+            }
+
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, JsonOptions), new UTF8Encoding(false));
+            File.Move(tmp, path, overwrite: true);
+        }
+        finally
+        {
+            Cli = originalCli;
+        }
     }
 
     public void Normalize()

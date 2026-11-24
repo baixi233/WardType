@@ -40,3 +40,9 @@ Thumbs.db
 desktop.ini
 *.tmp
 *.bak
+
+# Portable runtime data (if launched directly from root)
+/core/
+/vault/
+/settings.json
+/quick-*.bin

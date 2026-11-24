@@ -154,4 +154,38 @@ public sealed class CandidateRankerAndSecurityTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
         }
     }
+
+    [Fact]
+    public void Preferences_Persists_Managed_Core_As_Portable_Relative_Path()
+    {
+        string portableDirA = Path.Combine(Path.GetTempPath(), "vt-portable-A-" + Guid.NewGuid().ToString("N"));
+        string portableDirB = Path.Combine(Path.GetTempPath(), "vt-portable-B-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(portableDirA);
+        try
+        {
+            string settingsA = Path.Combine(portableDirA, "settings.json");
+            string managedCliA = Path.Combine(portableDirA, "core", "v2026.10.0-abc123def456", "bw.exe");
+
+            var prefs = new WardType.Core.Configuration.Preferences { Cli = managedCliA };
+            prefs.Save(settingsA);
+
+            // Raw JSON on disk should hold a portable relative path, not a hardcoded drive path!
+            string rawJson = File.ReadAllText(settingsA);
+            Assert.DoesNotContain(portableDirA.Replace("\\", "\\\\"), rawJson, StringComparison.OrdinalIgnoreCase);
+
+            // Simulate user moving the entire portable folder to a new directory/drive
+            Directory.Move(portableDirA, portableDirB);
+            string settingsB = Path.Combine(portableDirB, "settings.json");
+            var loadedAfterMove = WardType.Core.Configuration.Preferences.Load(settingsB);
+
+            Assert.Equal(
+                Path.Combine(portableDirB, "core", "v2026.10.0-abc123def456", "bw.exe"),
+                loadedAfterMove.Cli);
+        }
+        finally
+        {
+            if (Directory.Exists(portableDirA)) Directory.Delete(portableDirA, true);
+            if (Directory.Exists(portableDirB)) Directory.Delete(portableDirB, true);
+        }
+    }
 }
