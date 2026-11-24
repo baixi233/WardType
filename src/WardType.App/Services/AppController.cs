@@ -1,0 +1,555 @@
+using System.Diagnostics;
+using Avalonia.Controls;
+using Avalonia.Input.Platform;
+using Avalonia.Threading;
+using WardType.App.Platform;
+using WardType.Core.AutoType;
+using WardType.Core.Configuration;
+using WardType.Core.CoreManagement;
+using WardType.Core.Models;
+using WardType.Core.Platform;
+using WardType.Core.Rules;
+using WardType.Core.Security;
+using WardType.Core.Vault;
+
+namespace WardType.App.Services;
+
+/// <summary>
+/// Central application coordinator managing vault session lifecycle, idle/system-lock auto-locking,
+/// global hotkey registration, Quick Unlock enrollment, and serialized async vault/Auto-Type operations.
+/// </summary>
+public sealed class AppController : IDisposable
+{
+    public Preferences Preferences { get; }
+    public QuickUnlockStore QuickUnlock { get; }
+    public PlatformServices Platform { get; }
+    public ClipboardGuard ClipboardGuard { get; } = new();
+
+    private IVault _vault;
+    private string? _cliPath;
+    private Version? _coreVersion;
+    private VaultStatus _accountStatus = VaultStatus.Unknown;
+    private readonly List<LoginSummary> _entries = new();
+    private readonly Stopwatch _activityWatch = Stopwatch.StartNew();
+    private readonly DispatcherTimer _idleTimer;
+    private CancellationTokenSource _vaultLifetime = new();
+    private bool _busy;
+    private bool _disposed;
+    private bool _hotkeyAvailable;
+
+    public event Action? StateChanged;
+    public event Action<string>? StatusMessageChanged;
+    public event Action? VaultLocked;
+    public event Action? QuickAccessRequested;
+
+    public AppController(PlatformServices? customPlatform = null, IVault? customVault = null, Preferences? customPreferences = null)
+    {
+        Preferences = customPreferences ?? Preferences.Load();
+        QuickUnlock = new QuickUnlockStore(Preferences.DataDirectory);
+        Platform = customPlatform ?? PlatformServices.CreateDefault();
+
+        _cliPath = !string.IsNullOrWhiteSpace(Preferences.Cli) && File.Exists(Preferences.Cli)
+            ? Preferences.Cli
+            : BitwardenCliVault.LocateCli();
+
+        _vault = customVault ?? new BitwardenCliVault(_cliPath, Preferences.CliDataDirectory);
+
+        Platform.HotkeyService.HotkeyPressed += () =>
+            Dispatcher.UIThread.Post(() => QuickAccessRequested?.Invoke());
+
+        Platform.SessionMonitor.SessionLockedOrSuspended += () =>
+            Dispatcher.UIThread.Post(() => LockVault("系统锁屏或挂起，保管库已自动锁定。"));
+
+        _idleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _idleTimer.Tick += (_, _) =>
+        {
+            if (_vault.Unlocked && Preferences.AutoLockMinutes > 0 &&
+                _activityWatch.Elapsed >= TimeSpan.FromMinutes(Preferences.AutoLockMinutes))
+            {
+                LockVault("保管库闲置超时，已自动锁定。");
+            }
+        };
+        _idleTimer.Start();
+    }
+
+    public bool IsBusy => _busy;
+    public bool IsUnlocked => _vault.Unlocked;
+    public VaultStatus AccountStatus => _accountStatus;
+    public string? CliPath => _cliPath;
+    public Version? CoreVersion => _coreVersion;
+    public bool HotkeyAvailable => _hotkeyAvailable;
+    public IReadOnlyList<LoginSummary> Entries => _entries;
+
+    public void TouchActivity() => _activityWatch.Restart();
+
+    public void AttachMainWindowHandle(nint hwnd)
+    {
+        Platform.BindMainWindowHandle?.Invoke(hwnd);
+        _hotkeyAvailable = Platform.HotkeyService.TryRegister(Preferences.Modifiers, Preferences.HotkeyVirtualKey);
+        StateChanged?.Invoke();
+    }
+
+    public bool TryChangeGlobalHotkey(HotkeyModifiers modifiers, uint virtualKey)
+    {
+        if (modifiers == HotkeyModifiers.None || virtualKey == 0)
+            return false;
+
+        if (!Platform.HotkeyService.TryRegister(modifiers, virtualKey))
+        {
+            // Previous hotkey was automatically restored by Win32HotkeyAndSessionService
+            _hotkeyAvailable = Platform.HotkeyService.IsRegistered;
+            StateChanged?.Invoke();
+            return false;
+        }
+
+        Preferences.Modifiers = modifiers;
+        Preferences.HotkeyVirtualKey = virtualKey;
+        Preferences.HotkeyLabel = Preferences.FormatHotkey(modifiers, virtualKey);
+        Preferences.Save();
+        _hotkeyAvailable = true;
+        ReportStatus($"全局快捷键已更新为 {Preferences.HotkeyLabel}。");
+        StateChanged?.Invoke();
+        return true;
+    }
+
+    public async Task InitializeStatusAsync()
+    {
+        if (string.IsNullOrEmpty(_cliPath))
+        {
+            _accountStatus = VaultStatus.Unknown;
+            ReportStatus("首次使用：请前往「核心管理」一键下载或选择本地 bw.exe。");
+            StateChanged?.Invoke();
+            return;
+        }
+
+        await RunExclusiveAsync(async token =>
+        {
+            if (_vault is BitwardenCliVault cliVault && _coreVersion == null)
+            {
+                try { _coreVersion = await cliVault.GetVersionAsync(token); }
+                catch { }
+            }
+
+            _accountStatus = await _vault.StatusAsync(token);
+            ReportStatus(_accountStatus == VaultStatus.SignedOut
+                ? "核心就绪。点击「连接账号」通过官方 CLI 完成首次登录。"
+                : "账号已连接，解锁后即可搜索和快捷填充。");
+        });
+    }
+
+    public async Task SignInFlowAsync()
+    {
+        await RunExclusiveAsync(async token =>
+        {
+            await _vault.SetServerAsync(Preferences.Server, token);
+            ReportStatus("请在弹出的官方 Bitwarden CLI 终端窗口完成登录…");
+            await _vault.SignInAsync(token);
+            _accountStatus = await _vault.StatusAsync(token);
+            ReportStatus(_accountStatus == VaultStatus.SignedIn
+                ? "登录成功！请解锁保管库。"
+                : "登录尚未完成。");
+        });
+    }
+
+    public async Task<bool> UnlockWithMasterPasswordAsync(string masterPassword)
+    {
+        bool ok = false;
+        await RunExclusiveAsync(async token =>
+        {
+            await _vault.UnlockAsync(masterPassword, token);
+            _accountStatus = VaultStatus.SignedIn;
+            try
+            {
+                await ReloadVaultEntriesCoreAsync(token);
+            }
+            catch
+            {
+                _vault.Lock();
+                throw;
+            }
+
+            string? session = _vault.ExportSessionKey();
+            if (!string.IsNullOrEmpty(session))
+                QuickUnlock.RefreshWrappedSessionsIfPresent(session!);
+
+            ok = true;
+            ReportStatus($"保管库已解锁（共 {_entries.Count} 条登录记录）。");
+        });
+        return ok;
+    }
+
+    public async Task<bool> UnlockWithPinAsync(string pin)
+    {
+        bool ok = false;
+        await RunExclusiveAsync(async token =>
+        {
+            string sessionKey;
+            try
+            {
+                sessionKey = QuickUnlock.UnlockWithPin(pin);
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new VaultException(ex.Message);
+            }
+
+            await _vault.UnlockWithSessionAsync(sessionKey, token);
+            _accountStatus = VaultStatus.SignedIn;
+            await ReloadVaultEntriesCoreAsync(token);
+            ok = true;
+            ReportStatus("已通过快捷 PIN 解锁保管库。");
+        });
+        return ok;
+    }
+
+    public async Task<bool> UnlockWithBiometricAsync()
+    {
+        bool ok = false;
+        await RunExclusiveAsync(async token =>
+        {
+            if (!QuickUnlock.HasBiometricConfigured)
+                throw new VaultException("尚未开启 Windows Hello 快捷解锁。");
+
+            ReportStatus("正在请求 Windows Hello 身份验证…");
+            bool verified = await Platform.BiometricConsent.RequestConsentAsync("验证身份以解锁 WardType 保管库", token);
+            if (!verified)
+                throw new VaultException("Windows Hello 验证已取消或未通过。");
+
+            string sessionKey = QuickUnlock.ReadBiometricSessionAfterConsent();
+            await _vault.UnlockWithSessionAsync(sessionKey, token);
+            _accountStatus = VaultStatus.SignedIn;
+            await ReloadVaultEntriesCoreAsync(token);
+            ok = true;
+            ReportStatus("已通过 Windows Hello 解锁保管库。");
+        });
+        return ok;
+    }
+
+    public void EnrollQuickPin(string pin)
+    {
+        string? session = _vault.ExportSessionKey()
+            ?? throw new VaultException("请先解锁保管库，再设置快捷 PIN。");
+        QuickUnlock.EnrollPin(pin, session);
+        ReportStatus("本地快捷 PIN 已启用。");
+        StateChanged?.Invoke();
+    }
+
+    public async Task<bool> EnrollBiometricAsync()
+    {
+        string? session = _vault.ExportSessionKey()
+            ?? throw new VaultException("请先解锁保管库，再开启 Windows Hello。");
+
+        bool ok = false;
+        await RunExclusiveAsync(async token =>
+        {
+            bool available = await Platform.BiometricConsent.CheckAvailabilityAsync(token);
+            if (!available)
+                throw new VaultException("当前设备未配置可用的 Windows Hello。");
+
+            bool verified = await Platform.BiometricConsent.RequestConsentAsync("确认开启 WardType 的 Windows Hello 快捷解锁", token);
+            if (!verified)
+                throw new VaultException("未完成 Windows Hello 验证。");
+
+            QuickUnlock.EnrollBiometricSession(session);
+            ok = true;
+            ReportStatus("Windows Hello 快捷解锁已开启。");
+        });
+        return ok;
+    }
+
+    public void LockVault(string reason = "保管库已锁定。", IClipboard? clipboardToScrub = null)
+    {
+        var prior = _vaultLifetime;
+        _vaultLifetime = new CancellationTokenSource();
+        prior.Cancel();
+        prior.Dispose();
+
+        _vault.Lock();
+        _entries.Clear();
+        if (clipboardToScrub != null)
+            _ = ClipboardGuard.ScrubImmediatelyAsync(clipboardToScrub);
+
+        ReportStatus(reason);
+        VaultLocked?.Invoke();
+        StateChanged?.Invoke();
+    }
+
+    public async Task LogoutAsync()
+    {
+        LockVault("正在退出账号…");
+        await RunExclusiveAsync(async token =>
+        {
+            await _vault.LogoutAsync(token);
+            _accountStatus = VaultStatus.SignedOut;
+            Preferences.Bindings.Clear();
+            Preferences.Save();
+            QuickUnlock.ClearAll();
+            ReportStatus("已退出当前 Bitwarden 账号。");
+        });
+    }
+
+    public async Task SyncVaultAsync()
+    {
+        await RunExclusiveAsync(async token =>
+        {
+            ReportStatus("正在与服务器同步保管库…");
+            await _vault.SyncAsync(token);
+            await ReloadVaultEntriesCoreAsync(token);
+            ReportStatus($"同步完成（共 {_entries.Count} 条登录记录）。");
+        });
+    }
+
+    public async Task<LoginDetails?> LoadLoginDetailsAsync(string id)
+    {
+        if (_disposed || !_vault.Unlocked) return null;
+        TouchActivity();
+        CancellationToken token = _vaultLifetime.Token;
+        try
+        {
+            return await _vault.GetLoginAsync(id, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+                ReportStatus(ex.Message);
+            return null;
+        }
+    }
+
+    public async Task<LoginDetails?> SaveLoginDetailsAsync(string? id, LoginDetails details, string? expectedRevisionDate)
+    {
+        LoginDetails? saved = null;
+        await RunExclusiveAsync(async token =>
+        {
+            ReportStatus("正在加密保存条目…");
+            saved = await _vault.SaveAsync(id, details, expectedRevisionDate, token);
+            await ReloadVaultEntriesCoreAsync(token);
+            ReportStatus("条目已保存到保管库。");
+        });
+        return saved;
+    }
+
+    public async Task<LoginDetails?> MutateDesktopRulesAsync(
+        string entryId,
+        IReadOnlyList<DesktopUriRule> toAdd,
+        IReadOnlyList<string> rawUrisToRemove)
+    {
+        LoginDetails? updated = null;
+        await RunExclusiveAsync(async token =>
+        {
+            ReportStatus("正在同步最新条目并合并桌面规则…");
+            updated = await _vault.MutateDesktopRulesAsync(entryId, toAdd, rawUrisToRemove, token);
+            await ReloadVaultEntriesCoreAsync(token);
+            ReportStatus("桌面匹配规则已更新并同步。");
+        });
+        return updated;
+    }
+
+    public async Task TrashEntryAsync(LoginSummary entry)
+    {
+        await RunExclusiveAsync(async token =>
+        {
+            await _vault.TrashAsync(entry.Id, token);
+            _entries.RemoveAll(x => x.Id == entry.Id);
+            ReportStatus($"已将「{entry.Name}」移至回收站。");
+        });
+    }
+
+    public async Task ActivateCoreAsync(string exePath, Version? expectedVersion)
+    {
+        string expectedName = BitwardenCliVault.CliExecutableName;
+        if (!File.Exists(exePath) || !string.Equals(Path.GetFileName(exePath), expectedName, StringComparison.OrdinalIgnoreCase))
+            throw new CoreException($"请选择有效的 {expectedName} 文件。");
+
+        var candidateVault = new BitwardenCliVault(exePath, Preferences.CliDataDirectory);
+        Version actualVersion;
+        VaultStatus nextStatus;
+        try
+        {
+            actualVersion = await candidateVault.GetVersionAsync(_vaultLifetime.Token);
+            if (expectedVersion != null && actualVersion != expectedVersion)
+                throw new CoreException("核心报告的版本与 GitHub 发布版本不一致，已拒绝启用。");
+
+            nextStatus = await candidateVault.StatusAsync(_vaultLifetime.Token);
+        }
+        catch
+        {
+            candidateVault.Dispose();
+            throw;
+        }
+
+        string? previousCli = Preferences.Cli;
+        Preferences.Cli = exePath;
+        try
+        {
+            Preferences.Save();
+        }
+        catch
+        {
+            Preferences.Cli = previousCli;
+            candidateVault.Dispose();
+            throw;
+        }
+
+        var oldVault = _vault;
+        _entries.Clear();
+        _vault = candidateVault;
+        oldVault.Dispose();
+
+        _cliPath = exePath;
+        _coreVersion = actualVersion;
+        _accountStatus = nextStatus;
+        ReportStatus($"已启用 Bitwarden CLI v{actualVersion}。");
+        StateChanged?.Invoke();
+    }
+
+    public void RebuildVaultForSettings()
+    {
+        if (_vault is BitwardenCliVault && !_vault.Unlocked)
+        {
+            var old = _vault;
+            _vault = new BitwardenCliVault(_cliPath, Preferences.CliDataDirectory);
+            old.Dispose();
+        }
+    }
+
+    public async Task<bool> PerformAutoTypeAsync(
+        CapturedWindowTarget target,
+        RankedCandidate candidate,
+        FillPreset preset,
+        bool rememberLocalExe,
+        nint? pickerHwnd,
+        CancellationToken externalCancel)
+    {
+        bool succeeded = false;
+        await RunExclusiveAsync(async token =>
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, externalCancel);
+            CancellationToken ct = linked.Token;
+
+            string username = string.Empty;
+            string password = string.Empty;
+
+            if (preset != FillPreset.TotpOnly)
+            {
+                var details = await _vault.GetLoginAsync(candidate.Entry.Id, ct);
+                username = details.Username;
+                password = details.Password;
+            }
+
+            var steps = await AutoTypeSequence.CompileAsync(
+                preset,
+                candidate.CustomSequence,
+                Preferences.AutoSubmitEnter,
+                new ResolvedCredentials(
+                    username,
+                    password,
+                    t => _vault.GetTotpAsync(candidate.Entry.Id, t)),
+                ct);
+
+            ct.ThrowIfCancellationRequested();
+            if (!Platform.WindowPlatform.RestoreTargetWindow(target, pickerHwnd))
+                throw new AutoTypeException("无法切回原目标窗口，请将光标重新放回输入框后再试。");
+
+            await Task.Delay(40, ct);
+            await Platform.AutoTypeInjector.ExecuteAsync(
+                target,
+                steps,
+                new AutoTypeExecutionOptions(
+                    TabDelayMs: Preferences.Delay,
+                    KeyPressIntervalMs: Preferences.KeyPressIntervalMs,
+                    AbortOnUserInput: true),
+                ct);
+
+            if (rememberLocalExe && !target.Context.IsBrowser && !string.IsNullOrWhiteSpace(target.Context.ExecutablePath))
+            {
+                Preferences.Bindings[target.Context.ExecutablePath] = candidate.Entry.Id;
+                try { Preferences.Save(); } catch { }
+            }
+
+            succeeded = true;
+            ReportStatus($"已完成向「{target.DisplayApp}」的自动填充。");
+        });
+        return succeeded;
+    }
+
+    public async Task RunExclusiveAsync(Func<CancellationToken, Task> action, bool silentStatus = false)
+    {
+        if (_busy || _disposed) return;
+        _busy = true;
+        TouchActivity();
+        if (!silentStatus) ReportStatus("处理中…");
+        StateChanged?.Invoke();
+
+        CancellationToken token = _vaultLifetime.Token;
+        try
+        {
+            await action(token);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!token.IsCancellationRequested)
+                ReportStatus("操作已取消或超时。");
+        }
+        catch (ConcurrencyConflictException conflict)
+        {
+            ReportStatus(conflict.Message);
+        }
+        catch (VaultException vex)
+        {
+            if (!token.IsCancellationRequested)
+                ReportStatus(vex.Message);
+        }
+        catch (AutoTypeException aex)
+        {
+            if (!token.IsCancellationRequested)
+                ReportStatus(aex.Message);
+        }
+        catch (CoreException cex)
+        {
+            if (!token.IsCancellationRequested)
+                ReportStatus(cex.Message);
+        }
+        catch (HttpRequestException)
+        {
+            if (!token.IsCancellationRequested)
+                ReportStatus("网络连接失败，请检查网络或加速地址配置。");
+        }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+                ReportStatus($"操作未能完成：{ex.Message}");
+        }
+        finally
+        {
+            _busy = false;
+            if (!_disposed) StateChanged?.Invoke();
+        }
+    }
+
+    public void ReportStatus(string message) => StatusMessageChanged?.Invoke(message);
+
+    private async Task ReloadVaultEntriesCoreAsync(CancellationToken token)
+    {
+        var list = await _vault.ListAsync(token);
+        token.ThrowIfCancellationRequested();
+        _entries.Clear();
+        _entries.AddRange(list);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _idleTimer.Stop();
+        _vaultLifetime.Cancel();
+        _vaultLifetime.Dispose();
+        _vault.Dispose();
+        ClipboardGuard.Dispose();
+        Platform.Dispose();
+    }
+}

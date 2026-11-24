@@ -1,0 +1,461 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using WardType.Core.Models;
+using WardType.Core.Platform;
+
+namespace WardType.Core.CoreManagement;
+
+public sealed record CoreRelease
+{
+    public required Version Version { get; init; }
+    public required Uri Download { get; init; }
+    public required string Digest { get; init; }
+    public required long Size { get; init; }
+    public required string PlatformLabel { get; init; }
+    public bool FromMirror { get; init; }
+
+    public string DisplayLabel =>
+        string.Format(CultureInfo.InvariantCulture, "v{0}  ·  {1}  ·  {2:0.0} MiB", Version, PlatformLabel, Size / 1048576d);
+
+    public override string ToString() => DisplayLabel;
+}
+
+public sealed record InstalledCore
+{
+    public required Version Version { get; init; }
+    public required string FilePath { get; init; }
+    public override string ToString() => $"Bitwarden CLI v{Version}";
+}
+
+/// <summary>
+/// Downloads, verifies, and manages official Bitwarden CLI distributions from GitHub Releases:
+/// - Selects the platform-appropriate archive (Windows x64, macOS x64/arm64, Linux x64).
+/// - Supports optional HTTPS acceleration mirrors with automatic fallback to direct GitHub.
+/// - Enforces strict byte-length limits, SHA-256 archive verification, and OS publisher signature checks.
+/// </summary>
+public static class CoreManager
+{
+    private const string ReleaseApi = "https://api.github.com/repos/bitwarden/clients/releases?per_page=40";
+    private const string ReleaseDownloads = "https://github.com/bitwarden/clients/releases/download/";
+    private const int MaxApiBytes = 24 * 1024 * 1024;
+    private const int MaxArchiveBytes = 160 * 1024 * 1024;
+    private const int MaxExecutableBytes = 384 * 1024 * 1024;
+
+    private static readonly Regex StableTag = new(@"\Acli-v([0-9]+\.[0-9]+\.[0-9]+)\z", RegexOptions.CultureInvariant);
+    private static readonly Regex AssetDigest = new(@"\Asha256:([0-9a-fA-F]{64})\z", RegexOptions.CultureInvariant);
+    private static readonly Regex CoreFolder = new(@"\Av([0-9]+\.[0-9]+\.[0-9]+)-[0-9a-f]{12}\z", RegexOptions.CultureInvariant);
+
+    public static (string AssetPrefix, string ExecutableName, string PlatformLabel) GetPlatformPackageSpec()
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            return ("bw-oss-windows-", "bw.exe", "Windows x64");
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+            return (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "bw-oss-macos-arm64-" : "bw-oss-macos-", "bw", "macOS");
+        return ("bw-oss-linux-", "bw", "Linux x64");
+    }
+
+    public static List<InstalledCore> GetInstalled(string rootDirectory)
+    {
+        var found = new List<InstalledCore>();
+        if (!Directory.Exists(rootDirectory)) return found;
+
+        string exeName = GetPlatformPackageSpec().ExecutableName;
+        foreach (var dir in new DirectoryInfo(rootDirectory).EnumerateDirectories())
+        {
+            if ((dir.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+            var match = CoreFolder.Match(dir.Name);
+            string exePath = Path.Combine(dir.FullName, exeName);
+            if (match.Success && Version.TryParse(match.Groups[1].Value, out var ver) && File.Exists(exePath))
+            {
+                found.Add(new InstalledCore { Version = ver, FilePath = exePath });
+            }
+        }
+
+        return found.OrderByDescending(x => x.Version).ToList();
+    }
+
+    public static async Task<List<CoreRelease>> GetReleasesAsync(
+        string? mirror,
+        Action<string>? statusCallback,
+        CancellationToken token,
+        HttpClient? customClient = null)
+    {
+        bool ownsClient = customClient == null;
+        var client = customClient ?? CreateHttpClient();
+        try
+        {
+            client.MaxResponseContentBufferSize = MaxApiBytes;
+            var official = new Uri(ReleaseApi);
+            CoreException? mirrorError = null;
+            string normalizedMirror = string.IsNullOrWhiteSpace(mirror) ? string.Empty : NormalizeMirror(mirror!);
+
+            if (!string.IsNullOrEmpty(normalizedMirror))
+            {
+                statusCallback?.Invoke("正在通过 GitHub 加速地址查询 CLI 版本…");
+                try
+                {
+                    return await ReadReleaseFeedAsync(client, BuildMirrorUri(normalizedMirror, official), mirrored: true, token);
+                }
+                catch (CoreException ex)
+                {
+                    mirrorError = ex;
+                }
+            }
+
+            token.ThrowIfCancellationRequested();
+            statusCallback?.Invoke(mirrorError == null
+                ? "正在直连 GitHub 查询 CLI 版本…"
+                : "加速查询失败，正在自动回退直连 GitHub…");
+
+            try
+            {
+                return await ReadReleaseFeedAsync(client, official, mirrored: false, token);
+            }
+            catch (CoreException ex)
+            {
+                if (mirrorError == null)
+                    throw new CoreException($"GitHub 直连失败：{ex.Message}");
+                throw new CoreException($"加速查询失败（{mirrorError.Message}）；回退直连也失败（{ex.Message}）。");
+            }
+        }
+        finally
+        {
+            if (ownsClient) client.Dispose();
+        }
+    }
+
+    public static List<CoreRelease> ParseReleases(string json, string? assetPrefixOverride = null, string? labelOverride = null)
+    {
+        JsonArray? array;
+        try
+        {
+            array = JsonNode.Parse(json) as JsonArray;
+        }
+        catch (JsonException)
+        {
+            throw new CoreException("返回内容不是有效的 GitHub Release JSON。");
+        }
+
+        if (array == null)
+            throw new CoreException("无法读取 GitHub 版本列表。");
+
+        var spec = GetPlatformPackageSpec();
+        string prefix = assetPrefixOverride ?? spec.AssetPrefix;
+        string label = labelOverride ?? spec.PlatformLabel;
+
+        var results = new List<CoreRelease>();
+        foreach (var node in array)
+        {
+            if (node is not JsonObject item) continue;
+            string tag = item["tag_name"]?.GetValue<string>() ?? string.Empty;
+            var match = StableTag.Match(tag);
+            if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var version)) continue;
+            if (item["draft"]?.GetValue<bool>() != false || item["prerelease"]?.GetValue<bool>() != false) continue;
+
+            if (item["assets"] is not JsonArray assets) continue;
+            string verToken = match.Groups[1].Value;
+            string expectedAssetName = $"{prefix}{verToken}.zip";
+            string fallbackAssetName = prefix == "bw-oss-macos-arm64-" ? $"bw-oss-macos-{verToken}.zip" : expectedAssetName;
+
+            foreach (var assetNode in assets)
+            {
+                if (assetNode is not JsonObject asset) continue;
+                string assetName = asset["name"]?.GetValue<string>() ?? string.Empty;
+                if (!string.Equals(assetName, expectedAssetName, StringComparison.Ordinal) &&
+                    !string.Equals(assetName, fallbackAssetName, StringComparison.Ordinal))
+                    continue;
+
+                string expectedUrl = $"{ReleaseDownloads}{tag}/{assetName}";
+                string downloadUrl = asset["browser_download_url"]?.GetValue<string>() ?? string.Empty;
+                if (!string.Equals(downloadUrl, expectedUrl, StringComparison.Ordinal))
+                    continue;
+
+                string digestRaw = asset["digest"]?.GetValue<string>() ?? string.Empty;
+                var digestMatch = AssetDigest.Match(digestRaw);
+                long size = asset["size"]?.GetValue<long>() ?? 0;
+                if (!digestMatch.Success || size <= 0 || size > MaxArchiveBytes)
+                    continue;
+
+                results.Add(new CoreRelease
+                {
+                    Version = version,
+                    Download = new Uri(expectedUrl),
+                    Digest = digestMatch.Groups[1].Value.ToLowerInvariant(),
+                    Size = size,
+                    PlatformLabel = label
+                });
+                break;
+            }
+        }
+
+        return results.OrderByDescending(r => r.Version).ToList();
+    }
+
+    public static string NormalizeMirror(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        string trimmed = text.Trim();
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
+            !IsSafeHttps(uri) ||
+            uri.Query.Length != 0 ||
+            uri.Fragment.Length != 0)
+        {
+            throw new CoreException("请输入有效的 HTTPS 加速前缀，例如 https://proxy.example.com/ 。");
+        }
+        return uri.AbsoluteUri.TrimEnd('/') + "/";
+    }
+
+    public static Uri BuildMirrorUri(string? mirror, Uri official) =>
+        string.IsNullOrWhiteSpace(mirror) ? official : new Uri(NormalizeMirror(mirror) + official.AbsoluteUri);
+
+    public static async Task<string> InstallAsync(
+        CoreRelease release,
+        string? mirror,
+        string coreDirectory,
+        ICoreSignatureVerifier? signatureVerifier,
+        IProgress<int>? progress,
+        CancellationToken token,
+        HttpClient? customClient = null)
+    {
+        Directory.CreateDirectory(coreDirectory);
+        string stageDir = Path.Combine(coreDirectory, ".download-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stageDir);
+
+        bool ownsClient = customClient == null;
+        var client = customClient ?? CreateHttpClient();
+        try
+        {
+            string archivePath = Path.Combine(stageDir, "bw.zip");
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromMinutes(12));
+
+            Uri targetUri = BuildMirrorUri(mirror, release.Download);
+            await DownloadArchiveAsync(client, targetUri, archivePath, release.Size, progress, deadline.Token);
+
+            bool usedMirror = release.FromMirror || !string.IsNullOrWhiteSpace(mirror);
+            return await Task.Run(
+                () => ExtractAndVerifyArchive(archivePath, release, usedMirror, coreDirectory, signatureVerifier, deadline.Token),
+                deadline.Token);
+        }
+        finally
+        {
+            if (ownsClient) client.Dispose();
+            try { Directory.Delete(stageDir, recursive: true); } catch { }
+        }
+    }
+
+    internal static string ExtractAndVerifyArchive(
+        string archivePath,
+        CoreRelease release,
+        bool verifySignature,
+        string coreDirectory,
+        ICoreSignatureVerifier? signatureVerifier,
+        CancellationToken token)
+    {
+        Directory.CreateDirectory(coreDirectory);
+        string computedHex;
+        using (var input = File.OpenRead(archivePath))
+        {
+            byte[] hash = SHA256.HashData(input);
+            computedHex = Convert.ToHexString(hash).ToLowerInvariant();
+        }
+
+        if (!string.Equals(computedHex, release.Digest, StringComparison.Ordinal))
+            throw new CoreException("核心压缩包 SHA-256 校验不匹配，已拒绝安装。");
+
+        string exeName = GetPlatformPackageSpec().ExecutableName;
+        string location = Path.Combine(coreDirectory, $"v{release.Version}-{computedHex.Substring(0, 12)}");
+        string stagingPayload = Path.Combine(Path.GetDirectoryName(archivePath)!, "payload");
+        Directory.CreateDirectory(stagingPayload);
+        string stagedExe = Path.Combine(stagingPayload, exeName);
+
+        using (var zipStream = File.OpenRead(archivePath))
+        using (var zip = new ZipArchive(zipStream, ZipArchiveMode.Read))
+        {
+            var matches = zip.Entries
+                .Where(e => string.Equals(Path.GetFileName(e.FullName), exeName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            if (matches.Count != 1 || matches[0].Length <= 0 || matches[0].Length > MaxExecutableBytes)
+                throw new CoreException($"压缩包内未找到有效的 {exeName} 可执行文件。");
+
+            using var entryStream = matches[0].Open();
+            using var outStream = new FileStream(stagedExe, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            entryStream.CopyTo(outStream);
+        }
+
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            try
+            {
+                File.SetUnixFileMode(
+                    stagedExe,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
+            }
+            catch { }
+        }
+
+        token.ThrowIfCancellationRequested();
+        if (verifySignature && signatureVerifier != null)
+        {
+            signatureVerifier.VerifyPublisher(stagedExe, token);
+        }
+
+        token.ThrowIfCancellationRequested();
+        string finalExe = Path.Combine(location, exeName);
+        if (!Directory.Exists(location))
+        {
+            Directory.Move(stagingPayload, location);
+        }
+        else
+        {
+            File.Move(stagedExe, finalExe, overwrite: true);
+        }
+
+        return finalExe;
+    }
+
+    private static async Task<List<CoreRelease>> ReadReleaseFeedAsync(
+        HttpClient client,
+        Uri uri,
+        bool mirrored,
+        CancellationToken token)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(14));
+
+        try
+        {
+            Uri current = uri;
+            for (int hop = 0; hop < 5; hop++)
+            {
+                using var resp = await client.GetAsync(current, deadline.Token);
+                int status = (int)resp.StatusCode;
+                if (status is >= 300 and < 400)
+                {
+                    var next = resp.Headers.Location;
+                    if (next == null || !Uri.TryCreate(current, next, out var resolved) || !IsSafeHttps(resolved))
+                        throw new CoreException("版本接口返回了不安全的跳转地址。");
+                    current = resolved;
+                    continue;
+                }
+
+                if (!resp.IsSuccessStatusCode)
+                    throw new CoreException($"HTTP {status}");
+
+                string json = await resp.Content.ReadAsStringAsync(deadline.Token);
+                var parsed = ParseReleases(json);
+                if (parsed.Count == 0)
+                    throw new CoreException("未找到附带 SHA-256 摘要的当前平台稳定版 CLI。");
+
+                return parsed.Select(r => r with { FromMirror = mirrored }).ToList();
+            }
+
+            throw new CoreException("版本查询重定向次数过多。");
+        }
+        catch (OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            throw new CoreException("请求超时");
+        }
+        catch (HttpRequestException)
+        {
+            token.ThrowIfCancellationRequested();
+            throw new CoreException(deadline.IsCancellationRequested ? "请求超时" : "网络连接失败");
+        }
+    }
+
+    private static async Task DownloadArchiveAsync(
+        HttpClient client,
+        Uri uri,
+        string archivePath,
+        long expectedSize,
+        IProgress<int>? progress,
+        CancellationToken token)
+    {
+        Uri current = uri;
+        HttpResponseMessage? response = null;
+        try
+        {
+            for (int hop = 0; hop < 6; hop++)
+            {
+                var candidate = await client.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, token);
+                int code = (int)candidate.StatusCode;
+                if (code is >= 300 and < 400)
+                {
+                    var next = candidate.Headers.Location;
+                    candidate.Dispose();
+                    if (next == null || !Uri.TryCreate(current, next, out var resolved) || !IsSafeHttps(resolved))
+                        throw new CoreException("下载地址返回了无效的 HTTPS 跳转。");
+                    current = resolved;
+                    continue;
+                }
+
+                if (!candidate.IsSuccessStatusCode)
+                {
+                    candidate.Dispose();
+                    throw new CoreException($"下载服务器返回 HTTP {code}。");
+                }
+
+                response = candidate;
+                break;
+            }
+
+            if (response == null)
+                throw new CoreException("下载地址跳转次数过多。");
+
+            await using var netStream = await response.Content.ReadAsStreamAsync(token);
+            await using var fileStream = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+
+            byte[] buffer = new byte[81920];
+            long totalRead = 0;
+            int lastPercent = -1;
+            int read;
+
+            while ((read = await netStream.ReadAsync(buffer, token)) > 0)
+            {
+                totalRead += read;
+                if (totalRead > expectedSize)
+                    throw new CoreException("下载体积超出 GitHub 发布声明大小，已中止。");
+
+                await fileStream.WriteAsync(buffer.AsMemory(0, read), token);
+                int pct = (int)(totalRead * 100L / expectedSize);
+                if (pct != lastPercent)
+                {
+                    lastPercent = pct;
+                    progress?.Report(pct);
+                }
+            }
+
+            if (totalRead != expectedSize)
+                throw new CoreException("文件下载不完整，字节数与发布元数据不一致。");
+        }
+        finally
+        {
+            response?.Dispose();
+        }
+    }
+
+    private static HttpClient CreateHttpClient()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+        };
+        var client = new HttpClient(handler);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("WardType/1.0.0");
+        return client;
+    }
+
+    private static bool IsSafeHttps(Uri uri) =>
+        uri.Scheme == Uri.UriSchemeHttps && !string.IsNullOrEmpty(uri.Host) && string.IsNullOrEmpty(uri.UserInfo);
+}

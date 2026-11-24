@@ -1,0 +1,291 @@
+using System.IO.Compression;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using WardType.Core.CoreManagement;
+using WardType.Core.Models;
+using WardType.Core.Rules;
+using WardType.Core.Vault;
+using Xunit;
+
+namespace WardType.Tests;
+
+public sealed class VaultConcurrencyAndCoreTests
+{
+    [Fact]
+    public void CoreManager_Parses_Release_Feed_And_Verifies_Archive_Hash_And_Size()
+    {
+        string tempRoot = Path.Combine(Path.GetTempPath(), "vt-core-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            string zipPath = Path.Combine(tempRoot, "bw-oss-windows-2026.10.0.zip");
+            using (var fs = File.Create(zipPath))
+            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("bw.exe");
+                using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
+                writer.Write("mock-bw-binary-payload");
+            }
+
+            byte[] zipBytes = File.ReadAllBytes(zipPath);
+            string sha256 = Convert.ToHexString(SHA256.HashData(zipBytes)).ToLowerInvariant();
+
+            string feedJson = $$"""
+            [
+              {
+                "tag_name": "cli-v2026.10.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [
+                  {
+                    "name": "bw-oss-windows-2026.10.0.zip",
+                    "browser_download_url": "https://github.com/bitwarden/clients/releases/download/cli-v2026.10.0/bw-oss-windows-2026.10.0.zip",
+                    "digest": "sha256:{{sha256}}",
+                    "size": {{zipBytes.Length}}
+                  }
+                ]
+              }
+            ]
+            """;
+
+            var releases = CoreManager.ParseReleases(feedJson, "bw-oss-windows-", "Windows x64");
+            Assert.Single(releases);
+            Assert.Equal(new Version(2026, 10, 0), releases[0].Version);
+
+            string installedDir = Path.Combine(tempRoot, "installed");
+            string exePath = CoreManager.ExtractAndVerifyArchive(
+                zipPath,
+                releases[0],
+                verifySignature: false,
+                installedDir,
+                signatureVerifier: null,
+                CancellationToken.None);
+
+            Assert.True(File.Exists(exePath));
+
+            // Tampered digest must be rejected!
+            var wrongDigestRelease = releases[0] with { Digest = new string('0', 64) };
+            Assert.Throws<CoreException>(() => CoreManager.ExtractAndVerifyArchive(
+                zipPath,
+                wrongDigestRelease,
+                verifySignature: false,
+                installedDir,
+                signatureVerifier: null,
+                CancellationToken.None));
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task CoreManager_Mirror_Query_Falls_Back_To_Official_When_Mirror_Fails()
+    {
+        const string validSha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        string specPrefix = CoreManager.GetPlatformPackageSpec().AssetPrefix;
+        string officialJson = $$"""
+        [
+          {
+            "tag_name": "cli-v2026.9.1",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {
+                "name": "{{specPrefix}}2026.9.1.zip",
+                "browser_download_url": "https://github.com/bitwarden/clients/releases/download/cli-v2026.9.1/{{specPrefix}}2026.9.1.zip",
+                "digest": "sha256:{{validSha}}",
+                "size": 1024
+              }
+            ]
+          }
+        ]
+        """;
+
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            if (req.RequestUri!.Host == "mirror.example.com")
+                return new HttpResponseMessage(HttpStatusCode.BadGateway);
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(officialJson, Encoding.UTF8, "application/json")
+            };
+        });
+
+        using var client = new HttpClient(handler);
+        var logs = new List<string>();
+        var list = await CoreManager.GetReleasesAsync("https://mirror.example.com/", logs.Add, CancellationToken.None, client);
+
+        Assert.Single(list);
+        Assert.False(list[0].FromMirror);
+        Assert.Contains(logs, m => m.Contains("回退"));
+    }
+
+    [Fact]
+    public async Task DualDevice_Sync_Merges_Desktop_Rules_Onto_Latest_Password_And_Detects_FullEdit_Conflict()
+    {
+        // Simulates the exact dual-device acceptance scenario in WardType-Desktop-Plan.docx:
+        // Device A updates password & adds custom field on cloud; Device B holds older local cache,
+        // adds a desktop rule -> sync pulls Device A's latest item, merges rule with match=5, preserves new password & website URIs!
+        string workDir = Path.Combine(Path.GetTempPath(), "vt-dual-sync-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(workDir);
+
+        try
+        {
+            string fakeCli = await CompileFakeBitwardenCliAsync(workDir);
+            string localCacheFile = Path.Combine(workDir, "local_item.json");
+            string cloudServerFile = Path.Combine(workDir, "cloud_item.json");
+
+            var v1Item = new JsonObject
+            {
+                ["id"] = "item-100",
+                ["type"] = 1,
+                ["name"] = "Corporate ERP",
+                ["favorite"] = true,
+                ["revisionDate"] = "2026-11-24T06:00:00.000Z",
+                ["fields"] = new JsonArray
+                {
+                    new JsonObject { ["name"] = "Dept", ["value"] = "Finance", ["type"] = 0 }
+                },
+                ["login"] = new JsonObject
+                {
+                    ["username"] = "corp_user",
+                    ["password"] = "old-password-v1",
+                    ["totp"] = "JBSWY3DPEHPK3PXP",
+                    ["uris"] = new JsonArray
+                    {
+                        new JsonObject { ["uri"] = "https://erp.example.com/login", ["match"] = 1 }
+                    }
+                }
+            };
+
+            // Device B initially has v1 in local cache
+            File.WriteAllText(localCacheFile, v1Item.ToJsonString());
+
+            // Meanwhile Device A updates password in official client (v2 on cloud server)
+            var v2Cloud = JsonNode.Parse(v1Item.ToJsonString())!.AsObject();
+            v2Cloud["revisionDate"] = "2026-11-24T07:00:00.000Z";
+            v2Cloud["login"]!["password"] = "new-cloud-password-from-device-A";
+            File.WriteAllText(cloudServerFile, v2Cloud.ToJsonString());
+
+            using var vault = new BitwardenCliVault(fakeCli, workDir);
+            await vault.UnlockAsync("master-pass", CancellationToken.None);
+
+            // 1. Device B mutates desktop rules from stale UI state -> should sync v2 first and merge rule cleanly!
+            DesktopUriRule.TryParse("wardtype://win/erp-client.exe?field=exe", out var newRule);
+            var merged = await vault.MutateDesktopRulesAsync("item-100", new[] { newRule! }, Array.Empty<string>(), CancellationToken.None);
+
+            Assert.Equal("new-cloud-password-from-device-A", merged.Password);
+            Assert.Single(merged.WebsiteUris);
+            Assert.Equal("https://erp.example.com/login", merged.WebsiteUris[0].Uri);
+            Assert.Equal(1, merged.WebsiteUris[0].Match); // Original match mode preserved!
+            Assert.Single(merged.CustomFields);
+            Assert.Equal("Finance", merged.CustomFields[0].Value);
+            Assert.Single(merged.DesktopRules);
+            Assert.Equal("erp-client.exe", merged.DesktopRules[0].Value);
+
+            // Verify raw persisted JSON uses Bitwarden Never match = 5 for wardtype:// URI
+            var rawSaved = JsonNode.Parse(File.ReadAllText(cloudServerFile))!.AsObject();
+            var savedUris = rawSaved["login"]!["uris"]!.AsArray();
+            Assert.Equal(2, savedUris.Count);
+            Assert.Equal(5, savedUris[1]!["match"]!.GetValue<int>());
+
+            // 2. If Device B tries a full credential SaveAsync based on an outdated revisionDate, it MUST stop & throw ConcurrencyConflictException!
+            await Assert.ThrowsAsync<ConcurrencyConflictException>(() =>
+                vault.SaveAsync("item-100", merged, expectedRevisionDate: "2026-11-24T06:00:00.000Z", CancellationToken.None));
+        }
+        finally
+        {
+            try { Directory.Delete(workDir, true); } catch { }
+        }
+    }
+
+    private static async Task<string> CompileFakeBitwardenCliAsync(string workDir)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("Fake bw.exe compiler helper is configured for Windows test host.");
+
+        // Build a tiny standalone mock bw.exe using system csc.exe so BitwardenCliVault tests real process & stdin/env pipes!
+        string srcPath = Path.Combine(workDir, "FakeBw.cs");
+        string exePath = Path.Combine(workDir, "bw.exe");
+        string code = """
+        using System;
+        using System.IO;
+        using System.Text;
+
+        class Program
+        {
+            static int Main(string[] args)
+            {
+                Console.OutputEncoding = Encoding.UTF8;
+                string dir = Environment.GetEnvironmentVariable("BITWARDENCLI_APPDATA_DIR") ?? ".";
+                string localFile = Path.Combine(dir, "local_item.json");
+                string cloudFile = Path.Combine(dir, "cloud_item.json");
+
+                if (args.Length == 0) return 1;
+                string cmd = args[0];
+                if (cmd == "--version") { Console.WriteLine("2026.10.0"); return 0; }
+                if (cmd == "status") { Console.WriteLine("{\"status\":\"unlocked\"}"); return 0; }
+                if (cmd == "unlock")
+                {
+                    string pw = Environment.GetEnvironmentVariable("WARDTYPE_UNLOCK_PASSWORD");
+                    if (string.IsNullOrEmpty(pw)) return 1;
+                    Console.WriteLine("mock_session_key_123456");
+                    return 0;
+                }
+                if (cmd == "sync")
+                {
+                    if (File.Exists(cloudFile)) File.Copy(cloudFile, localFile, true);
+                    Console.WriteLine("Syncing complete.");
+                    return 0;
+                }
+                if (cmd == "list")
+                {
+                    string item = File.ReadAllText(localFile, Encoding.UTF8);
+                    Console.WriteLine("[" + item + "]");
+                    return 0;
+                }
+                if (cmd == "get" && args.Length >= 3 && args[1] == "item")
+                {
+                    Console.WriteLine(File.ReadAllText(localFile, Encoding.UTF8));
+                    return 0;
+                }
+                if (cmd == "edit" && args.Length >= 3 && args[1] == "item")
+                {
+                    string b64 = Console.In.ReadToEnd().Trim();
+                    string json = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
+                    // Update revisionDate on server write
+                    File.WriteAllText(cloudFile, json, Encoding.UTF8);
+                    File.WriteAllText(localFile, json, Encoding.UTF8);
+                    Console.WriteLine(json);
+                    return 0;
+                }
+                return 1;
+            }
+        }
+        """;
+
+        await File.WriteAllTextAsync(srcPath, code, Encoding.UTF8);
+        string csc = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Microsoft.NET\Framework64\v4.0.30319\csc.exe");
+        var psi = new System.Diagnostics.ProcessStartInfo(csc, $"/nologo /out:\"{exePath}\" \"{srcPath}\"")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        using var proc = System.Diagnostics.Process.Start(psi)!;
+        await proc.WaitForExitAsync();
+        Assert.Equal(0, proc.ExitCode);
+        return exePath;
+    }
+
+    private sealed class StubHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
+        public StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) => _responder = responder;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(_responder(request));
+    }
+}

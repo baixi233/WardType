@@ -1,0 +1,241 @@
+using System.Text;
+using WardType.Core.Models;
+
+namespace WardType.Core.AutoType;
+
+/// <summary>
+/// Built-in Auto-Type execution presets selectable in the Quick Access bar or via hotkeys.
+/// </summary>
+public enum FillPreset
+{
+    /// <summary>Uses the matched rule's custom sequence if present; otherwise Username -&gt; Tab -&gt; Password.</summary>
+    SmartSequence = 0,
+    /// <summary>Types Username -&gt; Tab -&gt; Password -&gt; Enter.</summary>
+    FillAndSubmit = 1,
+    /// <summary>Types only the Username field.</summary>
+    UsernameOnly = 2,
+    /// <summary>Types only the Password field.</summary>
+    PasswordOnly = 3,
+    /// <summary>Resolves and types only the 2FA TOTP code.</summary>
+    TotpOnly = 4
+}
+
+/// <summary>
+/// Non-character navigation and submission keys supported inside Auto-Type sequences.
+/// </summary>
+public enum SpecialKey
+{
+    Tab,
+    ShiftTab,
+    Enter
+}
+
+/// <summary>Base record for a single compiled step in an Auto-Type execution plan.</summary>
+public abstract record AutoTypeStep;
+
+/// <summary>Types printable Unicode text; <paramref name="IsSensitive"/> marks buffers requiring extra care.</summary>
+public sealed record TextAutoTypeStep(string Value, bool IsSensitive) : AutoTypeStep;
+
+/// <summary>Sends a virtual navigation or submission key (Tab, Shift+Tab, Enter).</summary>
+public sealed record KeyAutoTypeStep(SpecialKey Key) : AutoTypeStep;
+
+/// <summary>Pauses execution for <paramref name="Milliseconds"/> while continuing to monitor focus and user abort.</summary>
+public sealed record DelayAutoTypeStep(int Milliseconds) : AutoTypeStep;
+
+/// <summary>
+/// Supplies resolved credentials for sequence compilation. TOTP is fetched lazily only if the template references {TOTP}.
+/// </summary>
+public sealed record ResolvedCredentials(
+    string Username,
+    string Password,
+    Func<CancellationToken, Task<string>> FetchTotpAsync);
+
+/// <summary>
+/// Validates and compiles Auto-Type sequence templates (e.g. "{USERNAME}{TAB}{PASSWORD}{ENTER}" or
+/// two-step flows like "{USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER}") into executable steps.
+/// </summary>
+public static class AutoTypeSequence
+{
+    public const string DefaultSequence = "{USERNAME}{TAB}{PASSWORD}";
+    public const string DefaultSubmitSequence = "{USERNAME}{TAB}{PASSWORD}{ENTER}";
+
+    public static bool TryValidateTemplate(string? template, out string? error)
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            error = "填充序列不能为空。";
+            return false;
+        }
+
+        int i = 0;
+        int tokenCount = 0;
+        while (i < template.Length)
+        {
+            if (template[i] == '{')
+            {
+                int close = template.IndexOf('}', i + 1);
+                if (close < 0)
+                {
+                    error = "序列中存在未闭合的 '{'。";
+                    return false;
+                }
+                string rawToken = template.Substring(i + 1, close - i - 1).Trim();
+                if (!IsValidToken(rawToken, out error))
+                    return false;
+                tokenCount++;
+                i = close + 1;
+            }
+            else if (template[i] == '}')
+            {
+                error = "序列中存在多余的 '}'。";
+                return false;
+            }
+            else
+            {
+                if (char.IsControl(template[i]))
+                {
+                    error = "序列字面量不能包含控制字符。";
+                    return false;
+                }
+                tokenCount++;
+                i++;
+            }
+        }
+
+        if (tokenCount == 0)
+        {
+            error = "填充序列没有可执行的操作。";
+            return false;
+        }
+
+        return true;
+    }
+
+    public static async Task<IReadOnlyList<AutoTypeStep>> CompileAsync(
+        FillPreset preset,
+        string? customRuleSequence,
+        bool autoSubmitByDefault,
+        ResolvedCredentials credentials,
+        CancellationToken token)
+    {
+        string template = preset switch
+        {
+            FillPreset.SmartSequence => !string.IsNullOrWhiteSpace(customRuleSequence)
+                ? customRuleSequence!
+                : (autoSubmitByDefault ? DefaultSubmitSequence : DefaultSequence),
+            FillPreset.FillAndSubmit => DefaultSubmitSequence,
+            FillPreset.UsernameOnly => "{USERNAME}",
+            FillPreset.PasswordOnly => "{PASSWORD}",
+            FillPreset.TotpOnly => "{TOTP}",
+            _ => DefaultSequence
+        };
+
+        if (!TryValidateTemplate(template, out var err))
+            throw new AutoTypeException(err ?? "无效的自动填充序列。");
+
+        var steps = new List<AutoTypeStep>();
+        var literal = new StringBuilder();
+        string? cachedTotp = null;
+
+        void FlushLiteral()
+        {
+            if (literal.Length > 0)
+            {
+                steps.Add(new TextAutoTypeStep(literal.ToString(), IsSensitive: false));
+                literal.Clear();
+            }
+        }
+
+        int i = 0;
+        while (i < template.Length)
+        {
+            if (template[i] != '{')
+            {
+                literal.Append(template[i]);
+                i++;
+                continue;
+            }
+
+            FlushLiteral();
+            int close = template.IndexOf('}', i + 1);
+            string rawToken = template.Substring(i + 1, close - i - 1).Trim();
+            i = close + 1;
+
+            string upper = rawToken.ToUpperInvariant();
+            if (upper == "USERNAME" || upper == "USER")
+            {
+                ValidatePrintableField(credentials.Username, "用户名");
+                steps.Add(new TextAutoTypeStep(credentials.Username, IsSensitive: false));
+            }
+            else if (upper == "PASSWORD" || upper == "PASS")
+            {
+                ValidatePrintableField(credentials.Password, "密码");
+                steps.Add(new TextAutoTypeStep(credentials.Password, IsSensitive: true));
+            }
+            else if (upper == "TOTP" || upper == "OTP")
+            {
+                cachedTotp ??= await credentials.FetchTotpAsync(token).ConfigureAwait(false);
+                ValidatePrintableField(cachedTotp, "验证码 (TOTP)");
+                steps.Add(new TextAutoTypeStep(cachedTotp, IsSensitive: false));
+            }
+            else if (upper == "TAB")
+            {
+                steps.Add(new KeyAutoTypeStep(SpecialKey.Tab));
+            }
+            else if (upper == "SHIFT+TAB" || upper == "SHIFTTAB")
+            {
+                steps.Add(new KeyAutoTypeStep(SpecialKey.ShiftTab));
+            }
+            else if (upper == "ENTER" || upper == "RETURN")
+            {
+                steps.Add(new KeyAutoTypeStep(SpecialKey.Enter));
+            }
+            else if (upper.StartsWith("DELAY ", StringComparison.Ordinal) || upper.StartsWith("DELAY=", StringComparison.Ordinal))
+            {
+                string msPart = rawToken.Substring(6).Trim();
+                int ms = int.Parse(msPart);
+                steps.Add(new DelayAutoTypeStep(Math.Clamp(ms, 10, 5000)));
+            }
+        }
+
+        FlushLiteral();
+        return steps;
+    }
+
+    private static void ValidatePrintableField(string value, string fieldName)
+    {
+        if (string.IsNullOrEmpty(value))
+            throw new AutoTypeException($"该条目的「{fieldName}」为空，请改用其他填充方式或先补充条目内容。");
+
+        foreach (char ch in value)
+        {
+            if (char.IsControl(ch))
+                throw new AutoTypeException($"「{fieldName}」包含控制字符，无法通过模拟键盘输入，请使用安全复制。");
+        }
+    }
+
+    private static bool IsValidToken(string rawToken, out string? error)
+    {
+        error = null;
+        string upper = rawToken.ToUpperInvariant();
+        if (upper is "USERNAME" or "USER" or "PASSWORD" or "PASS" or "TOTP" or "OTP"
+            or "TAB" or "SHIFT+TAB" or "SHIFTTAB" or "ENTER" or "RETURN")
+        {
+            return true;
+        }
+
+        if (upper.StartsWith("DELAY ", StringComparison.Ordinal) || upper.StartsWith("DELAY=", StringComparison.Ordinal))
+        {
+            string arg = rawToken.Substring(6).Trim();
+            if (int.TryParse(arg, out int ms) && ms >= 10 && ms <= 5000)
+                return true;
+
+            error = "DELAY 毫秒数需在 10 到 5000 之间，例如 {DELAY 200}。";
+            return false;
+        }
+
+        error = $"不支持的序列占位符 '{{{rawToken}}}'。支持 {{USERNAME}}、{{PASSWORD}}、{{TOTP}}、{{TAB}}、{{SHIFT+TAB}}、{{ENTER}}、{{DELAY 200}}。";
+        return false;
+    }
+}

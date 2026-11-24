@@ -1,0 +1,759 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using WardType.App.Platform.Windows;
+using WardType.App.Services;
+using WardType.App.UI;
+using WardType.Core.AutoType;
+using WardType.Core.Platform;
+using WardType.Core.Rules;
+
+namespace WardType.App.Views;
+
+/// <summary>
+/// Floating Quick Access panel for finding and filling logins:
+/// - Shows native target app icon, app name, window title, and UIPI / Browser smart hints.
+/// - Inline Quick Unlock (PIN / Windows Hello / Master Password) without losing captured window!
+/// - Ranked candidates with source pills: 「本机记忆」「应用匹配」「标题匹配」「正则」「2FA」.
+/// - Full keyboard-first operation: Enter, Ctrl+Enter, Ctrl+U, Ctrl+P, Ctrl+T, Ctrl+Shift+C, Ctrl+B, Esc.
+/// </summary>
+public sealed class QuickAccessWindow : Window
+{
+    private readonly AppController _controller;
+    private readonly CapturedWindowTarget _target;
+    private readonly CancellationTokenSource _fillCts = new();
+
+    // Target Header
+    private readonly Border _uipiWarningBadge;
+    private readonly Border _browserNoticeBadge;
+
+    // Inline Unlock View (when locked)
+    private readonly Border _lockedPane;
+    private readonly TextBlock _unlockTitle;
+    private readonly TextBox _unlockSecretBox;
+    private readonly Button _unlockTogglePinBtn;
+    private readonly Button _unlockHelloBtn;
+    private readonly Button _unlockSubmitBtn;
+    private bool _unlockUsingPin;
+
+    // Unlocked Search & Candidate View
+    private readonly StackPanel _unlockedPane;
+    private readonly TextBox _searchBox;
+    private readonly ListBox _candidatesList;
+    private readonly TextBlock _emptyResultsText;
+    private readonly ComboBox _presetCombo;
+    private readonly CheckBox _rememberLocalCheck;
+    private readonly Button _bindWindowRuleBtn;
+    private readonly Button _copyPasswordBtn;
+    private readonly Button _fillPrimaryBtn;
+    private readonly TextBlock _statusText;
+
+    private List<RankedCandidate> _ranked = new();
+    private bool _submittingOrModal;
+
+    public QuickAccessWindow(AppController controller, CapturedWindowTarget target)
+    {
+        _controller = controller;
+        _target = target;
+        _unlockUsingPin = controller.QuickUnlock.HasPinConfigured;
+
+        Title = "WardType 快捷填充";
+        Icon = UiPalette.CreateBrandWindowIcon();
+        Width = 668;
+        SizeToContent = SizeToContent.Height;
+        CanResize = false;
+        ShowInTaskbar = false;
+        Topmost = true;
+        SystemDecorations = SystemDecorations.BorderOnly;
+        ExtendClientAreaToDecorationsHint = true;
+        ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.NoChrome;
+        Background = Brushes.Transparent;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+
+        PositionAboveTargetScreen();
+
+        // Extract target app icon if on Windows
+        Bitmap? appBitmap = null;
+        var extracted = Win32WindowPlatform.TryExtractExeIconBgra(target.Context.ExecutablePath);
+        if (extracted is { } iconData)
+            appBitmap = UiPalette.CreateBitmapFromBgra(iconData.Width, iconData.Height, iconData.BgraPixels);
+
+        Control appVisual = appBitmap != null
+            ? new Image { Source = appBitmap, Width = 30, Height = 30 }
+            : new Border
+            {
+                Width = 32,
+                Height = 32,
+                CornerRadius = new CornerRadius(8),
+                Background = UiPalette.AccentSoftBg,
+                Child = UiIcons.Create(UiIcons.Bolt, 18, UiPalette.Accent)
+            };
+
+        _uipiWarningBadge = UiControls.Pill(
+            "管理员窗口 · 建议按 Ctrl+Shift+C 安全复制",
+            UiPalette.DangerBg, UiPalette.DangerBorder, UiPalette.DangerText, 11);
+        _uipiWarningBadge.IsVisible = target.Context.IsElevated;
+
+        _browserNoticeBadge = UiControls.Pill(
+            "浏览器 · 网页推荐用官方扩展",
+            UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText, 11);
+        _browserNoticeBadge.IsVisible = target.Context.IsBrowser;
+
+        var closeBtn = new Button
+        {
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(8, 4),
+            CornerRadius = new CornerRadius(6),
+            Content = new TextBlock { Text = "Esc", FontSize = 11.5, Foreground = UiPalette.InkMuted }
+        };
+        closeBtn.Click += (_, _) => Close();
+
+        var targetHeader = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,10,*,10,Auto,6,Auto"),
+            Children =
+            {
+                appVisual,
+                new StackPanel
+                {
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = $"目标应用  ·  {target.DisplayApp}",
+                            FontSize = 11.5,
+                            FontWeight = FontWeight.SemiBold,
+                            Foreground = UiPalette.Accent
+                        },
+                        new TextBlock
+                        {
+                            Text = target.DisplayTitle,
+                            FontSize = 13.5,
+                            FontWeight = FontWeight.SemiBold,
+                            Foreground = UiPalette.InkPrimary,
+                            TextTrimming = TextTrimming.CharacterEllipsis
+                        }
+                    }
+                }
+            }
+        };
+        var badgesRight = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { _uipiWarningBadge, _browserNoticeBadge }
+        };
+        Grid.SetColumn((Control)targetHeader.Children[1], 2);
+        Grid.SetColumn(badgesRight, 4);
+        Grid.SetColumn(closeBtn, 6);
+        targetHeader.Children.Add(badgesRight);
+        targetHeader.Children.Add(closeBtn);
+
+        // --- Inline Locked Pane ---
+        _unlockTitle = new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = 14, Foreground = UiPalette.InkPrimary };
+        _unlockSecretBox = new TextBox
+        {
+            PasswordChar = '●',
+            Height = 38,
+            CornerRadius = new CornerRadius(8),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        _unlockHelloBtn = UiControls.ActionButton("Windows Hello", UiIcons.Key);
+        _unlockTogglePinBtn = UiControls.ActionButton("切换主密码");
+        _unlockSubmitBtn = UiControls.ActionButton("解锁并继续", UiIcons.Unlock, primary: true);
+
+        _unlockHelloBtn.Click += async (_, _) => await InlineHelloUnlockAsync();
+        _unlockTogglePinBtn.Click += (_, _) =>
+        {
+            _unlockUsingPin = !_unlockUsingPin;
+            _unlockSecretBox.Text = string.Empty;
+            SyncInlineUnlockLabels();
+            _unlockSecretBox.Focus();
+        };
+        _unlockSubmitBtn.Click += async (_, _) => await InlineSecretUnlockAsync();
+        _unlockSecretBox.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await InlineSecretUnlockAsync();
+            }
+        };
+
+        var unlockActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,8,Auto,*,Auto") };
+        Grid.SetColumn(_unlockHelloBtn, 0);
+        Grid.SetColumn(_unlockTogglePinBtn, 2);
+        Grid.SetColumn(_unlockSubmitBtn, 4);
+        unlockActions.Children.Add(_unlockHelloBtn);
+        unlockActions.Children.Add(_unlockTogglePinBtn);
+        unlockActions.Children.Add(_unlockSubmitBtn);
+
+        _lockedPane = new Border
+        {
+            Background = UiPalette.SubtleSurfaceBg,
+            BorderBrush = UiPalette.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(16),
+            Child = new StackPanel
+            {
+                Spacing = 10,
+                Children = { _unlockTitle, _unlockSecretBox, unlockActions }
+            }
+        };
+
+        // --- Unlocked Search & Candidates Pane ---
+        _searchBox = new TextBox
+        {
+            Watermark = "搜索名称、用户名或网站域名…",
+            Height = 40,
+            FontSize = 14,
+            CornerRadius = new CornerRadius(10),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+
+        _candidatesList = new ListBox
+        {
+            Height = 232,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0)
+        };
+        _candidatesList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<RankedCandidate>(BuildCandidateRow);
+
+        _emptyResultsText = new TextBlock
+        {
+            Text = "没有匹配的登录条目。",
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = UiPalette.InkMuted,
+            Margin = new Thickness(0, 40),
+            IsVisible = false
+        };
+
+        var listContainer = new Border
+        {
+            Background = UiPalette.SubtleSurfaceBg,
+            BorderBrush = UiPalette.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(4),
+            Child = new Grid { Children = { _candidatesList, _emptyResultsText } }
+        };
+
+        _presetCombo = new ComboBox { Width = 188, Height = 34 };
+        _presetCombo.Items.Add("智能填充（用户 → 密码）");
+        _presetCombo.Items.Add("填充并登录（附 Enter）");
+        _presetCombo.Items.Add("只填用户名 (Ctrl+U)");
+        _presetCombo.Items.Add("只填密码 (Ctrl+P)");
+        _presetCombo.Items.Add("只填验证码 (Ctrl+T)");
+        _presetCombo.SelectedIndex = controller.Preferences.AutoSubmitEnter ? 1 : 0;
+
+        _rememberLocalCheck = new CheckBox
+        {
+            Content = "本机优先",
+            IsEnabled = !target.Context.IsBrowser && !string.IsNullOrWhiteSpace(target.Context.ExecutablePath),
+            FontSize = 12.5
+        };
+
+        _bindWindowRuleBtn = UiControls.ActionButton("关联窗口", UiIcons.Crosshair, padding: new Thickness(10, 6));
+        ToolTip.SetTip(_bindWindowRuleBtn, "把当前捕获的窗口添加为该条目的同步桌面规则 (Ctrl+B)");
+        _bindWindowRuleBtn.Click += async (_, _) => await OpenBindRuleEditorAsync();
+
+        _copyPasswordBtn = UiControls.ActionButton("复制密码", UiIcons.Copy, padding: new Thickness(10, 6));
+        ToolTip.SetTip(_copyPasswordBtn, $"复制密码并在 {controller.Preferences.ClipboardClearSeconds} 秒后自动清空剪贴板 (Ctrl+Shift+C)");
+        _copyPasswordBtn.Click += async (_, _) => await CopySelectedSecretAsync(copyPassword: true);
+
+        _fillPrimaryBtn = UiControls.ActionButton("立即填充 ↵", UiIcons.Bolt, primary: true, padding: new Thickness(15, 7));
+        _fillPrimaryBtn.Click += async (_, _) => await TriggerSelectedFillAsync((FillPreset)_presetCombo.SelectedIndex);
+
+        var controlsRow = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,10,Auto,*,Auto,8,Auto,8,Auto"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(_presetCombo, 0);
+        Grid.SetColumn(_rememberLocalCheck, 2);
+        Grid.SetColumn(_bindWindowRuleBtn, 4);
+        Grid.SetColumn(_copyPasswordBtn, 6);
+        Grid.SetColumn(_fillPrimaryBtn, 8);
+        controlsRow.Children.Add(_presetCombo);
+        controlsRow.Children.Add(_rememberLocalCheck);
+        controlsRow.Children.Add(_bindWindowRuleBtn);
+        controlsRow.Children.Add(_copyPasswordBtn);
+        controlsRow.Children.Add(_fillPrimaryBtn);
+
+        var shortcutHintBar = new TextBlock
+        {
+            Text = "快捷键：↵ 智能填充  ·  Ctrl+↵ 填充并提交  ·  Ctrl+U 用户名  ·  Ctrl+P 密码  ·  Ctrl+T 验证码  ·  Ctrl+B 绑定窗口",
+            FontSize = 11,
+            Foreground = UiPalette.InkMuted
+        };
+
+        _unlockedPane = new StackPanel
+        {
+            Spacing = 10,
+            Children = { _searchBox, listContainer, controlsRow, shortcutHintBar }
+        };
+
+        _statusText = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = UiPalette.InkSecondary,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        Content = new Border
+        {
+            Background = UiPalette.CardBg,
+            BorderBrush = UiPalette.BorderStrong,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(18, 16),
+            BoxShadow = BoxShadows.Parse("0 12 32 0 #260F172A"),
+            Child = new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    targetHeader,
+                    new Border { Height = 1, Background = UiPalette.BorderSubtle },
+                    _lockedPane,
+                    _unlockedPane,
+                    _statusText
+                }
+            }
+        };
+
+        // Wire search & keyboard navigation
+        _searchBox.TextChanged += (_, _) => RefreshCandidateList();
+        _candidatesList.SelectionChanged += (_, _) => UpdateActionButtonsState();
+        _candidatesList.DoubleTapped += async (_, _) =>
+        {
+            if (SelectedCandidate != null)
+                await TriggerSelectedFillAsync((FillPreset)_presetCombo.SelectedIndex);
+        };
+
+        AddHandler(KeyDownEvent, OnPreviewKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+
+        _controller.StatusMessageChanged += OnControllerStatus;
+        _controller.StateChanged += SyncFullViewState;
+
+        Closed += (_, _) =>
+        {
+            _fillCts.Cancel();
+            _fillCts.Dispose();
+            _controller.StatusMessageChanged -= OnControllerStatus;
+            _controller.StateChanged -= SyncFullViewState;
+        };
+
+        SyncFullViewState();
+        Opened += (_, _) => FocusAppropriateInput();
+    }
+
+    private RankedCandidate? SelectedCandidate => _candidatesList.SelectedItem as RankedCandidate;
+
+    private void PositionAboveTargetScreen()
+    {
+        var screen = Screens.Primary;
+        if (screen != null)
+        {
+            var area = screen.WorkingArea;
+            double scaling = screen.Scaling > 0 ? screen.Scaling : 1.0;
+            int pxWidth = (int)(Width * scaling);
+            int x = area.X + Math.Max(0, (area.Width - pxWidth) / 2);
+            int y = area.Y + (int)(area.Height * 0.18);
+            Position = new PixelPoint(x, y);
+        }
+    }
+
+    private void FocusAppropriateInput()
+    {
+        if (_controller.IsUnlocked)
+            _searchBox.Focus();
+        else
+            _unlockSecretBox.Focus();
+    }
+
+    private void OnControllerStatus(string msg) => _statusText.Text = msg;
+
+    private void SyncFullViewState()
+    {
+        bool unlocked = _controller.IsUnlocked;
+        _lockedPane.IsVisible = !unlocked;
+        _unlockedPane.IsVisible = unlocked;
+
+        if (!unlocked)
+        {
+            SyncInlineUnlockLabels();
+            _statusText.Text = _controller.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn
+                ? "保管库当前已锁定，验证后将直接返回此填充面板。"
+                : "请先在 WardType 主窗口连接 Bitwarden 账号。";
+        }
+        else
+        {
+            RefreshCandidateList();
+            _statusText.Text = _target.Context.IsElevated
+                ? "提示：目标窗口为管理员权限，建议使用 Ctrl+Shift+C 安全复制密码。"
+                : "请确认目标输入框已有光标，按 Enter 执行自动输入。";
+        }
+    }
+
+    private void SyncInlineUnlockLabels()
+    {
+        bool hasPin = _controller.QuickUnlock.HasPinConfigured;
+        if (!hasPin) _unlockUsingPin = false;
+
+        _unlockTitle.Text = _unlockUsingPin ? "输入快捷 PIN 解锁" : "输入 Bitwarden 主密码解锁";
+        _unlockSecretBox.Watermark = _unlockUsingPin ? "输入快捷 PIN 按 Enter…" : "输入主密码按 Enter…";
+        _unlockTogglePinBtn.IsVisible = hasPin;
+        _unlockTogglePinBtn.Content = new TextBlock
+        {
+            Text = _unlockUsingPin ? "改用主密码" : "改用快捷 PIN",
+            Foreground = UiPalette.InkPrimary
+        };
+        _unlockHelloBtn.IsVisible = _controller.QuickUnlock.HasBiometricConfigured && _controller.Platform.BiometricConsent.IsSupported;
+    }
+
+    private void RefreshCandidateList()
+    {
+        string? priorId = SelectedCandidate?.Entry.Id;
+        _ranked = CandidateRanker.RankAndFilter(
+            _controller.Entries,
+            _target.Context,
+            _controller.Preferences.Bindings,
+            _searchBox.Text);
+
+        _candidatesList.ItemsSource = _ranked;
+        _emptyResultsText.IsVisible = _ranked.Count == 0;
+
+        if (_ranked.Count > 0)
+        {
+            int idx = priorId != null ? _ranked.FindIndex(x => x.Entry.Id == priorId) : 0;
+            _candidatesList.SelectedIndex = idx >= 0 ? idx : 0;
+        }
+        UpdateActionButtonsState();
+    }
+
+    private void UpdateActionButtonsState()
+    {
+        bool hasSelection = _controller.IsUnlocked && SelectedCandidate != null && !_controller.IsBusy;
+        _fillPrimaryBtn.IsEnabled = hasSelection;
+        _bindWindowRuleBtn.IsEnabled = hasSelection;
+        _copyPasswordBtn.IsEnabled = hasSelection;
+    }
+
+    private static Control BuildCandidateRow(RankedCandidate? item, INameScope _)
+    {
+        if (item == null) return new Panel();
+
+        var avatar = new Border
+        {
+            Width = 34,
+            Height = 34,
+            CornerRadius = new CornerRadius(9),
+            Background = UiPalette.AvatarBrushFor(item.Entry.Name),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = item.Entry.Monogram,
+                Foreground = Brushes.White,
+                FontWeight = FontWeight.Bold,
+                FontSize = 14,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+
+        string subtitle = item.Entry.Username;
+        if (!string.IsNullOrEmpty(item.Entry.PrimaryWebsiteHost))
+        {
+            subtitle = string.IsNullOrEmpty(subtitle)
+                ? item.Entry.PrimaryWebsiteHost
+                : $"{subtitle}  ·  {item.Entry.PrimaryWebsiteHost}";
+        }
+
+        var textCol = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 1,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = item.Entry.Name,
+                    FontWeight = FontWeight.SemiBold,
+                    FontSize = 13.5,
+                    Foreground = UiPalette.InkPrimary,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                },
+                new TextBlock
+                {
+                    Text = string.IsNullOrEmpty(subtitle) ? "（无用户名）" : subtitle,
+                    FontSize = 12,
+                    Foreground = UiPalette.InkMuted,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                }
+            }
+        };
+
+        var badges = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 5,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        if (item.PrimaryBadge != null)
+        {
+            var (bg, bd, fg) = item.Tier switch
+            {
+                MatchTier.LocalMemory => (UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText),
+                MatchTier.ExactWindowTitle or MatchTier.RegexWindowTitle => (UiPalette.BlueBg, UiPalette.BlueBorder, UiPalette.BlueText),
+                _ => (UiPalette.EmeraldBg, UiPalette.EmeraldBorder, UiPalette.EmeraldText)
+            };
+            badges.Children.Add(UiControls.Pill(item.PrimaryBadge, bg, bd, fg, 11));
+        }
+
+        if (item.SecondaryBadge != null)
+        {
+            badges.Children.Add(UiControls.Pill(item.SecondaryBadge, UiPalette.PurpleBg, UiPalette.PurpleBorder, UiPalette.PurpleText, 11));
+        }
+
+        if (item.Entry.HasTotp)
+        {
+            badges.Children.Add(UiControls.Pill("2FA", UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkSecondary, 10.5));
+        }
+
+        var rowGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,10,*,10,Auto"),
+            Margin = new Thickness(4, 2)
+        };
+        Grid.SetColumn(avatar, 0);
+        Grid.SetColumn(textCol, 2);
+        Grid.SetColumn(badges, 4);
+        rowGrid.Children.Add(avatar);
+        rowGrid.Children.Add(textCol);
+        rowGrid.Children.Add(badges);
+        return rowGrid;
+    }
+
+    private async void OnPreviewKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_submittingOrModal) return;
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Close();
+            return;
+        }
+
+        if (!_controller.IsUnlocked) return;
+
+        if (e.Key == Key.Down && _ranked.Count > 0)
+        {
+            e.Handled = true;
+            _candidatesList.SelectedIndex = Math.Min(_ranked.Count - 1, _candidatesList.SelectedIndex + 1);
+            return;
+        }
+
+        if (e.Key == Key.Up && _ranked.Count > 0)
+        {
+            e.Handled = true;
+            _candidatesList.SelectedIndex = Math.Max(0, _candidatesList.SelectedIndex - 1);
+            return;
+        }
+
+        bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+
+        if (e.Key == Key.Enter && SelectedCandidate != null)
+        {
+            e.Handled = true;
+            var preset = ctrl ? FillPreset.FillAndSubmit : (FillPreset)_presetCombo.SelectedIndex;
+            await TriggerSelectedFillAsync(preset);
+            return;
+        }
+
+        if (ctrl && !shift && e.Key == Key.U && SelectedCandidate != null)
+        {
+            e.Handled = true;
+            await TriggerSelectedFillAsync(FillPreset.UsernameOnly);
+            return;
+        }
+
+        if (ctrl && !shift && e.Key == Key.P && SelectedCandidate != null)
+        {
+            e.Handled = true;
+            await TriggerSelectedFillAsync(FillPreset.PasswordOnly);
+            return;
+        }
+
+        if (ctrl && !shift && e.Key == Key.T && SelectedCandidate != null)
+        {
+            e.Handled = true;
+            await TriggerSelectedFillAsync(FillPreset.TotpOnly);
+            return;
+        }
+
+        if (ctrl && shift && e.Key == Key.C && SelectedCandidate != null)
+        {
+            e.Handled = true;
+            await CopySelectedSecretAsync(copyPassword: true);
+            return;
+        }
+
+        if (ctrl && !shift && e.Key == Key.B && SelectedCandidate != null)
+        {
+            e.Handled = true;
+            await OpenBindRuleEditorAsync();
+        }
+    }
+
+    private async Task InlineSecretUnlockAsync()
+    {
+        string secret = _unlockSecretBox.Text ?? string.Empty;
+        if (string.IsNullOrEmpty(secret)) return;
+
+        _submittingOrModal = true;
+        try
+        {
+            bool ok = _unlockUsingPin
+                ? await _controller.UnlockWithPinAsync(secret)
+                : await _controller.UnlockWithMasterPasswordAsync(secret);
+
+            _unlockSecretBox.Text = string.Empty;
+            if (ok && _controller.IsUnlocked)
+            {
+                SyncFullViewState();
+                _searchBox.Focus();
+            }
+            else
+            {
+                SyncInlineUnlockLabels();
+                _unlockSecretBox.Focus();
+            }
+        }
+        finally
+        {
+            _submittingOrModal = false;
+        }
+    }
+
+    private async Task InlineHelloUnlockAsync()
+    {
+        _submittingOrModal = true;
+        try
+        {
+            bool ok = await _controller.UnlockWithBiometricAsync();
+            if (ok && _controller.IsUnlocked)
+            {
+                SyncFullViewState();
+                _searchBox.Focus();
+            }
+        }
+        finally
+        {
+            _submittingOrModal = false;
+        }
+    }
+
+    private async Task TriggerSelectedFillAsync(FillPreset preset)
+    {
+        var selected = SelectedCandidate;
+        if (selected == null || _submittingOrModal) return;
+
+        _submittingOrModal = true;
+        try
+        {
+            nint? myHwnd = TryGetPlatformHandle()?.Handle;
+            bool remember = _rememberLocalCheck.IsChecked == true && _rememberLocalCheck.IsEnabled;
+
+            // Hide QuickAccess right before restoring focus to target window so SetForegroundWindow succeeds cleanly!
+            Opacity = 0;
+            bool ok = await _controller.PerformAutoTypeAsync(
+                _target,
+                selected,
+                preset,
+                remember,
+                myHwnd,
+                _fillCts.Token);
+
+            if (ok)
+            {
+                Close();
+                return;
+            }
+
+            // Restore visibility so user sees the exact reason (e.g. missing TOTP or UIPI notice)
+            Opacity = 1;
+            Activate();
+        }
+        finally
+        {
+            _submittingOrModal = false;
+        }
+    }
+
+    private async Task CopySelectedSecretAsync(bool copyPassword)
+    {
+        var selected = SelectedCandidate;
+        if (selected == null) return;
+
+        var details = await _controller.LoadLoginDetailsAsync(selected.Entry.Id);
+        if (details == null) return;
+
+        string value = copyPassword ? details.Password : details.Username;
+        if (string.IsNullOrEmpty(value))
+        {
+            _statusText.Text = copyPassword ? "该条目没有保存密码。" : "该条目没有保存用户名。";
+            return;
+        }
+
+        await _controller.ClipboardGuard.CopyEphemeralAsync(
+            Clipboard,
+            value,
+            _controller.Preferences.ClipboardClearSeconds);
+
+        _statusText.Text = $"已复制{(copyPassword ? "密码" : "用户名")}（{_controller.Preferences.ClipboardClearSeconds} 秒后自动清空剪贴板）。";
+    }
+
+    private async Task OpenBindRuleEditorAsync()
+    {
+        var selected = SelectedCandidate;
+        if (selected == null || _submittingOrModal) return;
+
+        _submittingOrModal = true;
+        Topmost = false;
+        try
+        {
+            var handles = new HashSet<nint>();
+            if (TryGetPlatformHandle()?.Handle is { } h && h != nint.Zero) handles.Add(h);
+
+            var dlg = new RuleEditorDialog(_controller, initialWindow: _target.Context, parentWindowHandles: handles);
+            var createdRule = await dlg.ShowDialog<DesktopUriRule?>(this);
+            if (createdRule != null)
+            {
+                await _controller.MutateDesktopRulesAsync(
+                    selected.Entry.Id,
+                    new[] { createdRule },
+                    Array.Empty<string>());
+                RefreshCandidateList();
+                _statusText.Text = $"已为「{selected.Entry.Name}」绑定当前窗口规则并同步。";
+            }
+        }
+        finally
+        {
+            Topmost = true;
+            _submittingOrModal = false;
+            _searchBox.Focus();
+        }
+    }
+}

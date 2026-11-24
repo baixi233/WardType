@@ -1,0 +1,157 @@
+using WardType.Core.AutoType;
+using WardType.Core.Models;
+using WardType.Core.Rules;
+using WardType.Core.Security;
+using Xunit;
+
+namespace WardType.Tests;
+
+public sealed class CandidateRankerAndSecurityTests
+{
+    [Fact]
+    public void Ranks_Candidates_By_LocalMemory_ExactApp_ExactTitle_Regex_Then_Unmatched()
+    {
+        var window = new WindowContext
+        {
+            Platform = DesktopPlatform.Windows,
+            ExecutablePath = @"C:\Apps\FinanceClient\finance.exe",
+            ExecutableName = "finance.exe",
+            WindowTitle = "Finance Pro - 企业登录"
+        };
+
+        DesktopUriRule.TryParse("wardtype://win/finance.exe?field=exe", out var rExactExe);
+        DesktopUriRule.TryParse("wardtype://win/Finance%20Pro%20-%20%E4%BC%81%E4%B8%9A%E7%99%BB%E5%BD%95?field=title", out var rExactTitle);
+        DesktopUriRule.TryParse("wardtype://win/%5EFinance%20Pro.%2A?field=title&match=regex", out var rRegexTitle);
+        DesktopUriRule.TryParse("wardtype://mac/com.finance.pro?field=bundle", out var rMacOnly);
+
+        var entries = new[]
+        {
+            new LoginSummary { Id = "unmatched", Name = "Alpha Mail", Username = "a@test.com", DesktopRules = new[] { rMacOnly! } },
+            new LoginSummary { Id = "regex-hit", Name = "Finance Regex", Username = "reg@test.com", DesktopRules = new[] { rRegexTitle! } },
+            new LoginSummary { Id = "title-hit", Name = "Finance Title", Username = "title@test.com", DesktopRules = new[] { rExactTitle! } },
+            new LoginSummary { Id = "exe-hit-b", Name = "Finance Exe B", Username = "b@test.com", DesktopRules = new[] { rExactExe! } },
+            new LoginSummary { Id = "exe-hit-a", Name = "Finance Exe A", Username = "a@test.com", DesktopRules = new[] { rExactExe! } },
+            new LoginSummary { Id = "pinned", Name = "Pinned Local Account", Username = "pin@test.com" }
+        };
+
+        var bindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [@"C:\Apps\FinanceClient\finance.exe"] = "pinned"
+        };
+
+        var ranked = CandidateRanker.RankAndFilter(entries, window, bindings, searchQuery: null);
+
+        Assert.Equal("pinned", ranked[0].Entry.Id);
+        Assert.Equal("本机记忆", ranked[0].PrimaryBadge);
+        Assert.Null(ranked[0].SecondaryBadge);
+
+        // Same-tier ExactAppIdentity candidates shown together in alphabetical order
+        Assert.Equal("exe-hit-a", ranked[1].Entry.Id);
+        Assert.Equal("应用匹配", ranked[1].PrimaryBadge);
+        Assert.Equal("exe-hit-b", ranked[2].Entry.Id);
+        Assert.Equal("应用匹配", ranked[2].PrimaryBadge);
+
+        Assert.Equal("title-hit", ranked[3].Entry.Id);
+        Assert.Equal("标题匹配", ranked[3].PrimaryBadge);
+        Assert.Null(ranked[3].SecondaryBadge);
+
+        Assert.Equal("regex-hit", ranked[4].Entry.Id);
+        Assert.Equal("标题匹配", ranked[4].PrimaryBadge);
+        Assert.Equal("正则", ranked[4].SecondaryBadge);
+
+        Assert.Equal("unmatched", ranked[5].Entry.Id);
+        Assert.Null(ranked[5].PrimaryBadge);
+    }
+
+    [Fact]
+    public void Browser_Process_Never_Matches_Exe_Or_LocalBinding()
+    {
+        var browserCtx = new WindowContext
+        {
+            Platform = DesktopPlatform.Windows,
+            ExecutablePath = @"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            ExecutableName = "chrome.exe",
+            WindowTitle = "GitHub · Sign in - Google Chrome"
+        };
+
+        Assert.True(browserCtx.IsBrowser);
+
+        DesktopUriRule.TryParse("wardtype://win/chrome.exe?field=exe", out var badBrowserRule);
+        var entry = new LoginSummary
+        {
+            Id = "e1",
+            Name = "Accidental Chrome Rule",
+            DesktopRules = new[] { badBrowserRule! }
+        };
+        var bindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [browserCtx.ExecutablePath] = "e1"
+        };
+
+        var ranked = CandidateRanker.RankAndFilter(new[] { entry }, browserCtx, bindings, null);
+        Assert.Single(ranked);
+        Assert.Equal(MatchTier.Unmatched, ranked[0].Tier);
+    }
+
+    [Fact]
+    public async Task AutoTypeSequence_Compiles_Custom_Tokens_And_Delays()
+    {
+        var steps = await AutoTypeSequence.CompileAsync(
+            FillPreset.SmartSequence,
+            "{USERNAME}{ENTER}{DELAY 250}{PASSWORD}{TAB}{TOTP}{ENTER}",
+            autoSubmitByDefault: false,
+            new ResolvedCredentials("alice", "s3cr3t!", _ => Task.FromResult("654321")),
+            CancellationToken.None);
+
+        Assert.Equal(7, steps.Count);
+        Assert.Equal(new TextAutoTypeStep("alice", false), steps[0]);
+        Assert.Equal(new KeyAutoTypeStep(SpecialKey.Enter), steps[1]);
+        Assert.Equal(new DelayAutoTypeStep(250), steps[2]);
+        Assert.Equal(new TextAutoTypeStep("s3cr3t!", true), steps[3]);
+        Assert.Equal(new KeyAutoTypeStep(SpecialKey.Tab), steps[4]);
+        Assert.Equal(new TextAutoTypeStep("654321", false), steps[5]);
+        Assert.Equal(new KeyAutoTypeStep(SpecialKey.Enter), steps[6]);
+    }
+
+    [Fact]
+    public void TotpGenerator_Computes_Rfc6238_And_OtpAuth_Correctly()
+    {
+        // RFC 6238 SHA1 test secret "12345678901234567890" -> Base32 "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+        var testTime = DateTimeOffset.FromUnixTimeSeconds(59);
+        Assert.True(TotpGenerator.TryCompute("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", testTime, out var snap));
+        Assert.NotNull(snap);
+        Assert.Equal("287082", snap!.Code);
+        Assert.Equal(1, snap.RemainingSeconds);
+
+        Assert.True(TotpGenerator.TryCompute(
+            "otpauth://totp/Example:alice@google.com?secret=JBSWY3DPEHPK3PXP&issuer=Example&digits=6&period=30",
+            DateTimeOffset.FromUnixTimeSeconds(1700000000),
+            out var uriSnap));
+        Assert.NotNull(uriSnap);
+        Assert.Equal(6, uriSnap!.Code.Length);
+    }
+
+    [Fact]
+    public void QuickUnlockStore_Wipes_Pin_After_Three_Failed_Attempts()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "wardtype-pin-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new QuickUnlockStore(tempDir);
+            store.EnrollPin("2580", "session-secret-token-xyz");
+            Assert.True(store.HasPinConfigured);
+            Assert.Equal("session-secret-token-xyz", store.UnlockWithPin("2580"));
+
+            Assert.Throws<InvalidOperationException>(() => store.UnlockWithPin("0001"));
+            Assert.True(store.HasPinConfigured);
+            Assert.Throws<InvalidOperationException>(() => store.UnlockWithPin("0002"));
+            Assert.True(store.HasPinConfigured);
+            Assert.Throws<InvalidOperationException>(() => store.UnlockWithPin("0003"));
+            Assert.False(store.HasPinConfigured); // Wiped on 3rd failure!
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
+    }
+}

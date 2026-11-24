@@ -1,0 +1,641 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using WardType.Core.Models;
+using WardType.Core.Rules;
+
+namespace WardType.Core.Vault;
+
+/// <summary>
+/// Bitwarden CLI vault adapter with:
+/// 1. Runs CLI commands in individual processes.
+/// 2. Lossless JSON round-tripping (preserves all Bitwarden fields, custom fields, website URIs & match types).
+/// 3. Desktop URI rules stored as match=5 (Never) in login.uris.
+/// 4. Dual-device optimistic concurrency check & safe desktop rule diff merging.
+/// </summary>
+public sealed class BitwardenCliVault : IVault
+{
+    private readonly string? _cliPath;
+    private readonly string _profileDirectory;
+
+    private string? _sessionKey;
+    private bool _disposed;
+
+    public BitwardenCliVault(string? cliPath, string profileDirectory)
+    {
+        _cliPath = cliPath;
+        _profileDirectory = profileDirectory;
+    }
+
+    public bool Unlocked => Volatile.Read(ref _sessionKey) != null;
+
+    public static string CliExecutableName =>
+        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "bw.exe" : "bw";
+
+    public static string? LocateCli()
+    {
+        string exeName = CliExecutableName;
+        var candidates = new List<string>
+        {
+            Path.Combine(AppContext.BaseDirectory, exeName)
+        };
+
+        string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                string trimmed = dir.Trim().Trim('"');
+                if (Path.IsPathRooted(trimmed))
+                    candidates.Add(Path.Combine(trimmed, exeName));
+            }
+            catch (ArgumentException) { }
+        }
+
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    public string? ExportSessionKey() => Volatile.Read(ref _sessionKey);
+
+    public void Lock()
+    {
+        Interlocked.Exchange(ref _sessionKey, null);
+    }
+
+    public async Task<Version> GetVersionAsync(CancellationToken token)
+    {
+        string raw = (await RunCliAsync(new[] { "--version" }, token)).Trim();
+        int dash = raw.IndexOf('-');
+        if (dash > 0) raw = raw.Substring(0, dash);
+        if (!Version.TryParse(raw, out var version))
+            throw new CoreException("无法识别 Bitwarden CLI 的版本号。");
+        return version;
+    }
+
+    public async Task<VaultStatus> StatusAsync(CancellationToken token)
+    {
+        var obj = ParseObject(await RunCliAsync(new[] { "status" }, token));
+        string status = GetString(obj, "status");
+        return status switch
+        {
+            "unauthenticated" => VaultStatus.SignedOut,
+            "locked" or "unlocked" => VaultStatus.SignedIn,
+            _ => throw new VaultException("无法识别保管库的登录状态。")
+        };
+    }
+
+    public Task SetServerAsync(string server, CancellationToken token)
+    {
+        if (string.Equals(server, "https://vault.bitwarden.com", StringComparison.OrdinalIgnoreCase))
+        {
+            return RunCliAsync(new[]
+            {
+                "config", "server",
+                "--web-vault", server,
+                "--api", "https://api.bitwarden.com",
+                "--identity", "https://identity.bitwarden.com"
+            }, token);
+        }
+
+        return RunCliAsync(new[] { "config", "server", server }, token);
+    }
+
+    public async Task SignInAsync(CancellationToken token)
+    {
+        EnsureCliAvailable();
+        Directory.CreateDirectory(_profileDirectory);
+
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            string cmdArgs = $"/c \"\"{EscapeCmd(_cliPath!)}\" login & echo. & echo 登录流程已结束，按任意键返回 WardType... & pause >nul\"";
+            var psi = new ProcessStartInfo("cmd.exe", cmdArgs)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = false
+            };
+            ScrubAndConfigureEnv(psi, _profileDirectory);
+
+            using var proc = Process.Start(psi)
+                ?? throw new VaultException("无法打开 Bitwarden CLI 登录终端。");
+            await proc.WaitForExitAsync(token);
+
+            // Lock immediately after CLI login so WardType manages session lifecycle explicitly.
+            try
+            {
+                await RunCliAsync(new[] { "lock", "--quiet" }, token);
+            }
+            catch { }
+            return;
+        }
+
+        throw new VaultException("请先在终端使用当前配置目录完成 bw login。");
+    }
+
+    public async Task UnlockAsync(string masterPassword, CancellationToken token)
+    {
+        if (string.IsNullOrEmpty(masterPassword))
+            throw new VaultException("请输入 Bitwarden 主密码。");
+
+        string key = (await RunCliAsync(
+            new[] { "unlock", "--passwordenv", "WARDTYPE_UNLOCK_PASSWORD", "--raw" },
+            token,
+            passwordEnvValue: masterPassword)).Trim();
+
+        ValidateSessionFormat(key);
+        token.ThrowIfCancellationRequested();
+        Interlocked.Exchange(ref _sessionKey, key);
+    }
+
+    public async Task UnlockWithSessionAsync(string sessionKey, CancellationToken token)
+    {
+        ValidateSessionFormat(sessionKey);
+
+        // Verify the session is still accepted by Bitwarden CLI (e.g., user hasn't logged out).
+        var statusObj = ParseObject(await RunCliAsync(new[] { "status" }, token, sessionKey: sessionKey));
+        string status = GetString(statusObj, "status");
+        if (status != "unlocked")
+            throw new VaultException("快捷解锁会话已失效，请使用主密码重新解锁。");
+
+        Interlocked.Exchange(ref _sessionKey, sessionKey);
+    }
+
+    public async Task LogoutAsync(CancellationToken token)
+    {
+        Lock();
+        await RunCliAsync(new[] { "logout" }, token);
+    }
+
+    public async Task SyncAsync(CancellationToken token)
+    {
+        string key = RequireSession();
+        await RunCliAsync(new[] { "sync" }, token, sessionKey: key);
+    }
+
+    public async Task<List<LoginSummary>> ListAsync(CancellationToken token)
+    {
+        string key = RequireSession();
+        string raw = await RunCliAsync(new[] { "list", "items" }, token, sessionKey: key);
+        var itemsArray = JsonNode.Parse(raw) as JsonArray
+            ?? throw new VaultException("无法解析保管库条目列表。");
+
+        var list = new List<LoginSummary>(itemsArray.Count);
+        foreach (var node in itemsArray)
+        {
+            if (node is not JsonObject item) continue;
+            if (GetInt(item, "type") != 1) continue;
+            if (!string.IsNullOrEmpty(GetString(item, "deletedDate"))) continue;
+
+            string id = GetString(item, "id");
+            if (string.IsNullOrEmpty(id)) continue;
+            if (item["login"] is not JsonObject login) continue;
+
+            var (websites, rules) = ExtractUris(login["uris"] as JsonArray);
+            list.Add(new LoginSummary
+            {
+                Id = id,
+                Name = GetString(item, "name"),
+                Username = GetString(login, "username"),
+                HasPassword = !string.IsNullOrEmpty(GetString(login, "password")),
+                HasTotp = !string.IsNullOrEmpty(GetString(login, "totp")),
+                Favorite = GetBool(item, "favorite"),
+                RevisionDate = GetString(item, "revisionDate"),
+                WebsiteUris = websites,
+                DesktopRules = rules
+            });
+        }
+
+        return list
+            .OrderByDescending(x => x.Favorite)
+            .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+    }
+
+    public async Task<LoginDetails> GetLoginAsync(string id, CancellationToken token)
+    {
+        string key = RequireSession();
+        var item = await FetchItemObjectAsync(id, key, token);
+        return MapItemToLoginDetails(item);
+    }
+
+    public async Task<string> GetTotpAsync(string id, CancellationToken token)
+    {
+        string key = RequireSession();
+
+        string code = (await RunCliAsync(new[] { "get", "totp", id }, token, sessionKey: key)).Trim();
+        if (string.IsNullOrEmpty(code))
+            throw new VaultException("这个条目没有可用的动态验证码 (TOTP)。");
+        return code;
+    }
+
+    public async Task<LoginDetails> SaveAsync(
+        string? id,
+        LoginDetails details,
+        string? expectedRevisionDate,
+        CancellationToken token)
+    {
+        string key = RequireSession();
+        JsonObject item;
+
+        if (string.IsNullOrEmpty(id))
+        {
+            item = ParseObject(await RunCliAsync(new[] { "get", "template", "item" }, token, sessionKey: key));
+            item["type"] = 1;
+            item["login"] = ParseObject(await RunCliAsync(new[] { "get", "template", "item.login" }, token, sessionKey: key));
+        }
+        else
+        {
+            // Pull latest server state when possible to detect dual-device concurrent edits!
+            await TrySyncBestEffortAsync(key, token);
+            item = await FetchItemObjectAsync(id!, key, token);
+
+            if (!string.IsNullOrEmpty(expectedRevisionDate))
+            {
+                string latestRevision = GetString(item, "revisionDate");
+                if (!string.IsNullOrEmpty(latestRevision) &&
+                    !string.Equals(latestRevision, expectedRevisionDate, StringComparison.Ordinal))
+                {
+                    throw new ConcurrencyConflictException(
+                        "检测到其他设备刚刚修改了该条目（版本冲突）。为避免覆盖远端密码或字段，已停止保存；请刷新查看最新内容后重试。");
+                }
+            }
+        }
+
+        if (!string.IsNullOrEmpty(GetString(item, "deletedDate")) || item["login"] is not JsonObject login)
+            throw new VaultException("无法编辑这个登录条目（可能已被移入回收站）。");
+
+        item["name"] = details.Name.Trim();
+        item["favorite"] = details.Favorite;
+        item["notes"] = string.IsNullOrEmpty(details.Notes) ? null : details.Notes;
+
+        login["username"] = string.IsNullOrEmpty(details.Username) ? null : details.Username;
+        login["password"] = string.IsNullOrEmpty(details.Password) ? null : details.Password;
+        login["totp"] = string.IsNullOrWhiteSpace(details.Totp) ? null : details.Totp.Trim();
+        login["uris"] = BuildUrisJsonArray(details.WebsiteUris, details.DesktopRules);
+
+        if (details.CustomFields.Count > 0 || item["fields"] is JsonArray)
+        {
+            var fieldsArray = new JsonArray();
+            foreach (var f in details.CustomFields)
+            {
+                fieldsArray.Add(new JsonObject
+                {
+                    ["name"] = f.Name,
+                    ["value"] = f.Value,
+                    ["type"] = f.Type
+                });
+            }
+            item["fields"] = fieldsArray;
+        }
+
+        var saved = await PersistItemObjectAsync(id, item, key, token);
+        return MapItemToLoginDetails(saved);
+    }
+
+    /// <summary>
+    /// Dual-device safe desktop rule mutation:
+    /// Syncs with server first, reads the latest item JSON (preserving any password/URI/custom-field edits
+    /// made concurrently on another device), merges desktop rule additions/removals, and writes back.
+    /// </summary>
+    public async Task<LoginDetails> MutateDesktopRulesAsync(
+        string id,
+        IReadOnlyList<DesktopUriRule> rulesToAdd,
+        IReadOnlyList<string> rawUrisToRemove,
+        CancellationToken token)
+    {
+        string key = RequireSession();
+        await TrySyncBestEffortAsync(key, token);
+
+        var latestItem = await FetchItemObjectAsync(id, key, token);
+        if (!string.IsNullOrEmpty(GetString(latestItem, "deletedDate")) || latestItem["login"] is not JsonObject login)
+            throw new VaultException("无法修改规则：该条目不存在或已在回收站中。");
+
+        var (websites, existingRules) = ExtractUris(login["uris"] as JsonArray);
+        var removeSet = new HashSet<string>(rawUrisToRemove, StringComparer.Ordinal);
+
+        var mergedRules = existingRules
+            .Where(r => !removeSet.Contains(r.CanonicalUri) && !removeSet.Contains(r.RawUri))
+            .ToList();
+
+        foreach (var add in rulesToAdd)
+        {
+            string canonical = add.CanonicalUri;
+            if (!mergedRules.Any(r => string.Equals(r.CanonicalUri, canonical, StringComparison.Ordinal)))
+            {
+                mergedRules.Add(add with { RawUri = canonical });
+            }
+        }
+
+        login["uris"] = BuildUrisJsonArray(websites, mergedRules);
+        var saved = await PersistItemObjectAsync(id, latestItem, key, token);
+        return MapItemToLoginDetails(saved);
+    }
+
+    public async Task TrashAsync(string id, CancellationToken token)
+    {
+        string key = RequireSession();
+        await RunCliAsync(new[] { "delete", "item", id }, token, sessionKey: key);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        Lock();
+    }
+
+    private async Task<JsonObject> FetchItemObjectAsync(string id, string key, CancellationToken token)
+    {
+        string raw = await RunCliAsync(new[] { "get", "item", id }, token, sessionKey: key);
+        return ParseObject(raw);
+    }
+
+    private async Task<JsonObject> PersistItemObjectAsync(string? id, JsonObject item, string key, CancellationToken token)
+    {
+        // CLI input: base64-encoded UTF-8 JSON on stdin
+        byte[] utf8 = Encoding.UTF8.GetBytes(item.ToJsonString());
+        string encoded;
+        try
+        {
+            encoded = Convert.ToBase64String(utf8);
+        }
+        finally
+        {
+            Array.Clear(utf8, 0, utf8.Length);
+        }
+
+        string[] args = string.IsNullOrEmpty(id)
+            ? new[] { "create", "item" }
+            : new[] { "edit", "item", id! };
+
+        try
+        {
+            string response = await RunCliAsync(args, token, sessionKey: key, standardInput: encoded);
+            return ParseObject(response);
+        }
+        catch (VaultException ex) when (
+            ex.Message.Contains("out of date", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("revision", StringComparison.OrdinalIgnoreCase) ||
+            ex.Message.Contains("conflict", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ConcurrencyConflictException("远端保管库版本已更新（检测到并发冲突），请先同步后再重试。");
+        }
+    }
+
+    private async Task TrySyncBestEffortAsync(string key, CancellationToken token)
+    {
+        try
+        {
+            using var shortCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            shortCts.CancelAfter(TimeSpan.FromSeconds(10));
+            await RunCliAsync(new[] { "sync" }, shortCts.Token, sessionKey: key);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            // Offline or slow network: allow proceeding against local cache unless server rejects revisionDate.
+        }
+        catch (VaultException)
+        {
+            // Offline mode fallback; server conflict check on write will still guard if online.
+        }
+    }
+
+    private static (List<VaultUriEntry> Websites, List<DesktopUriRule> Rules) ExtractUris(JsonArray? urisArray)
+    {
+        var websites = new List<VaultUriEntry>();
+        var rules = new List<DesktopUriRule>();
+
+        if (urisArray == null)
+            return (websites, rules);
+
+        foreach (var node in urisArray)
+        {
+            if (node is not JsonObject u) continue;
+            string uriStr = GetString(u, "uri");
+            if (string.IsNullOrWhiteSpace(uriStr)) continue;
+
+            int? matchVal = u["match"] is JsonValue mv && mv.TryGetValue<int>(out int m) ? m : null;
+
+            if (DesktopUriRule.IsWardTypeUri(uriStr))
+            {
+                if (DesktopUriRule.TryParse(uriStr, out var parsed) && parsed != null)
+                {
+                    rules.Add(parsed);
+                }
+                else
+                {
+                    // Keep unrecognized/future-platform wardtype:// URIs intact inside Websites list so we never drop user data!
+                    websites.Add(new VaultUriEntry(uriStr, matchVal ?? DesktopUriRule.BitwardenNeverMatchType));
+                }
+            }
+            else
+            {
+                websites.Add(new VaultUriEntry(uriStr, matchVal));
+            }
+        }
+
+        return (websites, rules);
+    }
+
+    private static JsonArray BuildUrisJsonArray(
+        IEnumerable<VaultUriEntry> websites,
+        IEnumerable<DesktopUriRule> desktopRules)
+    {
+        var arr = new JsonArray();
+
+        foreach (var web in websites)
+        {
+            if (string.IsNullOrWhiteSpace(web.Uri)) continue;
+            var obj = new JsonObject
+            {
+                ["uri"] = web.Uri.Trim(),
+                ["match"] = web.Match.HasValue ? JsonValue.Create(web.Match.Value) : null
+            };
+            arr.Add(obj);
+        }
+
+        foreach (var rule in desktopRules)
+        {
+            // Per specification: generated desktop URIs are always saved with Bitwarden 'Never match' (5).
+            arr.Add(new JsonObject
+            {
+                ["uri"] = rule.CanonicalUri,
+                ["match"] = DesktopUriRule.BitwardenNeverMatchType
+            });
+        }
+
+        return arr;
+    }
+
+    private static LoginDetails MapItemToLoginDetails(JsonObject item)
+    {
+        var login = item["login"] as JsonObject
+            ?? throw new VaultException("这个条目不是登录类型记录。");
+
+        var (websites, rules) = ExtractUris(login["uris"] as JsonArray);
+        var fields = new List<CustomFieldEntry>();
+        if (item["fields"] is JsonArray fieldsArr)
+        {
+            foreach (var fNode in fieldsArr)
+            {
+                if (fNode is not JsonObject fObj) continue;
+                fields.Add(new CustomFieldEntry(
+                    GetString(fObj, "name"),
+                    GetString(fObj, "value"),
+                    GetInt(fObj, "type")));
+            }
+        }
+
+        return new LoginDetails
+        {
+            Id = GetString(item, "id"),
+            Name = GetString(item, "name"),
+            Username = GetString(login, "username"),
+            Password = GetString(login, "password"),
+            Totp = GetString(login, "totp"),
+            Notes = GetString(item, "notes"),
+            Favorite = GetBool(item, "favorite"),
+            RevisionDate = GetString(item, "revisionDate"),
+            WebsiteUris = websites,
+            DesktopRules = rules,
+            CustomFields = fields
+        };
+    }
+
+    private async Task<string> RunCliAsync(
+        string[] args,
+        CancellationToken token,
+        string? sessionKey = null,
+        string? passwordEnvValue = null,
+        string? standardInput = null)
+    {
+        EnsureCliAvailable();
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(75));
+
+        var psi = CreateCliStartInfo(args.Concat(new[] { "--nointeraction" }).ToArray());
+        if (sessionKey != null) psi.Environment["BW_SESSION"] = sessionKey;
+        if (passwordEnvValue != null) psi.Environment["WARDTYPE_UNLOCK_PASSWORD"] = passwordEnvValue;
+
+        using var process = Process.Start(psi)
+            ?? throw new VaultException("无法启动 Bitwarden CLI 进程。");
+
+        using var reg = deadline.Token.Register(() =>
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+        });
+
+        Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+        Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+
+        try
+        {
+            if (standardInput != null)
+                await process.StandardInput.WriteAsync(standardInput);
+            process.StandardInput.Close();
+
+            await Task.WhenAll(stdoutTask, stderrTask);
+            await process.WaitForExitAsync(deadline.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            throw new VaultException("Bitwarden CLI 响应超时，请检查网络连接。");
+        }
+        catch (IOException)
+        {
+            deadline.Token.ThrowIfCancellationRequested();
+            throw new VaultException("Bitwarden CLI 提前关闭了输入通道。");
+        }
+
+        string stdout = stdoutTask.Result;
+        string stderr = stderrTask.Result;
+
+        if (process.ExitCode != 0)
+        {
+            string combined = $"{stderr} {stdout}".Trim();
+            if (args[0] == "unlock")
+                throw new VaultException("主密码不正确，或账号登录已过期。");
+
+            if (combined.Contains("out of date", StringComparison.OrdinalIgnoreCase) ||
+                combined.Contains("revision", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ConcurrencyConflictException("检测到版本冲突：远端条目已被其他设备更新，请先同步后再重试。");
+            }
+
+            throw new VaultException($"Bitwarden CLI 操作失败（{args[0]}）：{(string.IsNullOrWhiteSpace(stderr) ? "请检查登录状态或网络连接。" : stderr.Trim())}");
+        }
+
+        return stdout;
+    }
+
+    private ProcessStartInfo CreateCliStartInfo(string[] args)
+    {
+        EnsureCliAvailable();
+        Directory.CreateDirectory(_profileDirectory);
+
+        var psi = new ProcessStartInfo(_cliPath!)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+
+        foreach (string arg in args)
+            psi.ArgumentList.Add(arg);
+
+        ScrubAndConfigureEnv(psi, _profileDirectory);
+        return psi;
+    }
+
+    private static void ScrubAndConfigureEnv(ProcessStartInfo psi, string profileDir)
+    {
+        psi.Environment["BITWARDENCLI_APPDATA_DIR"] = profileDir;
+        psi.Environment.Remove("BW_SESSION");
+        psi.Environment.Remove("BW_CLIENTID");
+        psi.Environment.Remove("BW_CLIENTSECRET");
+        psi.Environment.Remove("BITWARDENCLI_DEBUG");
+        psi.Environment.Remove("WARDTYPE_UNLOCK_PASSWORD");
+    }
+
+    private void EnsureCliAvailable()
+    {
+        if (string.IsNullOrWhiteSpace(_cliPath) || !File.Exists(_cliPath))
+            throw new VaultException("尚未配置可用的 Bitwarden CLI，请前往「核心管理」下载或选择本地核心。");
+    }
+
+    private string RequireSession()
+    {
+        string? key = Volatile.Read(ref _sessionKey);
+        if (string.IsNullOrEmpty(key))
+            throw new VaultException("保管库已锁定，请先解锁。");
+        return key!;
+    }
+
+    private static void ValidateSessionFormat(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key) || key.IndexOfAny(new[] { ' ', '\r', '\n', '\t' }) >= 0)
+            throw new VaultException("没有收到有效的解锁会话密钥。");
+    }
+
+    private static string EscapeCmd(string path) => path.Replace("\"", "");
+
+    private static JsonObject ParseObject(string json) =>
+        JsonNode.Parse(json) as JsonObject
+        ?? throw new VaultException("Bitwarden CLI 返回了无法解析的 JSON 数据。");
+
+    private static string GetString(JsonObject obj, string prop) =>
+        obj[prop] is JsonValue v && v.TryGetValue<string>(out var s) ? (s ?? string.Empty) : string.Empty;
+
+    private static int GetInt(JsonObject obj, string prop) =>
+        obj[prop] is JsonValue v && v.TryGetValue<int>(out int i) ? i : 0;
+
+    private static bool GetBool(JsonObject obj, string prop) =>
+        obj[prop] is JsonValue v && v.TryGetValue<bool>(out bool b) && b;
+}

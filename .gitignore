@@ -1,0 +1,42 @@
+## Ignore Visual Studio / .NET / Rider temporary files and build outputs
+
+# Build outputs
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+artifacts/
+publish/
+TestResults/
+[Ll]og/
+[Ll]ogs/
+
+# User-specific & IDE files
+.vs/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.rsuser
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+# .NET Core / NuGet
+project.lock.json
+project.fragment.lock.json
+*.nuget.props
+*.nuget.targets
+*.nupkg
+*.snupkg
+
+# Crash dumps & OS metadata
+*.dmp
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak

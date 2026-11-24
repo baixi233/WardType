@@ -1,0 +1,23 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# C# & MSBuild project files
+*.cs     text diff=csharp
+*.csproj text
+*.props  text
+*.sln    text eol=crlf
+*.axaml  text
+*.xaml   text
+*.json   text
+*.yml    text eol=lf
+*.yaml   text eol=lf
+*.md     text
+
+# PowerShell scripts
+*.ps1    text eol=crlf
+
+# Binary assets
+*.png    binary
+*.ico    binary
+*.icns   binary
+*.zip    binary

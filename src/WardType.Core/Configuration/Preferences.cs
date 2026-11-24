@@ -1,0 +1,160 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace WardType.Core.Configuration;
+
+[Flags]
+public enum HotkeyModifiers : uint
+{
+    None = 0,
+    Alt = 0x0001,
+    Control = 0x0002,
+    Shift = 0x0004,
+    Win = 0x0008
+}
+
+/// <summary>
+/// Persists user settings in %LOCALAPPDATA%/WardType/settings.json while keeping property names
+/// backward-compatible with WardType 0.2.1 (Cli, Server, GitHubMirror, Delay, Bindings).
+/// </summary>
+public sealed class Preferences
+{
+    public string? Cli { get; set; }
+    public string Server { get; set; } = "https://vault.bitwarden.com";
+    public string GitHubMirror { get; set; } = string.Empty;
+
+    /// <summary>Delay after Tab in milliseconds (kept as 'Delay' for 0.2.1 compatibility).</summary>
+    public int Delay { get; set; } = 120;
+
+    public int KeyPressIntervalMs { get; set; } = 4;
+    public bool AutoSubmitEnter { get; set; } = false;
+    public int AutoLockMinutes { get; set; } = 15;
+    public int ClipboardClearSeconds { get; set; } = 30;
+
+    public uint HotkeyModifiersRaw { get; set; } = (uint)(HotkeyModifiers.Control | HotkeyModifiers.Alt);
+    public uint HotkeyVirtualKey { get; set; } = 0x20; // VK_SPACE
+    public string HotkeyLabel { get; set; } = "Ctrl + Alt + Space";
+
+    public Dictionary<string, string> Bindings { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public HotkeyModifiers Modifiers
+    {
+        get => (HotkeyModifiers)HotkeyModifiersRaw;
+        set => HotkeyModifiersRaw = (uint)value;
+    }
+
+    public static string DataDirectory =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WardType");
+
+    public static string CliDataDirectory => Path.Combine(DataDirectory, "vault");
+
+    public static string CoreDirectory => Path.Combine(DataDirectory, "core");
+
+    public static string SettingsFilePath => Path.Combine(DataDirectory, "settings.json");
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    public static Preferences Load(string? customPath = null)
+    {
+        string path = customPath ?? SettingsFilePath;
+        try
+        {
+            if (File.Exists(path))
+            {
+                var loaded = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(path), JsonOptions);
+                if (loaded != null)
+                {
+                    loaded.Normalize();
+                    return loaded;
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to clean defaults if settings file is unreadable.
+        }
+
+        var fresh = new Preferences();
+        fresh.Normalize();
+        return fresh;
+    }
+
+    public void Save(string? customPath = null)
+    {
+        Normalize();
+        string path = customPath ?? SettingsFilePath;
+        string dir = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(dir);
+        string tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(this, JsonOptions), new UTF8Encoding(false));
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    public void Normalize()
+    {
+        if (string.IsNullOrWhiteSpace(Server))
+            Server = "https://vault.bitwarden.com";
+        else
+            Server = Server.Trim().TrimEnd('/');
+
+        GitHubMirror ??= string.Empty;
+        Delay = Math.Clamp(Delay, 50, 3000);
+        KeyPressIntervalMs = Math.Clamp(KeyPressIntervalMs, 0, 50);
+        AutoLockMinutes = Math.Clamp(AutoLockMinutes, 0, 240);
+        ClipboardClearSeconds = Math.Clamp(ClipboardClearSeconds, 5, 300);
+
+        if (HotkeyModifiersRaw == 0 || HotkeyVirtualKey == 0)
+        {
+            HotkeyModifiersRaw = (uint)(HotkeyModifiers.Control | HotkeyModifiers.Alt);
+            HotkeyVirtualKey = 0x20;
+            HotkeyLabel = "Ctrl + Alt + Space";
+        }
+        else if (string.IsNullOrWhiteSpace(HotkeyLabel))
+        {
+            HotkeyLabel = FormatHotkey(Modifiers, HotkeyVirtualKey);
+        }
+
+        Bindings = new Dictionary<string, string>(
+            Bindings ?? new Dictionary<string, string>(),
+            StringComparer.OrdinalIgnoreCase);
+    }
+
+    public static string FormatHotkey(HotkeyModifiers modifiers, uint virtualKey)
+    {
+        var parts = new List<string>(5);
+        if (modifiers.HasFlag(HotkeyModifiers.Control)) parts.Add("Ctrl");
+        if (modifiers.HasFlag(HotkeyModifiers.Alt)) parts.Add("Alt");
+        if (modifiers.HasFlag(HotkeyModifiers.Shift)) parts.Add("Shift");
+        if (modifiers.HasFlag(HotkeyModifiers.Win)) parts.Add("Win");
+        parts.Add(VirtualKeyName(virtualKey));
+        return string.Join(" + ", parts);
+    }
+
+    public static string VirtualKeyName(uint vk) => vk switch
+    {
+        0x20 => "Space",
+        0x09 => "Tab",
+        0x0D => "Enter",
+        0xC0 => "`",
+        0xBD => "-",
+        0xBB => "=",
+        0xDB => "[",
+        0xDD => "]",
+        0xDC => "\\",
+        0xBA => ";",
+        0xDE => "'",
+        0xBC => ",",
+        0xBE => ".",
+        0xBF => "/",
+        >= 0x30 and <= 0x39 => ((char)vk).ToString(),
+        >= 0x41 and <= 0x5A => ((char)vk).ToString(),
+        >= 0x70 and <= 0x87 => $"F{vk - 0x6F}",
+        _ => $"Key(0x{vk:X2})"
+    };
+}
