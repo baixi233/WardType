@@ -41,6 +41,19 @@ public partial class App : Application
             _activateListener = () => Dispatcher.UIThread.Post(() => _mainWindow?.ShowFromTray());
             Program.ActivateExistingWindowRequested += _activateListener;
 
+            EventHandler<Avalonia.Platform.PlatformColorValues>? systemThemeHandler = null;
+            if (PlatformSettings != null)
+            {
+                systemThemeHandler = (_, _) =>
+                {
+                    if (string.Equals(_controller?.Preferences.ThemeMode, "system", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Dispatcher.UIThread.Post(() => UiPalette.ApplyTheme("system"));
+                    }
+                };
+                PlatformSettings.ColorValuesChanged += systemThemeHandler;
+            }
+
             if (StartInTrayMode)
             {
                 // Initialize handle silently so global hotkey is active even when started in tray
@@ -54,6 +67,8 @@ public partial class App : Application
 
             desktop.Exit += (_, _) =>
             {
+                if (systemThemeHandler != null && PlatformSettings != null)
+                    PlatformSettings.ColorValuesChanged -= systemThemeHandler;
                 if (_activateListener != null)
                     Program.ActivateExistingWindowRequested -= _activateListener;
                 if (_languageListener != null)

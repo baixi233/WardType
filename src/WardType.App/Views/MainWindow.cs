@@ -598,8 +598,7 @@ public sealed class MainWindow : Window
         {
             if (_suppressFolderFilterEvent) return;
             _selectedFolderFilter = (_folderFilterCombo.SelectedItem as FolderFilterItem)?.FolderId;
-            RefreshFolderFilterItems();
-        RefreshVaultMasterList();
+            RefreshVaultMasterList();
         };
         SetFilterCategory(0);
         RefreshFolderFilterItems();
@@ -807,8 +806,7 @@ public sealed class MainWindow : Window
             if (!await ConfirmTrashEntryAsync(summary)) return;
             await _controller.TrashEntryAsync(summary);
             _inspectedDetails = null;
-            RefreshFolderFilterItems();
-        RefreshVaultMasterList();
+            RefreshVaultMasterList();
             RenderInspectorPane();
         };
 
@@ -989,8 +987,7 @@ public sealed class MainWindow : Window
                     if (updated != null)
                     {
                         _inspectedDetails = updated;
-                        RefreshFolderFilterItems();
-        RefreshVaultMasterList();
+                        RefreshVaultMasterList();
                         RenderInspectorPane();
                     }
                 };
@@ -1139,10 +1136,15 @@ public sealed class MainWindow : Window
 
         // 5. Websites & Notes Card (if any)
         var extraStack = new StackPanel { Spacing = 10 };
-        if (!string.IsNullOrWhiteSpace(summary?.FolderName))
+        string? resolvedFolderName = !string.IsNullOrWhiteSpace(summary?.FolderName)
+            ? summary!.FolderName
+            : (!string.IsNullOrEmpty(d.FolderId)
+                ? _controller.Folders.FirstOrDefault(f => string.Equals(f.Id, d.FolderId, StringComparison.Ordinal))?.Name
+                : null);
+        if (!string.IsNullOrWhiteSpace(resolvedFolderName))
         {
             extraStack.Children.Add(UiControls.SectionLabel(I18n.S("所属文件夹", "Folder")));
-            extraStack.Children.Add(UiControls.Pill(summary!.FolderName, UiPalette.BlueBg, UiPalette.BlueBorder, UiPalette.BlueText));
+            extraStack.Children.Add(UiControls.Pill(resolvedFolderName!, UiPalette.BlueBg, UiPalette.BlueBorder, UiPalette.BlueText));
         }
         if (d.WebsiteUris.Count > 0)
         {
@@ -1243,8 +1245,7 @@ public sealed class MainWindow : Window
                 if (updated != null)
                 {
                     _inspectedDetails = updated;
-                    RefreshFolderFilterItems();
-        RefreshVaultMasterList();
+                    RefreshVaultMasterList();
                     RenderInspectorPane();
                 }
             }
@@ -1795,7 +1796,20 @@ public sealed class MainWindow : Window
         _autoStartCheck.IsCheckedChanged += (_, _) =>
         {
             if (!_autoStartCheck.IsVisible || _suppressThemeSelectionEvent) return;
-            StartupAndElevationService.SetAutoStartEnabled(_autoStartCheck.IsChecked == true);
+            bool desired = _autoStartCheck.IsChecked == true;
+            if (StartupAndElevationService.SetAutoStartEnabled(desired))
+            {
+                _footerStatusText.Text = desired
+                    ? I18n.S("已开启 Windows 开机自启（最小化至系统托盘）。", "Enabled Windows startup (minimized to tray).")
+                    : I18n.S("已关闭 Windows 开机自启。", "Disabled Windows startup.");
+            }
+            else
+            {
+                _suppressThemeSelectionEvent = true;
+                try { _autoStartCheck.IsChecked = !desired; }
+                finally { _suppressThemeSelectionEvent = false; }
+                _footerStatusText.Text = I18n.S("无法修改开机自启设置（请通过打包后的 WardType.exe 运行）。", "Could not update startup entry (run from packaged WardType.exe).");
+            }
         };
 
         var langRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto,8,Auto") };
@@ -2010,7 +2024,7 @@ public sealed class MainWindow : Window
             RefreshSettingsControls();
         };
 
-        _autoLockCombo = new ComboBox { Width = 240, Height = 35 };
+        _autoLockCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 };
         _autoLockCombo.Items.Add(I18n.S("1 分钟闲置后锁定", "After 1 minute of inactivity"));
         _autoLockCombo.Items.Add(I18n.S("5 分钟闲置后锁定", "After 5 minutes of inactivity"));
         _autoLockCombo.Items.Add(I18n.S("15 分钟闲置后锁定（推荐）", "After 15 minutes of inactivity (Recommended)"));
@@ -2018,13 +2032,13 @@ public sealed class MainWindow : Window
         _autoLockCombo.Items.Add(I18n.S("60 分钟闲置后锁定", "After 60 minutes of inactivity"));
         _autoLockCombo.Items.Add(I18n.S("仅在系统锁屏或睡眠时锁定", "Only on system lock or sleep"));
 
-        _autoSyncCombo = new ComboBox { Width = 220, Height = 35 };
+        _autoSyncCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 };
         _autoSyncCombo.Items.Add(I18n.S("关闭自动同步（仅手动）", "Off (Manual Sync Only)"));
         _autoSyncCombo.Items.Add(I18n.S("每 15 分钟自动同步", "Every 15 minutes"));
         _autoSyncCombo.Items.Add(I18n.S("每 30 分钟自动同步", "Every 30 minutes"));
         _autoSyncCombo.Items.Add(I18n.S("每 60 分钟自动同步", "Every 60 minutes"));
 
-        _clipboardTtlInput = new NumericUpDown { Minimum = 5, Maximum = 300, Increment = 5, Width = 150, FormatString = "0" };
+        _clipboardTtlInput = new NumericUpDown { Minimum = 5, Maximum = 300, Increment = 5, HorizontalAlignment = HorizontalAlignment.Stretch, FormatString = "0" };
 
         _savedCredStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
         var editCredFormBtn = UiControls.ActionButton(I18n.S("配置 / 更新账号凭据…", "Configure / Update Account…"), UiIcons.Key);
@@ -2039,7 +2053,7 @@ public sealed class MainWindow : Window
 
         var lockGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,16,Auto,16,*"),
+            ColumnDefinitions = new ColumnDefinitions("1.15*,12,1*,12,0.75*"),
             Children =
             {
                 new StackPanel { Children = { UiControls.SectionLabel(I18n.S("自动锁定策略", "Auto-Lock Policy")), _autoLockCombo } },
@@ -2081,6 +2095,7 @@ public sealed class MainWindow : Window
         {
             if (StartupAndElevationService.TryRestartElevated(out var err))
             {
+                RequestRealExit();
                 if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                     desktop.Shutdown();
             }

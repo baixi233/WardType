@@ -28,7 +28,6 @@ public sealed class QuickAccessWindow : Window
     private readonly CapturedWindowTarget _target;
     private readonly CancellationTokenSource _fillCts = new();
 
-    private readonly Border _uipiWarningBadge;
     private readonly Border _browserNoticeBadge;
 
     private readonly Border _lockedPane;
@@ -90,29 +89,52 @@ public sealed class QuickAccessWindow : Window
                 Child = UiIcons.Create(UiIcons.Bolt, 18, UiPalette.Accent)
             };
 
-        _uipiWarningBadge = UiControls.Pill(
-            I18n.S("管理员窗口 · 建议按 Ctrl+Shift+C 安全复制", "Elevated App · Press Ctrl+Shift+C to Copy"),
-            UiPalette.DangerBg, UiPalette.DangerBorder, UiPalette.DangerText, 11);
-        _uipiWarningBadge.IsVisible = target.Context.IsElevated;
-
         var elevateBtn = UiControls.ActionButton(
             I18n.S("以管理员身份重启以支持填充", "Restart as Admin to Autofill"),
             UiIcons.Shield,
             danger: true,
-            padding: new Thickness(8, 3));
-        elevateBtn.IsVisible = target.Context.IsElevated && StartupAndElevationService.IsSupported && !StartupAndElevationService.IsRunningAsAdministrator;
+            padding: new Thickness(10, 4));
+        elevateBtn.IsVisible = StartupAndElevationService.IsSupported && !StartupAndElevationService.IsRunningAsAdministrator;
         elevateBtn.Click += (_, _) =>
         {
             if (StartupAndElevationService.TryRestartElevated(out var err))
             {
                 if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                 {
+                    if (desktop.MainWindow is MainWindow mw) mw.RequestRealExit();
                     desktop.Shutdown();
                 }
             }
             else if (!string.IsNullOrEmpty(err))
             {
                 _controller.ReportStatus(err);
+            }
+        };
+
+        var elevatedAlertBanner = new Border
+        {
+            Background = UiPalette.DangerBg,
+            BorderBrush = UiPalette.DangerBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 7),
+            IsVisible = target.Context.IsElevated,
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,10,Auto"),
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = I18n.S("管理员窗口 · 建议按 Ctrl+Shift+C 安全复制，或提权后自动填充", "Elevated App · Press Ctrl+Shift+C to Copy, or Restart as Admin"),
+                        Foreground = UiPalette.DangerText,
+                        FontSize = 12,
+                        FontWeight = FontWeight.Medium,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    new Border { [Grid.ColumnProperty] = 2, Child = elevateBtn, VerticalAlignment = VerticalAlignment.Center }
+                }
             }
         };
 
@@ -166,7 +188,7 @@ public sealed class QuickAccessWindow : Window
             Orientation = Orientation.Horizontal,
             Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _uipiWarningBadge, elevateBtn, _browserNoticeBadge }
+            Children = { _browserNoticeBadge }
         };
         Grid.SetColumn((Control)targetHeader.Children[1], 2);
         Grid.SetColumn(badgesRight, 4);
@@ -369,6 +391,7 @@ public sealed class QuickAccessWindow : Window
                 Children =
                 {
                     targetHeader,
+                    elevatedAlertBanner,
                     new Border { Height = 1, Background = UiPalette.BorderSubtle },
                     _lockedPane,
                     _unlockedPane,

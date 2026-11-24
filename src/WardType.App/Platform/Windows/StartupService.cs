@@ -39,7 +39,16 @@ public static class StartupAndElevationService
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
-            return key?.GetValue(ValueName) is string val && !string.IsNullOrWhiteSpace(val);
+            if (key?.GetValue(ValueName) is not string val || string.IsNullOrWhiteSpace(val))
+                return false;
+
+            string? currentExe = ResolveExecutableLaunchPath();
+            if (string.IsNullOrEmpty(currentExe))
+                return true;
+
+            // Verify the registered startup entry matches the current portable location
+            string expectedPrefix = $"\"{currentExe}\"";
+            return val.Trim().StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase);
         }
         catch
         {
@@ -93,6 +102,7 @@ public static class StartupAndElevationService
         {
             var psi = new ProcessStartInfo(exePath)
             {
+                Arguments = "--restarting",
                 UseShellExecute = true,
                 Verb = "runas",
                 WorkingDirectory = Preferences.DataDirectory

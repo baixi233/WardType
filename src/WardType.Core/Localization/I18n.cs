@@ -808,6 +808,9 @@ public static class I18n
         Seed("浅色模式 (Light)", "Light Mode", "ライトモード");
         Seed("深色模式 (Dark)", "Dark Mode", "ダークモード");
         Seed("开机自动启动（静默最小化到系统托盘）", "Launch silently to system tray at Windows startup", "Windows 起動時にトレイへ最小化して自動起動");
+        Seed("已开启 Windows 开机自启（最小化至系统托盘）。", "Enabled Windows startup (minimized to tray).", "Windows 自動起動（トレイ最小化）を有効にしました。");
+        Seed("已关闭 Windows 开机自启。", "Disabled Windows startup.", "Windows 自動起動を無効にしました。");
+        Seed("无法修改开机自启设置（请通过打包后的 WardType.exe 运行）。", "Could not update startup entry (run from packaged WardType.exe).", "自動起動設定を変更できませんでした（ビルド済み WardType.exe から実行してください）。");
         Seed("自动填充密码后，若条目包含 2FA 则自动复制动态验证码 (TOTP)", "Copy TOTP verification code automatically after autofilling a 2FA login", "2FA 項目の自動入力後、ワンタイムコード (TOTP) を自動コピーする");
         Seed("已复制动态验证码 {0} 到剪贴板（{1} 秒后清空）", "TOTP {0} copied to clipboard (clears in {1}s)", "ワンタイムコード {0} をコピーしました（{1} 秒後に消去）");
         Seed("以管理员身份重启（支持管理员权限软件填充）", "Restart as Administrator (Support Elevated Apps)", "管理者として再起動（昇格アプリの自動入力対応）");
@@ -848,6 +851,9 @@ public static class I18n
 
         // Elevated App Restart in Quick Access
         Seed("以管理员身份重启以支持填充", "Restart as Admin to Autofill", "管理者として再起動して入力対応");
+        Seed("管理员窗口 · 建议按 Ctrl+Shift+C 安全复制，或提权后自动填充",
+            "Elevated App · Press Ctrl+Shift+C to Copy, or Restart as Admin",
+            "管理者権限ウィンドウ · Ctrl+Shift+C でコピー、または管理者として再起動してください");
 
         // Tray Header Alignment
         Seed("打开 WardType 主窗口", "Open WardType", "メイン画面を開く");

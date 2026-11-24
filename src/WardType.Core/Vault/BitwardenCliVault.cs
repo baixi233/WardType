@@ -22,6 +22,8 @@ public sealed class BitwardenCliVault : IVault
     private readonly string _profileDirectory;
 
     private string? _sessionKey;
+    private List<VaultFolder>? _cachedFolders;
+    private DateTimeOffset _cachedFoldersAt = DateTimeOffset.MinValue;
     private bool _disposed;
 
     public BitwardenCliVault(string? cliPath, string profileDirectory)
@@ -69,6 +71,8 @@ public sealed class BitwardenCliVault : IVault
     public void Lock()
     {
         Interlocked.Exchange(ref _sessionKey, null);
+        _cachedFolders = null;
+        _cachedFoldersAt = DateTimeOffset.MinValue;
     }
 
     public async Task<Version> GetVersionAsync(CancellationToken token)
@@ -258,6 +262,8 @@ public sealed class BitwardenCliVault : IVault
     public async Task SyncAsync(CancellationToken token)
     {
         string key = RequireSession();
+        _cachedFolders = null;
+        _cachedFoldersAt = DateTimeOffset.MinValue;
         await RunCliAsync(new[] { "sync" }, token, sessionKey: key);
     }
 
@@ -279,6 +285,8 @@ public sealed class BitwardenCliVault : IVault
                     folders.Add(new VaultFolder(id, name));
             }
         }
+        _cachedFolders = folders;
+        _cachedFoldersAt = DateTimeOffset.UtcNow;
         return folders;
     }
 
@@ -288,7 +296,10 @@ public sealed class BitwardenCliVault : IVault
         var folderMap = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
-            foreach (var f in await ListFoldersAsync(token))
+            var folders = _cachedFolders != null && (DateTimeOffset.UtcNow - _cachedFoldersAt) < TimeSpan.FromSeconds(5)
+                ? _cachedFolders
+                : await ListFoldersAsync(token);
+            foreach (var f in folders)
                 folderMap[f.Id] = f.Name;
         }
         catch

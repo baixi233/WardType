@@ -86,8 +86,8 @@ public static class PasswordGenerator
         "trumpet", "tulip", "tundra", "tunnel", "turban", "turbine", "turnip", "turtle", "twilight", "umbra",
         "unicorn", "uplift", "uranium", "valley", "velvet", "venture", "veranda", "verbena", "vertex", "vessel",
         "vibrant", "victor", "village", "vineyard", "violet", "violin", "vortex", "voyager", "walnut", "walrus",
-        "wander", "lantern", "warden", "waterfall", "wave", "weather", "whisper", "widget", "wildcat", "willow",
-        "windmil", "winter", "wisteria", "wizard", "wolf", "wombat", "woodland", "wren", "yarrow", "yellow",
+        "wander", "labyrinth", "warden", "waterfall", "wave", "weather", "whisper", "widget", "wildcat", "willow",
+        "windmill", "winter", "wisteria", "wizard", "wolf", "wombat", "woodland", "wren", "yarrow", "yellow",
         "yonder", "zenith", "zephyr", "zinnia", "zodiac"
     };
 

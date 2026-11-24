@@ -27,11 +27,13 @@ public static class Program
             return 0;
         }
 
+        bool isRestarting = args.Any(a => string.Equals(a, "--restarting", StringComparison.OrdinalIgnoreCase));
+
         using var mutex = new Mutex(initiallyOwned: false, name: MutexName);
         bool ownsInstance;
         try
         {
-            ownsInstance = mutex.WaitOne(0);
+            ownsInstance = mutex.WaitOne(isRestarting ? 5000 : 0);
         }
         catch (AbandonedMutexException)
         {
