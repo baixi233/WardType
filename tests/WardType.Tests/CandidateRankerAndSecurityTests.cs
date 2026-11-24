@@ -258,4 +258,39 @@ public sealed class CandidateRankerAndSecurityTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
         }
     }
+
+    [Fact]
+    public void TotpGenerator_Handles_Malformed_Percent_Encoding_Safely()
+    {
+        Assert.False(TotpGenerator.TryCompute("otpauth://totp/Test?secret=%ZZINVALID", DateTimeOffset.UtcNow, out var snap));
+        Assert.Null(snap);
+    }
+
+    [Fact]
+    public void SavedCredentialStore_Rejects_Tampered_Ciphertext()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "vt-tamper-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new SavedCredentialStore(tempDir);
+            store.Save(new SavedAccountCredentials
+            {
+                Mode = AccountLoginMode.Password,
+                Server = "https://vault.bitwarden.com",
+                Email = "alice@example.com",
+                MasterPassword = "VeryStrongPassword!2026"
+            });
+
+            string credPath = Path.Combine(tempDir, "credentials.bin");
+            byte[] bytes = File.ReadAllBytes(credPath);
+            bytes[^1] ^= 0xFF; // Flip last byte to simulate tampering
+            File.WriteAllBytes(credPath, bytes);
+
+            Assert.Null(store.TryLoad());
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
+    }
 }

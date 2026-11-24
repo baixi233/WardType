@@ -21,6 +21,7 @@ public sealed class UnlockDialog : Window
     private readonly TextBlock _errorText;
     private readonly Button _submitBtn;
     private readonly Button _toggleModeBtn;
+    private readonly Button _savedCredBtn;
     private bool _usingPinMode;
 
     public bool UnlockedSuccessfully { get; private set; }
@@ -93,9 +94,9 @@ public sealed class UnlockDialog : Window
             IsVisible = false
         };
 
-        var savedCredBtn = UiControls.ActionButton(I18n.S("已存凭据解锁", "Saved Login"), UiIcons.Bolt);
-        savedCredBtn.IsVisible = controller.SavedCredentials.HasSavedCredentials;
-        savedCredBtn.Click += async (_, _) =>
+        _savedCredBtn = UiControls.ActionButton(I18n.S("已存凭据解锁", "Saved Login"), UiIcons.Bolt);
+        _savedCredBtn.IsVisible = controller.SavedCredentials.HasSavedCredentials;
+        _savedCredBtn.Click += async (_, _) =>
         {
             SetControlsEnabled(false);
             _errorText.IsVisible = false;
@@ -143,7 +144,7 @@ public sealed class UnlockDialog : Window
         };
 
         var leftActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        leftActions.Children.Add(savedCredBtn);
+        leftActions.Children.Add(_savedCredBtn);
         leftActions.Children.Add(_toggleModeBtn);
         Grid.SetColumn(leftActions, 0);
         Grid.SetColumn(cancelBtn, 2);
@@ -266,6 +267,7 @@ public sealed class UnlockDialog : Window
         _secretBox.IsEnabled = enabled;
         _submitBtn.IsEnabled = enabled;
         _toggleModeBtn.IsEnabled = enabled;
+        _savedCredBtn.IsEnabled = enabled;
     }
 }
 

@@ -82,7 +82,7 @@ public sealed record RankedCandidate
     /// </summary>
     public string? PrimaryBadge => Tier switch
     {
-        MatchTier.LocalMemory => I18n.S("本机记忆", "Local Pin"),
+        MatchTier.LocalMemory => I18n.S("本机记忆", "Remembered"),
         MatchTier.ExactAppIdentity or MatchTier.ExactAppName or MatchTier.RegexAppIdentity or MatchTier.RegexAppName => I18n.S("应用匹配", "App Match"),
         MatchTier.ExactWindowTitle or MatchTier.RegexWindowTitle => I18n.S("标题匹配", "Title Match"),
         _ => null

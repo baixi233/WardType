@@ -447,11 +447,11 @@ public sealed class AppController : IDisposable
         reason ??= I18n.S("保管库已锁定。", "Vault locked.");
         var prior = _vaultLifetime;
         _vaultLifetime = new CancellationTokenSource();
-        prior.Cancel();
-        prior.Dispose();
+        try { prior.Cancel(); } catch { }
 
         _vault.Lock();
         _entries.Clear();
+        _folders.Clear();
         if (clipboardToScrub != null)
             _ = ClipboardGuard.ScrubImmediatelyAsync(clipboardToScrub);
 

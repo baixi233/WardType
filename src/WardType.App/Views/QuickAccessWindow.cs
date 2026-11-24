@@ -674,13 +674,14 @@ public sealed class QuickAccessWindow : Window
             return;
         }
 
-        bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control) ||
+                    (OperatingSystem.IsMacOS() && e.KeyModifiers.HasFlag(KeyModifiers.Meta));
         bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
 
         if (e.Key == Key.Enter && SelectedCandidate != null)
         {
             e.Handled = true;
-            var preset = ctrl ? FillPreset.FillAndSubmit : (FillPreset)_presetCombo.SelectedIndex;
+            var preset = ctrl ? FillPreset.FillAndSubmit : (FillPreset)Math.Clamp(_presetCombo.SelectedIndex, 0, 4);
             await TriggerSelectedFillAsync(preset);
             return;
         }

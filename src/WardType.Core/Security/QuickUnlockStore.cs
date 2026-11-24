@@ -14,13 +14,12 @@ public sealed class QuickUnlockStore
 {
     private const int Pbkdf2Iterations = 210_000;
     private const int MaxPinFailures = 3;
+    private static readonly byte[] ProtectionEntropy = "WardType.QuickUnlock.v1"u8.ToArray();
     private readonly string _pinFilePath;
-    private readonly string _legacyBiometricFilePath;
 
     public QuickUnlockStore(string dataDirectory)
     {
         _pinFilePath = Path.Combine(dataDirectory, "quick-pin.bin");
-        _legacyBiometricFilePath = Path.Combine(dataDirectory, "quick-bio.bin");
     }
 
     public bool HasPinConfigured => File.Exists(_pinFilePath);
@@ -117,55 +116,39 @@ public sealed class QuickUnlockStore
         }
     }
 
-    public void ClearAll()
-    {
-        ClearPin();
-        if (File.Exists(_legacyBiometricFilePath))
-        {
-            try { File.Delete(_legacyBiometricFilePath); } catch { }
-        }
-    }
+    public void ClearAll() => ClearPin();
 
     private static void WriteProtectedJson<T>(string path, T value)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         byte[] raw = JsonSerializer.SerializeToUtf8Bytes(value);
-        byte[] stored = ProtectOsBytes(raw);
-        string tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, stored);
-        File.Move(tmp, path, overwrite: true);
+        try
+        {
+            byte[] stored = OsSecretProtection.Protect(raw, ProtectionEntropy);
+            OsSecretProtection.WriteRestrictedBytesAtomic(path, stored);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(raw);
+        }
     }
 
     private static T? ReadProtectedJson<T>(string path)
     {
+        byte[]? raw = null;
         try
         {
             byte[] stored = File.ReadAllBytes(path);
-            byte[] raw = UnprotectOsBytes(stored);
+            raw = OsSecretProtection.Unprotect(stored, ProtectionEntropy);
             return JsonSerializer.Deserialize<T>(raw);
         }
         catch
         {
             return default;
         }
-    }
-
-    private static byte[] ProtectOsBytes(byte[] plain)
-    {
-        if (OperatingSystem.IsWindows())
+        finally
         {
-            return ProtectedData.Protect(plain, optionalEntropy: "WardType.QuickUnlock.v1"u8.ToArray(), DataProtectionScope.CurrentUser);
+            if (raw != null) CryptographicOperations.ZeroMemory(raw);
         }
-        return plain;
-    }
-
-    private static byte[] UnprotectOsBytes(byte[] encrypted)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return ProtectedData.Unprotect(encrypted, optionalEntropy: "WardType.QuickUnlock.v1"u8.ToArray(), DataProtectionScope.CurrentUser);
-        }
-        return encrypted;
     }
 
     private sealed class PinEnvelope

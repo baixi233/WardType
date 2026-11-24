@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using WardType.Core.Localization;
 using WardType.Core.Models;
@@ -66,7 +67,7 @@ public static class AutoTypeSequence
         error = null;
         if (string.IsNullOrWhiteSpace(template))
         {
-            error = "填充序列不能为空。";
+            error = I18n.S("填充序列不能为空。", "Auto-Type sequence cannot be empty.");
             return false;
         }
 
@@ -79,7 +80,7 @@ public static class AutoTypeSequence
                 int close = template.IndexOf('}', i + 1);
                 if (close < 0)
                 {
-                    error = "序列中存在未闭合的 '{'。";
+                    error = I18n.S("序列中存在未闭合的 '{'。", "Unclosed '{' in Auto-Type sequence.");
                     return false;
                 }
                 string rawToken = template.Substring(i + 1, close - i - 1).Trim();
@@ -90,14 +91,14 @@ public static class AutoTypeSequence
             }
             else if (template[i] == '}')
             {
-                error = "序列中存在多余的 '}'。";
+                error = I18n.S("序列中存在多余的 '}'。", "Unexpected '}' in Auto-Type sequence.");
                 return false;
             }
             else
             {
                 if (char.IsControl(template[i]))
                 {
-                    error = "序列字面量不能包含控制字符。";
+                    error = I18n.S("序列字面量不能包含控制字符。", "Auto-Type literals cannot contain control characters.");
                     return false;
                 }
                 tokenCount++;
@@ -107,7 +108,7 @@ public static class AutoTypeSequence
 
         if (tokenCount == 0)
         {
-            error = "填充序列没有可执行的操作。";
+            error = I18n.S("填充序列没有可执行的操作。", "Auto-Type sequence has no executable steps.");
             return false;
         }
 
@@ -196,7 +197,7 @@ public static class AutoTypeSequence
             else if (upper.StartsWith("DELAY ", StringComparison.Ordinal) || upper.StartsWith("DELAY=", StringComparison.Ordinal))
             {
                 string msPart = rawToken.Substring(6).Trim();
-                int ms = int.Parse(msPart);
+                int ms = int.Parse(msPart, NumberStyles.Integer, CultureInfo.InvariantCulture);
                 steps.Add(new DelayAutoTypeStep(Math.Clamp(ms, 10, 5000)));
             }
             else if (upper.StartsWith("FIELD:", StringComparison.Ordinal) || upper.StartsWith("FIELD ", StringComparison.Ordinal))
@@ -259,7 +260,7 @@ public static class AutoTypeSequence
         if (upper.StartsWith("DELAY ", StringComparison.Ordinal) || upper.StartsWith("DELAY=", StringComparison.Ordinal))
         {
             string arg = rawToken.Substring(6).Trim();
-            if (int.TryParse(arg, out int ms) && ms >= 10 && ms <= 5000)
+            if (int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ms) && ms >= 10 && ms <= 5000)
                 return true;
 
             error = I18n.S("DELAY 毫秒数需在 10 到 5000 之间，例如 {DELAY 200}。", "DELAY must be between 10 and 5000 ms, e.g. {DELAY 200}.");

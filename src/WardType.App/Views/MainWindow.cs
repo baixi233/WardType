@@ -1206,11 +1206,14 @@ public sealed class MainWindow : Window
             var hit = _controller.Platform.WindowPlatform.InspectWindowAtCursor(ignored);
             if (hit != null)
             {
+                string appIdentity = !string.IsNullOrEmpty(hit.Context.BundleId)
+                    ? hit.Context.BundleId
+                    : (!string.IsNullOrEmpty(hit.Context.ExecutableName) ? hit.Context.ExecutableName : hit.Context.AppName);
                 _footerStatusText.Text = I18n.Format(
                     "瞄准窗口：{0}  ·  {1}（松开鼠标打开规则预览）",
                     "Target: {0}  ·  {1} (release to preview rule)",
-                    hit.Context.ExecutableName,
-                    hit.Context.WindowTitle);
+                    string.IsNullOrEmpty(appIdentity) ? I18n.S("未知应用", "Unknown App") : appIdentity,
+                    string.IsNullOrEmpty(hit.Context.WindowTitle) ? I18n.S("无标题", "Untitled") : hit.Context.WindowTitle);
             }
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
@@ -1550,8 +1553,8 @@ public sealed class MainWindow : Window
                 new TextBlock
                 {
                     Text = I18n.S(
-                        "安装前强制校验 ZIP 大小与 SHA-256 摘要；通过加速站获取元数据时，额外使用 Windows Authenticode 验证 Bitwarden Inc. 官方数字签名。",
-                        "Verifies ZIP size and SHA-256 digest before installation; when metadata comes via a mirror, also enforces Windows Authenticode signature verification for Bitwarden Inc."),
+                        "安装前强制校验 ZIP 大小与 SHA-256 摘要；通过加速站获取元数据时，额外调用系统签名校验（Windows Authenticode / macOS codesign）核验 Bitwarden Inc. 官方发布者。",
+                        "Verifies ZIP size and SHA-256 digest before installation; when metadata comes via a mirror, also enforces OS code signature verification (Windows Authenticode / macOS codesign) for Bitwarden Inc."),
                     FontSize = 12,
                     Foreground = UiPalette.InkMuted,
                     TextWrapping = TextWrapping.Wrap
@@ -1758,11 +1761,26 @@ public sealed class MainWindow : Window
             {
                 string dir = Preferences.LocalesDirectory;
                 Directory.CreateDirectory(dir);
-                Process.Start(new ProcessStartInfo
+                if (OperatingSystem.IsMacOS())
                 {
-                    FileName = dir,
-                    UseShellExecute = true
-                });
+                    var psi = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
+                    psi.ArgumentList.Add(dir);
+                    Process.Start(psi);
+                }
+                else if (OperatingSystem.IsLinux())
+                {
+                    var psi = new ProcessStartInfo("xdg-open") { UseShellExecute = false };
+                    psi.ArgumentList.Add(dir);
+                    Process.Start(psi);
+                }
+                else
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = dir,
+                        UseShellExecute = true
+                    });
+                }
                 _footerStatusText.Text = I18n.Format("已打开语言包目录：{0}", "Opened locales folder: {0}", dir);
             }
             catch (Exception ex)
@@ -2727,7 +2745,7 @@ public sealed class MainWindow : Window
         _railVaultSub.Text = unlocked
             ? I18n.Format("{0} 条登录记录", "{0} logins", _controller.Entries.Count)
             : (noCore
-                ? I18n.S("需要下载 bw.exe", "Download bw.exe")
+                ? I18n.Format("需要下载 {0}", "Download {0}", BitwardenCliVault.CliExecutableName)
                 : (signedIn
                     ? I18n.S("点击下方按钮解锁", "Click below to unlock")
                     : I18n.S("连接官方或自建服务", "Bitwarden / Vaultwarden")));

@@ -149,7 +149,7 @@ public static class PasswordGenerator
         if (options.IncludeNumber)
         {
             int idx = RandomNumberGenerator.GetInt32(count);
-            words[idx] += RandomNumberGenerator.GetInt32(10, 99).ToString();
+            words[idx] += RandomNumberGenerator.GetInt32(10, 100).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
         return string.Join(sep, words);

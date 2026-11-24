@@ -68,7 +68,7 @@ public sealed class SavedCredentialStore
             using var aes = new AesGcm(dek, 16);
             aes.Encrypt(nonce, plaintext, cipher, tag);
 
-            byte[] wrappedDek = ProtectBytes(dek);
+            byte[] wrappedDek = OsSecretProtection.Protect(dek, DpapiEntropy);
             var envelope = new EncryptedCredentialEnvelope
             {
                 WrappedKey = Convert.ToBase64String(wrappedDek),
@@ -78,12 +78,15 @@ public sealed class SavedCredentialStore
             };
 
             byte[] serialized = JsonSerializer.SerializeToUtf8Bytes(envelope);
-            byte[] outerProtected = ProtectBytes(serialized);
-
-            Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
-            string tmp = _filePath + ".tmp";
-            File.WriteAllBytes(tmp, outerProtected);
-            File.Move(tmp, _filePath, overwrite: true);
+            try
+            {
+                byte[] outerProtected = OsSecretProtection.Protect(serialized, DpapiEntropy);
+                OsSecretProtection.WriteRestrictedBytesAtomic(_filePath, outerProtected);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(serialized);
+            }
         }
         finally
         {
@@ -97,12 +100,13 @@ public sealed class SavedCredentialStore
         if (!File.Exists(_filePath))
             return null;
 
+        byte[]? serialized = null;
         byte[]? dek = null;
         byte[]? plaintext = null;
         try
         {
             byte[] outerProtected = File.ReadAllBytes(_filePath);
-            byte[] serialized = UnprotectBytes(outerProtected);
+            serialized = OsSecretProtection.Unprotect(outerProtected, DpapiEntropy);
             var envelope = JsonSerializer.Deserialize<EncryptedCredentialEnvelope>(serialized);
             if (envelope == null) return null;
 
@@ -111,7 +115,7 @@ public sealed class SavedCredentialStore
             byte[] cipher = Convert.FromBase64String(envelope.Cipher);
             byte[] tag = Convert.FromBase64String(envelope.Tag);
 
-            dek = UnprotectBytes(wrappedDek);
+            dek = OsSecretProtection.Unprotect(wrappedDek, DpapiEntropy);
             plaintext = new byte[cipher.Length];
 
             using var aes = new AesGcm(dek, 16);
@@ -121,11 +125,12 @@ public sealed class SavedCredentialStore
         }
         catch
         {
-            // Decryption fails if moved to a different machine/Windows user or tampered with.
+            // Decryption fails if moved to a different machine/OS user or tampered with.
             return null;
         }
         finally
         {
+            if (serialized != null) CryptographicOperations.ZeroMemory(serialized);
             if (dek != null) CryptographicOperations.ZeroMemory(dek);
             if (plaintext != null) CryptographicOperations.ZeroMemory(plaintext);
         }
@@ -137,24 +142,6 @@ public sealed class SavedCredentialStore
         {
             try { File.Delete(_filePath); } catch { }
         }
-    }
-
-    private static byte[] ProtectBytes(byte[] plain)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return ProtectedData.Protect(plain, DpapiEntropy, DataProtectionScope.CurrentUser);
-        }
-        return plain;
-    }
-
-    private static byte[] UnprotectBytes(byte[] encrypted)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return ProtectedData.Unprotect(encrypted, DpapiEntropy, DataProtectionScope.CurrentUser);
-        }
-        return encrypted;
     }
 
     private sealed class EncryptedCredentialEnvelope

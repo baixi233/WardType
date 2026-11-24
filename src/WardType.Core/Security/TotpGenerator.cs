@@ -54,8 +54,17 @@ public static class TotpGenerator
             {
                 int eq = part.IndexOf('=');
                 if (eq <= 0) continue;
-                string k = Uri.UnescapeDataString(part.Substring(0, eq)).Trim().ToLowerInvariant();
-                string v = Uri.UnescapeDataString(part.Substring(eq + 1)).Trim();
+                string k;
+                string v;
+                try
+                {
+                    k = Uri.UnescapeDataString(part.Substring(0, eq)).Trim().ToLowerInvariant();
+                    v = Uri.UnescapeDataString(part.Substring(eq + 1)).Trim();
+                }
+                catch (UriFormatException)
+                {
+                    return false;
+                }
                 switch (k)
                 {
                     case "secret":

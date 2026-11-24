@@ -24,6 +24,7 @@ public sealed class ClipboardGuard : IDisposable
             return;
 
         var cts = new CancellationTokenSource();
+        CancellationToken token = cts.Token;
         _clearCts = cts;
         string snapshot = text;
 
@@ -31,14 +32,14 @@ public sealed class ClipboardGuard : IDisposable
         {
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(clearAfterSeconds), cts.Token);
+                await Task.Delay(TimeSpan.FromSeconds(clearAfterSeconds), token);
                 await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
                 {
-                    if (cts.IsCancellationRequested) return;
+                    if (token.IsCancellationRequested) return;
                     try
                     {
                         string? current = await clipboard.GetTextAsync();
-                        if (string.Equals(current, snapshot, StringComparison.Ordinal))
+                        if (!token.IsCancellationRequested && string.Equals(current, snapshot, StringComparison.Ordinal))
                         {
                             await clipboard.SetTextAsync(string.Empty);
                         }

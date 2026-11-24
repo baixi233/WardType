@@ -143,7 +143,32 @@ public sealed class BitwardenCliVault : IVault
             return;
         }
 
-        throw new VaultException("请先在终端使用当前配置目录完成 bw login。");
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        {
+            string escapedDir = _profileDirectory.Replace("'", "'\\''");
+            string escapedCli = _cliPath!.Replace("'", "'\\''");
+            string shellCmd = $"BITWARDENCLI_APPDATA_DIR='{escapedDir}' '{escapedCli}' login; echo ''; echo 'Done. You may close this terminal and return to WardType.'";
+            string appleScriptCmd = shellCmd.Replace("\\", "\\\\").Replace("\"", "\\\"");
+
+            var psi = new ProcessStartInfo("/usr/bin/osascript")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add("-e");
+            psi.ArgumentList.Add($"tell application \"Terminal\" to do script \"{appleScriptCmd}\"");
+            psi.ArgumentList.Add("-e");
+            psi.ArgumentList.Add("tell application \"Terminal\" to activate");
+
+            using var proc = Process.Start(psi)
+                ?? throw new VaultException(I18n.S("无法打开 macOS 终端应用。", "Unable to launch macOS Terminal."));
+            await proc.WaitForExitAsync(token);
+            return;
+        }
+
+        throw new VaultException(I18n.S(
+            $"请在终端设置 BITWARDENCLI_APPDATA_DIR=\"{_profileDirectory}\" 后运行 bw login，或使用界面表单登录。",
+            $"Run 'BITWARDENCLI_APPDATA_DIR=\"{_profileDirectory}\" bw login' in a terminal, or use the in-app login form."));
     }
 
     public async Task SignInAndUnlockWithPasswordAsync(

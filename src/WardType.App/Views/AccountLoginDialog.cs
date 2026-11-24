@@ -189,8 +189,8 @@ public sealed class AccountLoginDialog : Window
         _saveEncryptedCheck = new CheckBox
         {
             Content = I18n.S(
-                "加密保存凭据到本机（DPAPI + AES-256 绑定系统账户，后续免输密码一键连接解锁）",
-                "Save encrypted credentials on this device (DPAPI + AES-256 for auto-connect & unlock)"),
+                "加密保存凭据到本机（系统账户隔离 + AES-256-GCM 加密，后续免输密码一键连接解锁）",
+                "Save encrypted credentials on this device (OS account-bound + AES-256-GCM for auto-connect & unlock)"),
             IsChecked = true,
             FontSize = 12
         };
@@ -211,7 +211,9 @@ public sealed class AccountLoginDialog : Window
         {
             Hide();
             await _controller.InteractiveTerminalSignInAsync();
-            Close(_controller.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn);
+            bool signedIn = _controller.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn;
+            ConnectedSuccessfully = signedIn;
+            Close(signedIn);
         };
 
         var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));

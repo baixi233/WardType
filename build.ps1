@@ -65,8 +65,17 @@ $selfContainedFlag = if ($SelfContained) { 'true' } else { 'false' }
     -o $output --nologo
 if ($LASTEXITCODE -ne 0) { throw "WardType publish ($Runtime) failed." }
 
+$propsPath = Join-Path $PSScriptRoot 'Directory.Build.props'
+$appVersion = '1.0.0'
+if (Test-Path -LiteralPath $propsPath) {
+    $propsText = Get-Content -LiteralPath $propsPath -Raw
+    if ($propsText -match '<Version>([^<]+)</Version>') {
+        $appVersion = $Matches[1].Trim()
+    }
+}
+
 $variant = if ($SelfContained) { "$Runtime-standalone" } else { $Runtime }
-$zipPath = Join-Path $output "WardType-1.0.0-$variant.zip"
+$zipPath = Join-Path $output "WardType-$appVersion-$variant.zip"
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 Compress-Archive -Path $targetExe -DestinationPath $zipPath -Force
 

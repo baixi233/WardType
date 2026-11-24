@@ -55,7 +55,7 @@ public sealed class RuleEditorDialog : Window
         DesktopUriRule? existingRule = null)
     {
         _controller = controller;
-        _platform = controller.Platform.WindowPlatform.Platform;
+        _platform = existingRule?.Platform ?? controller.Platform.WindowPlatform.Platform;
         _ignoredWindowHandles = parentWindowHandles != null
             ? new HashSet<nint>(parentWindowHandles)
             : new HashSet<nint>();
@@ -374,11 +374,14 @@ public sealed class RuleEditorDialog : Window
         }
         else if (initialWindow != null)
         {
+            bool missingPrimaryIdentity = _platform == DesktopPlatform.MacOS
+                ? (string.IsNullOrEmpty(initialWindow.BundleId) && string.IsNullOrEmpty(initialWindow.AppName))
+                : string.IsNullOrEmpty(initialWindow.ExecutableName);
             ApplyInspectedWindow(new InspectedWindowInfo
             {
                 Context = initialWindow,
-                UnreadableFieldReason = string.IsNullOrEmpty(initialWindow.ExecutableName)
-                    ? I18n.S("无法读取目标应用 EXE 名称，请使用窗口标题或手动填写。", "Could not read target EXE name; use Window Title or enter manually.")
+                UnreadableFieldReason = missingPrimaryIdentity
+                    ? I18n.S("无法读取目标应用标识，请使用窗口标题或手动填写。", "Could not read target app identity; use Window Title or enter manually.")
                     : null
             });
         }
@@ -404,9 +407,9 @@ public sealed class RuleEditorDialog : Window
         var inspected = _controller.Platform.WindowPlatform.InspectWindowAtCursor(_ignoredWindowHandles);
         if (inspected != null)
         {
-            string exePart = string.IsNullOrEmpty(inspected.Context.ExecutableName) ? I18n.S("未知进程", "Unknown") : inspected.Context.ExecutableName;
+            string appPart = GetPrimaryIdentityLabel(inspected.Context, I18n.S("未知进程", "Unknown"));
             string titlePart = string.IsNullOrEmpty(inspected.Context.WindowTitle) ? I18n.S("无标题窗口", "Untitled") : inspected.Context.WindowTitle;
-            _detectedSummaryText.Text = $"{I18n.S("当前瞄准", "Target")}: {exePart}  ·  {titlePart}";
+            _detectedSummaryText.Text = $"{I18n.S("当前瞄准", "Target")}: {appPart}  ·  {titlePart}";
         }
         else
         {
@@ -436,15 +439,15 @@ public sealed class RuleEditorDialog : Window
     private void ApplyInspectedWindow(InspectedWindowInfo inspected)
     {
         _detectedContext = inspected.Context;
-        string exePart = string.IsNullOrEmpty(inspected.Context.ExecutableName) ? I18n.S("（未读取到 EXE）", "(No EXE)") : inspected.Context.ExecutableName;
+        string appPart = GetPrimaryIdentityLabel(inspected.Context, I18n.S("（未读取到应用标识）", "(No App ID)"));
         string titlePart = string.IsNullOrEmpty(inspected.Context.WindowTitle) ? I18n.S("（无窗口标题）", "(No Title)") : inspected.Context.WindowTitle;
-        _detectedSummaryText.Text = $"{I18n.S("已捕获", "Captured")}: {exePart}  ·  {titlePart}";
+        _detectedSummaryText.Text = $"{I18n.S("已捕获", "Captured")}: {appPart}  ·  {titlePart}";
 
         if (inspected.Context.IsBrowser)
         {
             _warningText.Text = I18n.S(
-                $"检测到浏览器进程（{inspected.Context.ExecutableName}）。网页登录建议继续使用 Bitwarden 浏览器扩展按网址填充；WardType 不会按浏览器 EXE 泛化匹配，已自动切换为「窗口标题」。",
-                $"Detected browser ({inspected.Context.ExecutableName}). Use the Bitwarden browser extension for websites; switched target field to Window Title.");
+                $"检测到浏览器进程（{appPart}）。网页登录建议继续使用 Bitwarden 浏览器扩展按网址填充；WardType 不会按浏览器应用身份泛化匹配，已自动切换为「窗口标题」。",
+                $"Detected browser ({appPart}). Use the Bitwarden browser extension for websites; switched target field to Window Title.");
             _warningBanner.IsVisible = true;
             SelectFieldOption(DesktopRuleField.Title);
         }
@@ -452,17 +455,40 @@ public sealed class RuleEditorDialog : Window
         {
             _warningText.Text = inspected.UnreadableFieldReason;
             _warningBanner.IsVisible = true;
-            if (string.IsNullOrEmpty(inspected.Context.ExecutableName) && !string.IsNullOrEmpty(inspected.Context.WindowTitle))
+            if (_platform == DesktopPlatform.MacOS)
+            {
+                if (!string.IsNullOrEmpty(inspected.Context.BundleId)) SelectFieldOption(DesktopRuleField.Bundle);
+                else if (!string.IsNullOrEmpty(inspected.Context.AppName)) SelectFieldOption(DesktopRuleField.App);
+                else if (!string.IsNullOrEmpty(inspected.Context.WindowTitle)) SelectFieldOption(DesktopRuleField.Title);
+            }
+            else if (string.IsNullOrEmpty(inspected.Context.ExecutableName) && !string.IsNullOrEmpty(inspected.Context.WindowTitle))
+            {
                 SelectFieldOption(DesktopRuleField.Title);
+            }
         }
         else
         {
             _warningBanner.IsVisible = false;
-            SelectFieldOption(_platform == DesktopPlatform.MacOS ? DesktopRuleField.Bundle : DesktopRuleField.Exe);
+            if (_platform == DesktopPlatform.MacOS)
+                SelectFieldOption(!string.IsNullOrEmpty(inspected.Context.BundleId) ? DesktopRuleField.Bundle : DesktopRuleField.App);
+            else
+                SelectFieldOption(DesktopRuleField.Exe);
         }
 
         ApplyDetectedFieldToInputs(inspected.Context, convertToRegexAnchor: _regexRadio.IsChecked == true);
         UpdatePreview();
+    }
+
+    private string GetPrimaryIdentityLabel(WindowContext ctx, string fallback)
+    {
+        if (_platform == DesktopPlatform.MacOS)
+        {
+            if (!string.IsNullOrEmpty(ctx.BundleId)) return ctx.BundleId;
+            if (!string.IsNullOrEmpty(ctx.AppName)) return ctx.AppName;
+        }
+        if (!string.IsNullOrEmpty(ctx.ExecutableName)) return ctx.ExecutableName;
+        if (!string.IsNullOrEmpty(ctx.AppName)) return ctx.AppName;
+        return fallback;
     }
 
     private void ApplyDetectedFieldToInputs(WindowContext ctx, bool convertToRegexAnchor)
