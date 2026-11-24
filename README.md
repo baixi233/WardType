@@ -140,9 +140,21 @@ flowchart LR
 
 ---
 
+## 💻 系统要求与架构支持
+
+| 操作系统 | CPU 架构 | 最低系统版本 | 支持状态与说明 |
+| :--- | :--- | :--- | :--- |
+| **Windows** | **x64 (AMD64)** | **[.NET 10 支持的 Windows 版本](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)** | ✅ **完整原生支持**（提供轻量便携版 `portable.zip` 与免安装 .NET 独立版 `standalone.zip`） |
+| **Windows** | **ARM64** | **Windows 11 ARM64** 及以上 | ✅ **原生客户端支持**（`win-arm64` 原生运行；底层官方 Bitwarden `bw.exe` 通过 Windows 11 Prism x64 模拟层无缝运行） |
+| **Windows** | x86 (32-bit) / Win7 / Win8.1 | — | ❌ 这些平台没有 WardType 发行包 |
+| **macOS** | Apple Silicon (`arm64`) / Intel (`x64`) | macOS 15 Sequoia+ | 🗓️ **Phase 2 规划中**（核心库与共享界面已在 CI `macos-latest` 持续验证，待补齐原生窗口探测与注入后开放 `.app` 发行包） |
+| **Linux** | `x64` / `arm64` | 主流现代发行版 (glibc 2.31+) | 🗓️ **Phase 3 规划中**（核心库与共享界面已在 CI `ubuntu-latest` 持续验证） |
+
+---
+
 ## 🚀 快速开始
 
-1. **运行程序**：运行 `WardType.exe`（需要系统已安装 [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)；支持命令行参数 `WardType.exe --tray` 静默启动到系统托盘）。
+1. **运行程序**：下载对应架构的发行包运行 `WardType.exe`（轻量便携版需系统已安装 [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)，独立运行版开箱即用；支持 `WardType.exe --tray` 静默启动到系统托盘）。
 2. **准备核心**：打开左侧「**核心管理**」，点击「获取版本列表」并选择最新版本点「下载并启用」（可填入如 `https://proxy.example.com/` 的 HTTPS 加速前缀，查询失败会自动回退直连）；若本机已安装官方 CLI，也可直接点击「选择本地 bw.exe」。
 3. **连接与解锁**：点击左侧「**连接账号**」打开原生登录表单（支持切换官方云 US / EU 或自建 Vaultwarden，支持 **API Key + 主密码** 免邮件验证登录及 **邮箱 + 主密码 + 2FA** 登录，全程后台静默执行不弹黑框）；可勾选「加密保存凭据到本机」（绑定当前系统账户加密保存），实现下次启动自动连接与一键解锁，也可搭配软件内置快捷 PIN 保护。
 4. **绑定与自动填充**：
@@ -154,7 +166,7 @@ flowchart LR
 ## 🛠️ 从源码构建与测试
 
 ### 环境要求
-- [.NET 10 支持的 Windows 版本](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)（x64；macOS 和 Linux 可用于跨平台核心构建）
+- [.NET 10 支持的 Windows 版本](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)（支持 `win-x64` 与 `win-arm64` 交叉发布）
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 
 ### 一键测试与打包
@@ -162,7 +174,14 @@ flowchart LR
 在 PowerShell 中执行仓库根目录的构建脚本：
 
 ```powershell
+# 构建并打包 Windows x64（AMD64）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+
+# 构建并打包 Windows ARM64 原生版
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-arm64 -OutputDirectory bin\arm64
+
+# 如需免装 .NET 运行时的独立单文件版，附加 -SelfContained
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64 -SelfContained
 ```
 
 该脚本会自动执行 `tests/WardType.Tests` 中的全部单元测试与 Avalonia Skia 无头 UI 渲染测试，并在 `bin\WardType.exe` 输出包含原生运行时依赖的单文件可执行程序。

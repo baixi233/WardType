@@ -1,16 +1,23 @@
 <#
 .SYNOPSIS
-    Builds, tests, and publishes WardType as a single-file Windows executable.
+    Builds, tests, and publishes WardType as a single-file Windows executable (win-x64 or win-arm64).
 .PARAMETER OutputDirectory
     Target directory for the published executable (defaults to 'bin').
 .PARAMETER Configuration
     MSBuild configuration ('Release' or 'Debug').
+.PARAMETER Runtime
+    Target Windows runtime identifier ('win-x64' for AMD64 or 'win-arm64' for ARM64).
+.PARAMETER SelfContained
+    Bundles the .NET 10 runtime inside the single-file executable (zero runtime prerequisite).
 .PARAMETER SkipTests
     Skips running the xUnit & Avalonia Headless test suite before publishing.
 #>
 param(
     [string]$OutputDirectory = 'bin',
     [string]$Configuration = 'Release',
+    [ValidateSet('win-x64', 'win-arm64')]
+    [string]$Runtime = 'win-x64',
+    [switch]$SelfContained,
     [switch]$SkipTests
 )
 
@@ -35,7 +42,7 @@ $solution = Join-Path $PSScriptRoot 'WardType.sln'
 $appProject = Join-Path $PSScriptRoot 'src\WardType.App\WardType.App.csproj'
 $output = if ([IO.Path]::IsPathRooted($OutputDirectory)) { $OutputDirectory } else { Join-Path $PSScriptRoot $OutputDirectory }
 
-Write-Host "Using .NET SDK: $(& $dotnet --version) ($dotnet)"
+Write-Host "Using .NET SDK: $(& $dotnet --version) ($dotnet) | Target: $Runtime (SelfContained=$SelfContained)"
 
 if (-not $SkipTests) {
     & $dotnet test $solution -c $Configuration --nologo
@@ -50,14 +57,16 @@ if ($running) {
     exit 0
 }
 
-& $dotnet publish $appProject -c $Configuration -r win-x64 --self-contained false `
+$selfContainedFlag = if ($SelfContained) { 'true' } else { 'false' }
+& $dotnet publish $appProject -c $Configuration -r $Runtime --self-contained $selfContainedFlag `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:DebugType=embedded `
     -o $output --nologo
-if ($LASTEXITCODE -ne 0) { throw 'WardType publish failed.' }
+if ($LASTEXITCODE -ne 0) { throw "WardType publish ($Runtime) failed." }
 
-$zipPath = Join-Path $output 'WardType-1.0.0-win-x64.zip'
+$variant = if ($SelfContained) { "$Runtime-standalone" } else { $Runtime }
+$zipPath = Join-Path $output "WardType-1.0.0-$variant.zip"
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 Compress-Archive -Path $targetExe -DestinationPath $zipPath -Force
 

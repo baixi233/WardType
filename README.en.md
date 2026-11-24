@@ -41,11 +41,27 @@
   - Standalone Password & Passphrase Generator accessible from the left rail.
   - Single-language JSON packs (`zh-CN`, `zh-TW`, `en-US`, `ja-JP`) in `locales/` with live hot-reload and one-folder drop-in translation support.
 
+## 💻 System Requirements & Architecture Support
+
+| OS | Architecture | Minimum Version | Status & Notes |
+| :--- | :--- | :--- | :--- |
+| **Windows** | **x64 (AMD64)** | **[Windows versions supported by .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)** | ✅ **Full Native Support** (Portable & Self-Contained packages) |
+| **Windows** | **ARM64** | **Windows 11 ARM64+** | ✅ **Native `win-arm64` Support** (Official Bitwarden `bw.exe` runs seamlessly via Windows 11 Prism x64 emulation) |
+| **Windows** | x86 (32-bit) / Win7 / Win8.1 | — | ❌ No WardType release for these platforms |
+| **macOS** | Apple Silicon (`arm64`) / Intel (`x64`) | macOS 15 Sequoia+ | 🗓️ **Phase 2 Planned** (Core & UI built/tested on `macos-latest` CI; `.app` bundle release will follow native Accessibility integration) |
+| **Linux** | `x64` / `arm64` | Modern distros (glibc 2.31+) | 🗓️ **Phase 3 Planned** (Core & UI verified on `ubuntu-latest` CI) |
+
 ## 🛠️ Build & Test from Source
 
 ```powershell
-# Run xUnit + Avalonia Headless UI tests and publish portable package
+# Run xUnit + Avalonia Headless UI tests and publish Windows x64 portable package
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+
+# Publish native Windows ARM64 package
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-arm64 -OutputDirectory bin\arm64
+
+# Add -SelfContained for a zero-prerequisite standalone executable
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64 -SelfContained
 ```
 
 ## 🔒 Security & Contributing
