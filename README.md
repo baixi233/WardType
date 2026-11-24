@@ -2,228 +2,234 @@
 
 # WardType
 
-**简体中文** · [English](README.en.md)
+**English** · [简体中文](README.zh-CN.md)
 
-**面向 Bitwarden 与 Vaultwarden 的现代桌面客户端与 Auto-Type 快捷填充工具**
+**Modern Desktop Client & Auto-Type Utility for Bitwarden and Vaultwarden**
 
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Avalonia UI](https://img.shields.io/badge/Avalonia_UI-11.2-8B5CF6)](https://avaloniaui.net/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(Planned)%20%7C%20Linux%20(Planned)-0EA5E9)](#跨平台路线图)
-[![源码许可：仅限个人使用](https://img.shields.io/badge/Source%20License-Personal%20Use-10B981.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20(Planned)%20%7C%20Linux%20(Planned)-0EA5E9)](#cross-platform-roadmap)
+[![Source License: Personal Use](https://img.shields.io/badge/Source%20License-Personal%20Use-10B981.svg)](LICENSE)
 
-[核心特性](#-核心特性) · [界面预览](#-界面预览) · [桌面规则协议 (`wardtype://`)](#-桌面规则与同步协议-wardtype) · [快速开始](#-快速开始) · [系统架构与安全设计](#-系统架构与安全设计) · [源码构建](#-从源码构建与测试)
+[Key Features](#-key-features) · [Screenshots](#-screenshots) · [Desktop Rule Protocol (`wardtype://`)](#-desktop-rule--sync-protocol-wardtype) · [Architecture & Security](#️-architecture--security) · [System Requirements](#-system-requirements--architecture-support) · [Quick Start](#-quick-start) · [Build from Source](#️-build--test-from-source)
 
 </div>
 
 ---
 
-## 简介
+## Overview
 
-**WardType** 定位为轻量、安全、无侵入的第三方 **Bitwarden** 桌面客户端与桌面端自动输入（Auto-Type）伴侣工具。它直接复用现有的 Bitwarden 官方云（US / EU）或自托管服务器（如 **Vaultwarden**）账号与加密保管库，在不修改服务端协议、不干扰官方浏览器扩展的前提下，补齐桌面原生应用的 **全局快捷搜索、窗口智能匹配、跨设备规则同步与键盘自动填充** 能力。
-
----
-
-## ✨ 核心特性
-
-- **⚡ Spotlight 级全局快捷填充面板**
-  - 按下全局热键（默认 `Ctrl + Alt + Space`，支持交互式录制改键与冲突自动回滚）即刻捕获目标窗口与输入焦点。
-  - 自动提取目标进程原生图标、EXE 应用名与窗口标题，根据桌面规则自动置顶匹配条目，全流程纯键盘完成：
-    - `Enter`：智能填充（默认 `用户名 → Tab → 密码`，或执行规则自定义按键序列）
-    - `Ctrl + Enter`：填充并自动按 `Enter` 提交登录
-    - `Ctrl + U` / `Ctrl + P` / `Ctrl + T`：单字段填充用户名 / 密码 / 动态验证码（TOTP）
-    - `Ctrl + Shift + C`：安全复制密码（默认 30 秒后自动核对并清空剪贴板）
-    - `Ctrl + B`：一键将当前窗口关联为该条目的加密同步桌面规则
-- **🎯 按住拖动窗口探测与实时正则预览**
-  - 在条目详情或规则编辑器中按住「拖到目标窗口」十字准星，移至任意桌面应用窗口松手，自动捕获窗口属性。
-  - 支持 **精确匹配** 与 **正则表达式**（内置 50ms 超时熔断保护），提供可编辑测试样本、实时命中状态提示与 URI 预览。
-- **🔄 零侵入跨设备规则同步 (`wardtype://`)**
-  - 桌面规则以 Bitwarden 原生 `login.uris` 中的 **「永不匹配」（`Never = 5`）** 方式随保管库端到端加密同步，多台电脑共享匹配规则，同时绝不污染浏览器扩展与移动端自动填充。
-  - 支持**双设备并发编辑安全合并**：增删桌面规则前自动同步拉取最新条目合并差异，完整保留其他设备刚修改的新密码、网站 URI 匹配方式、TOTP 密钥与自定义字段；完整编辑检测到远端版本冲突时主动中止覆盖。
-- **🚀 Bitwarden CLI 集成**
-  - WardType 通过官方 Bitwarden CLI 访问保管库，并在锁定时关闭本地会话。
-- **🔐 跨平台内置快捷 PIN 与加密凭据解锁**
-  - 支持软件内置快捷 PIN（`PBKDF2-SHA256` 210,000 次迭代 + `AES-256-GCM` 加密，连续输错 3 次自动擦除）及主密码 / 本机加密保存凭据解锁；不依赖系统级生物识别 API，跨平台体验完全一致，唤起快捷填充面板时可直接内联解锁，不丢失原目标窗口焦点。
-- **🛡️ 现代桌面框架兼容与输入安全防线**
-  - 完美兼容 **Electron / Tauri / WPF / Qt / Avalonia** 等单窗口句柄（Single-HWND）渲染应用的 `Tab` 焦点跳转；支持可调单字符输入间隔防丢字。
-  - 输入前等待修饰键释放并二次复核窗口焦点；**输入期间一旦检测到用户点击鼠标、按 `Esc` 或物理按键干预，立即中止填充**；自动识别管理员权限（UIPI 隔离）窗口并给出安全复制引导。
-- **🧰 内置实时 2FA 看板、密码生成器与核心管理器**
-  - 主界面内置 30 秒实时倒计时的 RFC 6238 TOTP / Steam Guard 动态验证码展示与密码学随机密码生成器。
-  - 应用内支持配置 GitHub HTTPS 加速前缀（失败自动回退直连），一键下载、切换官方 `bw` 核心，强制校验压缩包字节大小、SHA-256 摘要及 Windows `Bitwarden Inc.` Authenticode 数字签名。
-- **🌐 多语言国际化与独立单语言包扩展 (i18n)**
-  - 默认自动跟随当前系统语言（`auto`），内置 **简体中文 (`zh-CN`)**、**繁體中文 (`zh-TW`)**、**English (`en-US`)** 与 **日本語 (`ja-JP`)** 四套常用单语言包，可在偏好设置中即时热切换（主窗口、弹窗与系统托盘菜单无需重启立即刷新）。
-  - 采用**独立单语言包架构**：默认 4 套常用语言直接内置于单文件程序，启动时**不会**在目录中产生额外 `locales/` 文件夹；用户如需扩展其他语言，只需手动创建 `locales/`（或在偏好设置中点击「打开语言包目录」按需创建），放入单语言 JSON 文件（如 `de-DE.json`、`fr-FR.json`、`ko-KR.json`）并点击「刷新语言包」即可零编译扩展。
+**WardType** is a lightweight, secure, zero-telemetry third-party desktop client and Auto-Type companion for **Bitwarden** (Official US / EU Cloud) and self-hosted **Vaultwarden** servers. Without modifying server protocols or interfering with official browser extensions, WardType adds native desktop **global Spotlight-style quick search, smart window matching, encrypted cross-device rule sync, and safe keystroke Auto-Type**.
 
 ---
 
-## 📸 界面预览
+## ✨ Key Features
 
-### 主从式保管库与实时详情面板
-![WardType 主窗口](docs/images/main-vault.png)
+- **⚡ Spotlight-Grade Global Quick Access Panel**
+  - Press the global hotkey (default `Ctrl + Alt + Space`, with interactive hotkey recording and automatic conflict rollback) to immediately capture the foreground target window and input focus.
+  - Automatically extracts the target process icon, executable name, and window title, prioritizing matched entries with a pure keyboard workflow:
+    - `Enter`: Smart Fill (default `Username → Tab → Password`, or the rule's custom keystroke sequence)
+    - `Ctrl + Enter`: Fill and automatically press `Enter` to submit login
+    - `Ctrl + U` / `Ctrl + P` / `Ctrl + T`: Type Username / Password / live 2FA TOTP code individually
+    - `Ctrl + Shift + C`: Ephemeral Secure Copy (verifies and clears clipboard after 30s by default)
+    - `Ctrl + B`: Bind the current captured window as an encrypted synced desktop rule for the selected item
+  - **2FA Handoff**: Optionally copies the live TOTP verification code to clipboard automatically after autofilling a 2FA login.
+- **🎯 Drag-to-Detect Window Crosshair & Live Regex Preview**
+  - Press and drag the "Drag to Target Window" crosshair from the item inspector or rule editor onto any desktop application window to capture its attributes automatically.
+  - Supports **Exact Match** and **Regular Expressions** (protected by a 50ms timeout fuse), complete with editable test samples, live match status, and URI preview.
+- **🔄 Zero-Intrusion Cross-Device Rule Sync (`wardtype://`)**
+  - Stores desktop rules in Bitwarden's native `login.uris` with **`Never match` (`Never = 5`)**, syncing end-to-end across devices without polluting official browser extensions or mobile autofill.
+  - **Dual-Device Concurrency Merge**: Automatically syncs the latest cloud revision before adding or removing desktop rules, preserving concurrent password, website URI match mode, TOTP secret, and custom field changes from other devices; aborts full-item overwrites when a revision conflict is detected.
+- **📋 Custom Fields (`{FIELD:Name}`), Folders, Favorites & Silent Auto-Sync**
+  - Inspect, reveal, securely copy, and edit Bitwarden custom fields directly; reference them inside custom Auto-Type sequences via `{FIELD:FieldName}` (ideal for enterprise ERP/VPN tenant codes or secondary PINs).
+  - Filter logins by **All / ★ Favorites / With Rules** or Bitwarden **Folders**, with optional silent background auto-sync every 15/30/60 minutes while unlocked.
+- **🚀 Bitwarden CLI Integration**
+  - WardType uses the official Bitwarden CLI to access the vault and locks the session when requested.
+- **🔐 Built-in Cross-Platform Quick PIN & Encrypted Credential Unlock**
+  - Supports built-in Quick PIN (`PBKDF2-SHA256` 210,000 iterations + `AES-256-GCM`, automatically wiped after 3 failed attempts) alongside Master Password and optional encrypted local saved credentials—consistent across platforms without OS biometric lock-in, supporting inline unlock inside Quick Access without losing target window focus.
+- **🛡️ Modern Desktop Framework Compatibility & Input Safety Guards**
+  - Fully compatible with single-HWND frameworks (**Electron / Tauri / WPF / Qt / Avalonia**) for `Tab` focus transitions, with configurable per-character pacing to prevent dropped keystrokes.
+  - Waits for modifier key release and re-verifies foreground window and focus before typing; **immediately aborts on any physical mouse click, `Esc`, or user keystroke**; detects Administrator (UIPI-isolated) windows and offers ephemeral copy or one-click elevated restart.
+- **🧰 Built-in Live 2FA Panel, Password/Passphrase Generator, Theme & Core Manager**
+  - Includes a live 30-second countdown RFC 6238 TOTP / Steam Guard viewer, a standalone cryptographic **Password & Passphrase Generator**, **System / Light / Dark** appearance themes, Windows silent-to-tray auto-start, single-instance wake-up on re-launch, and redacted diagnostic report export.
+  - Built-in official Bitwarden CLI manager supporting custom HTTPS acceleration mirror prefixes (with automatic direct fallback), enforcing ZIP size, SHA-256 digest, and Windows `Bitwarden Inc.` Authenticode signature verification.
+- **🌐 Extensible Single-Language Pack i18n (`locales/*.json`)**
+  - Defaults to current OS language (`auto`) with 4 built-in languages (**Simplified Chinese `zh-CN`**, **Traditional Chinese `zh-TW`**, **English `en-US`**, **Japanese `ja-JP`**) and live hot-reload across all windows and tray menus.
+  - Built-in languages stay cleanly embedded inside `WardType.exe` with zero `locales/` files created on startup; drop standalone JSON packs (e.g. `de-DE.json`, `fr-FR.json`, `ko-KR.json`, or partial overrides for built-in languages) into `locales/` on demand and click **Reload Packs**.
 
-| Spotlight 全局快捷填充面板 | 拖动窗口探测与规则实时预览器 |
+---
+
+## 📸 Screenshots
+
+### Master-Detail Vault Browser & Live Inspector
+![WardType Main Window](docs/images/main-vault.png)
+
+| Spotlight Global Quick Access Panel | Drag-to-Detect Rule Editor & Live Preview |
 | :---: | :---: |
-| ![快捷填充面板](docs/images/quick-access.png) | ![规则编辑器](docs/images/rule-editor.png) |
+| ![Quick Access Panel](docs/images/quick-access.png) | ![Rule Editor](docs/images/rule-editor.png) |
 
 ---
 
-## 📐 桌面规则与同步协议 (`wardtype://`)
+## 📐 Desktop Rule & Sync Protocol (`wardtype://`)
 
-WardType 支持在现有 Bitwarden 登录条目中添加一条或多条桌面规则 URI，原有网站 URI 完整保留。
+WardType attaches one or more desktop rule URIs to existing Bitwarden login entries while keeping all original website URIs untouched.
 
-### 1. URI 语法格式
+### 1. URI Grammar
 
 ```text
-wardtype://<平台>/<百分号编码值>[?field=<字段>&match=regex&seq=<自定义按键序列>]
+wardtype://<platform>/<percent-encoded-value>[?field=<field>&match=regex&seq=<custom-sequence>]
 ```
 
-- **平台标识 (`<平台>`)**：`win`（Windows）、`mac`（macOS）、`linux`（Linux）。运行时仅评估当前操作系统对应的平台规则。
-- **编码规范**：路径中的匹配值按标准 URI 百分号编码保存（空格、`?`、`/` `%2F`、`^` `%5E` 及中文字符均可无损往返，解析器基于原始切片解码以避免路径归一化破坏 `%2F`）。
-- **字段参数 (`field`)**：
-  - Windows 支持：`exe`（应用可执行文件名，不区分大小写）和 `title`（窗口标题）。
-  - macOS 支持：`bundle`（Bundle ID）、`app`（应用显示名称）和 `title`（窗口标题）。
-  - Linux 支持：`exe`、`app` 和 `title`。
-  - 省略 `field` 时为简写兼容模式：按当前平台可用属性依次尝试精确匹配。
-- **匹配模式 (`match`)**：省略时默认精确匹配；正则规则**必须显式指定 `field` 并附加 `match=regex`**，运行时对无效表达式或超时（>50ms）规则自动安全跳过。
-- **专属按键序列 (`seq`，可选)**：支持为特定桌面软件（如分步登录客户端）绑定专属填充序列，语法支持 `{USERNAME}`、`{PASSWORD}`、`{TOTP}`、`{TAB}`、`{SHIFT+TAB}`、`{ENTER}`、`{DELAY 500}`。
+- **Platform (`<platform>`)**: `win` (Windows), `mac` (macOS), `linux` (Linux). Only rules matching the active OS are evaluated at runtime.
+- **Encoding**: Pattern values are standard percent-encoded UTF-8 (`%20`, `%3F`, `%2F`, `%5E`, and Unicode characters round-trip losslessly from raw slices without path normalization corruption).
+- **Field (`field`)**:
+  - Windows: `exe` (executable filename, case-insensitive) and `title` (window title).
+  - macOS: `bundle` (Bundle ID), `app` (application display name), and `title` (window title).
+  - Linux: `exe`, `app`, and `title`.
+  - Omitting `field` enables shorthand compatibility mode (tries exact match across available platform fields).
+- **Match Mode (`match`)**: Defaults to exact match when omitted. Regular expressions **must explicitly specify `field` and `match=regex`**; invalid patterns or evaluations exceeding 50ms are safely skipped.
+- **Custom Keystroke Sequence (`seq`, optional)**: Bind a dedicated sequence for multi-step or custom desktop logins. Supported tokens: `{USERNAME}`, `{PASSWORD}`, `{TOTP}`, `{FIELD:FieldName}`, `{TAB}`, `{SHIFT+TAB}`, `{ENTER}`, `{DELAY 500}`.
 
-| URI 示例 | 含义说明 |
+| Example URI | Description |
 | :--- | :--- |
-| `https://example.com/login` | 标准网站 URI，保留供 Bitwarden 浏览器扩展按网址填充 |
-| `wardtype://win/example-client.exe?field=exe` | Windows 精确比对目标应用的 EXE 文件名 |
-| `wardtype://mac/com.example.client?field=bundle` | macOS 精确比对目标应用的 Bundle ID |
-| `wardtype://win/%E8%B4%A2%E5%8A%A1%E7%B3%BB%E7%BB%9F%E7%99%BB%E5%BD%95?field=title` | Windows 精确比对窗口标题 `财务系统登录` |
-| `wardtype://win/%5EFinance.%2A?field=title&match=regex` | Windows 正则匹配以 `Finance` 开头的窗口标题 |
-| `wardtype://win/steam.exe?field=exe&seq=%7BUSERNAME%7D%7BTAB%7D%7BPASSWORD%7D%7BENTER%7D` | 匹配 `steam.exe` 并在填充密码后自动发送回车提交 |
+| `https://example.com/login` | Standard website URI preserved for Bitwarden browser extensions |
+| `wardtype://win/example-client.exe?field=exe` | Exact match on Windows executable filename |
+| `wardtype://mac/com.example.client?field=bundle` | Exact match on macOS Bundle ID |
+| `wardtype://win/%E8%B4%A2%E5%8A%A1%E7%B3%BB%E7%BB%9F%E7%99%BB%E5%BD%95?field=title` | Exact match on Windows window title |
+| `wardtype://win/%5EFinance.%2A?field=title&match=regex` | Regex match on Windows titles starting with `Finance` |
+| `wardtype://win/steam.exe?field=exe&seq=%7BUSERNAME%7D%7BTAB%7D%7BPASSWORD%7D%7BENTER%7D` | Matches `steam.exe` and submits with `Enter` after typing password |
 
-### 2. 候选排序与浏览器隔离策略
+### 2. Candidate Ranking & Browser Isolation
 
-1. **排序优先级**：快捷面板按以下顺序排列命中候选（同级候选并列展示，匹配仅调整推荐顺序，须经用户确认才执行填充）：
-   `本机记忆`（本机特定 EXE 路径优先绑定） > `精确命中 · 应用身份（EXE / Bundle ID）` > `精确命中 · 应用显示名称` > `精确命中 · 窗口标题` > `正则命中` > `其余条目（按收藏与名称排序）`。
-2. **来源徽章**：面板自动标注 `本机记忆`、`应用匹配` 或 `标题匹配`，正则命中的条目额外标注 `正则` 徽章。
-3. **浏览器特殊处理**：常见浏览器进程名（如 `chrome.exe`、`msedge.exe`、`firefox.exe`、`Safari` 等）仅代表浏览器宿主而非具体业务站点。WardType 屏蔽针对浏览器进程身份的泛化应用匹配，网页账号继续由 Bitwarden 浏览器扩展按真实网站域名安全处理。
+1. **Ranking Priority** (matching only adjusts recommendation order; user confirmation is always required before typing):
+   `Remembered` (local EXE path pin) > `Exact · App Identity (EXE / Bundle ID)` > `Exact · App Display Name` > `Exact · Window Title` > `Regex Match` > `Remaining Entries (Favorites then Name)`.
+2. **Match Badges**: Quick Access displays `Remembered`, `App Match`, or `Title Match` pills, plus a `Regex` pill for regex hits.
+3. **Browser Isolation**: Common browser hosts (`chrome.exe`, `msedge.exe`, `firefox.exe`, `Safari`, etc.) represent the browser container rather than a specific site. WardType blocks app-identity matching on browsers so official Bitwarden browser extensions handle web domains cleanly.
 
 ---
 
-## 🏗️ 系统架构与安全设计
+## 🏗️ Architecture & Security
 
 ```mermaid
 flowchart LR
-    subgraph UI["共享界面层 (Avalonia 11)"]
-        Main["主窗口 (保管库 / 核心管理 / 设置)"]
-        Picker["Quick Access 快捷填充面板"]
-        RuleEd["拖动探测与规则预览器"]
+    subgraph UI["Shared UI Layer (Avalonia 11)"]
+        Main["Main Window (Vault / Core CLI / Settings)"]
+        Picker["Quick Access Floating Panel"]
+        RuleEd["Drag-to-Detect Rule Editor"]
     end
 
-    subgraph Core["跨平台核心层 (WardType.Core)"]
+    subgraph Core["Cross-Platform Core (WardType.Core)"]
         Vault["IVault / BitwardenCliVault"]
         Engine["DesktopUriRule & CandidateRanker"]
         Crypto["TotpGenerator / QuickUnlockStore"]
-        CoreMgr["CoreManager (版本与签名核验)"]
+        CoreMgr["CoreManager (Hash & Signature Verification)"]
     end
 
-    subgraph OS["平台系统集成层"]
+    subgraph OS["OS Integration Layer"]
         Win["Windows (Win32 / SendInput / WTS / Authenticode)"]
-        Mac["macOS (NSWorkspace / Accessibility - 规划中)"]
-        Linux["Linux (X11 / Wayland - 规划中)"]
+        Mac["macOS (NSWorkspace / Accessibility - Planned)"]
+        Linux["Linux (X11 / Wayland - Planned)"]
     end
 
     UI --> Core
     UI --> OS
-    Vault -->|"单次 CLI 命令"| BW["Official Bitwarden CLI"]
+    Vault -->|"Individual CLI commands"| BW["Official Bitwarden CLI"]
 ```
 
-### 安全边界说明
-- **零主密码持久化**：主密码仅用于向本地官方 Bitwarden CLI 换取内存解锁会话密钥，绝不写入磁盘；进程锁定、系统锁屏、睡眠挂起或闲置超时会清除本地 CLI 会话。
-- **填充焦点复核与中断保护**：快捷填充流程严格遵循 **「捕获 → 查找 → 确认 → 复核输入」** 四步闭环。切回原窗口后再次核验顶层窗口句柄、所属进程与线程及控件焦点；输入过程中实时监测物理鼠标按键与键盘修饰键/`Esc` 键，目标切换或人为干预时立即中止。
-- **供应链多重校验**：核心管理器从 GitHub Releases（或用户配置的 HTTPS 镜像加速站）获取 `bw` 发行包时，严格核验 ZIP 文件字节长度与 SHA-256 哈希；经镜像渠道取得元数据时，安装前额外调用 Windows Authenticode 独立核验 `Bitwarden Inc.` 官方数字签名，并在启用时复核二进制报告版本号。
-- **绿色便携本地存储**：所有本地数据（`settings.json`、下载的 `core/` 核心版本以及隔离的 `vault/` 加密缓存）均直接存放在 `WardType.exe` 所在目录，内部管理的 CLI 路径采用相对路径记录，整个文件夹可任意移动而不污染系统盘。
+### Security Boundaries (see [SECURITY.md](SECURITY.md))
+- **Zero Master Password Disk Persistence by Default**: Master passwords are passed exclusively to the local official Bitwarden CLI via scrubbed environment variables to obtain an in-memory session token; locking, OS lock screen, sleep, or inactivity timeout clear the local CLI session.
+- **Focus Re-Verification & Abort Guard**: Follows a strict **Capture → Search → Confirm → Re-Verify & Type** loop, verifying HWND/PID/TID/focus before typing and aborting immediately upon physical mouse or keyboard intervention.
+- **Supply-Chain Verification**: Validates archive byte length, SHA-256 digest, Windows `Bitwarden Inc.` Authenticode signature (when fetched via mirrors), and binary `--version` output before activating a downloaded CLI.
+- **Portable Self-Contained Storage**: All runtime data (`settings.json`, `core/`, `vault/`, optional `locales/`) resides directly alongside `WardType.exe` with relative CLI paths so the entire folder can be moved freely.
 
 ---
 
-## 💻 系统要求与架构支持
+## 💻 System Requirements & Architecture Support
 
-| 操作系统 | CPU 架构 | 最低系统版本 | 支持状态与说明 |
+| OS | CPU Architecture | Minimum Version | Status & Notes |
 | :--- | :--- | :--- | :--- |
-| **Windows** | **x64 (AMD64)** | **[.NET 10 支持的 Windows 版本](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)** | ✅ **完整原生支持**（提供轻量便携版 `portable.zip` 与免安装 .NET 独立版 `standalone.zip`） |
-| **Windows** | **ARM64** | **Windows 11 ARM64** 及以上 | ✅ **原生客户端支持**（`win-arm64` 原生运行；底层官方 Bitwarden `bw.exe` 通过 Windows 11 Prism x64 模拟层无缝运行） |
-| **Windows** | x86 (32-bit) / Win7 / Win8.1 | — | ❌ 这些平台没有 WardType 发行包 |
-| **macOS** | Apple Silicon (`arm64`) / Intel (`x64`) | macOS 15 Sequoia+ | 🗓️ **Phase 2 规划中**（核心库与共享界面已在 CI `macos-latest` 持续验证，待补齐原生窗口探测与注入后开放 `.app` 发行包） |
-| **Linux** | `x64` / `arm64` | 主流现代发行版 (glibc 2.31+) | 🗓️ **Phase 3 规划中**（核心库与共享界面已在 CI `ubuntu-latest` 持续验证） |
+| **Windows** | **x64 (AMD64)** | **[Windows versions supported by .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)** | ✅ **Full Native Support** (Portable `portable.zip` & Self-Contained `standalone.zip`) |
+| **Windows** | **ARM64** | **Windows 11 ARM64+** | ✅ **Native Client Support** (`win-arm64` native binary; official Bitwarden `bw.exe` runs seamlessly via Windows 11 Prism x64 emulation) |
+| **Windows** | x86 (32-bit) / Win7 / Win8.1 | — | ❌ No WardType release for these platforms |
+| **macOS** | Apple Silicon (`arm64`) / Intel (`x64`) | macOS 15 Sequoia+ | 🗓️ **Phase 2 Planned** (Core & UI built/tested on `macos-latest` CI; `.app` bundle releases will follow native Accessibility integration) |
+| **Linux** | `x64` / `arm64` | Modern distros (glibc 2.31+) | 🗓️ **Phase 3 Planned** (Core & UI continuously verified on `ubuntu-latest` CI) |
 
 ---
 
-## 🚀 快速开始
+## 🚀 Quick Start
 
-1. **运行程序**：下载对应架构的发行包运行 `WardType.exe`（轻量便携版需系统已安装 [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)，独立运行版开箱即用；支持 `WardType.exe --tray` 静默启动到系统托盘）。
-2. **准备核心**：打开左侧「**核心管理**」，点击「获取版本列表」并选择最新版本点「下载并启用」（可填入如 `https://proxy.example.com/` 的 HTTPS 加速前缀，查询失败会自动回退直连）；若本机已安装官方 CLI，也可直接点击「选择本地 bw.exe」。
-3. **连接与解锁**：点击左侧「**连接账号**」打开原生登录表单（支持切换官方云 US / EU 或自建 Vaultwarden，支持 **API Key + 主密码** 免邮件验证登录及 **邮箱 + 主密码 + 2FA** 登录，全程后台静默执行不弹黑框）；可勾选「加密保存凭据到本机」（绑定当前系统账户加密保存），实现下次启动自动连接与一键解锁，也可搭配软件内置快捷 PIN 保护。
-4. **绑定与自动填充**：
-   - 在主界面选中条目，按住「**按住拖到目标窗口**」拖向桌面软件松开即可完成规则绑定；
-   - 将光标放入任意桌面软件的登录输入框，按下 **`Ctrl + Alt + Space`** 唤起快捷填充面板，按 **`Enter`** 即可自动完成输入。
+1. **Launch**: Download the release archive for your architecture and run `WardType.exe` (portable build requires [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0); standalone build runs with zero prerequisites; supports `WardType.exe --tray` for silent tray startup).
+2. **Prepare Core CLI**: Open **Core CLI** in the left rail, click **Fetch Releases**, and select **Download & Activate** (optional HTTPS mirror prefix supported with automatic direct fallback), or click **Browse local bw.exe** if already installed.
+3. **Connect & Unlock**: Click **Connect Account** to open the native login form (supports Official US / EU Cloud and self-hosted Vaultwarden, **API Key + Master Password** and **Email + Master Password + 2FA**, running silently with no console pop-ups). Optionally save encrypted credentials locally and enable a built-in **Quick PIN**.
+4. **Bind & Auto-Type**:
+   - Select any login in the main window and drag **Drag to Target Window** onto a desktop application window to bind a synced rule;
+   - Focus any login input field in a desktop app, press **`Ctrl + Alt + Space`**, and hit **`Enter`** to Auto-Type.
 
 ---
 
-## 🛠️ 从源码构建与测试
+## 🛠️ Build & Test from Source
 
-### 环境要求
-- [.NET 10 支持的 Windows 版本](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)（支持 `win-x64` 与 `win-arm64` 交叉发布）
+### Prerequisites
+- [Windows versions supported by .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows) (supports `win-x64` and `win-arm64` cross-publishing)
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 
-### 一键测试与打包
+### One-Command Test & Publish
 
-在 PowerShell 中执行仓库根目录的构建脚本：
+Run the root build script in PowerShell:
 
 ```powershell
-# 构建并打包 Windows x64（AMD64）
+# Test and publish Windows x64 (AMD64) portable package
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
-# 构建并打包 Windows ARM64 原生版
+# Publish native Windows ARM64 package
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-arm64 -OutputDirectory bin\arm64
 
-# 如需免装 .NET 运行时的独立单文件版，附加 -SelfContained
+# Add -SelfContained for a zero-prerequisite standalone executable
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64 -SelfContained
 ```
 
-该脚本会自动执行 `tests/WardType.Tests` 中的全部单元测试与 Avalonia Skia 无头 UI 渲染测试，并在 `bin\WardType.exe` 输出包含原生运行时依赖的单文件可执行程序。
+The script automatically executes all unit tests and Avalonia Skia Headless UI render tests in `tests/WardType.Tests` before publishing `WardType.exe` and its release ZIP archive.
 
-如果仅需运行测试套件：
+To run the test suite only:
 
 ```bash
 dotnet test WardType.sln --configuration Release
 ```
 
-### 目录结构
+### Repository Structure
 
 ```text
-├── .github/workflows/ci.yml      # GitHub Actions 跨平台自动测试与构建流水线
-├── docs/images/                  # README 界面实测渲染截图
+├── .github/workflows/ci.yml      # GitHub Actions cross-platform test & Windows x64/ARM64 release workflow
+├── docs/images/                  # Rendered UI screenshots for README
 ├── src/
-│   ├── WardType.Core/           # 跨平台核心库（保管库通信、URI 规则、排序、TOTP、加密存储、核心管理）
-│   └── WardType.App/            # Avalonia 11 桌面界面与各操作系统底层集成实现
+│   ├── WardType.Core/           # Platform-independent core (Vault, URI rules, Ranker, TOTP, Security, i18n, CoreManager)
+│   └── WardType.App/            # Avalonia 11 desktop UI and OS platform integrations
 ├── tests/
-│   └── WardType.Tests/          # xUnit 单元测试、双设备并发模拟测试与 Headless UI 渲染核验
-├── Directory.Build.props         # 统一编译属性与版本元数据
-├── WardType.sln                 # Visual Studio / .NET 解决方案
-└── build.ps1                     # 自动化测试与单文件发布脚本
+│   └── WardType.Tests/          # xUnit unit tests, dual-device sync simulation & Headless UI render verification
+├── Directory.Build.props         # Shared build properties and version metadata
+├── SECURITY.md                   # Security architecture & vulnerability disclosure policy
+├── CONTRIBUTING.md               # Contribution & single-language pack translation guide
+├── WardType.sln                 # .NET solution file
+└── build.ps1                     # Automated test and single-file release build script
 ```
 
 ---
 
-## 🗺️ 跨平台路线图
+## 🗺️ Cross-Platform Roadmap
 
-| 阶段 | 平台范围 | 状态与验收重点 |
+| Phase | Platform | Status & Milestones |
 | :--- | :--- | :--- |
-| **Phase 1** | **Windows** | **已实现** — 完整支持现代 Avalonia 主从界面、Spotlight 快捷填充、按住拖动窗口探测（含 UWP 穿透）、`wardtype://` 精确与正则规则同步、双设备并发合并与冲突保护、自定义热键录制、内置快捷 PIN 解锁。 |
-| **Phase 2** | **macOS** | **规划中** — 复用共享界面、`WardType.Core` 与内置快捷 PIN 解锁，接入 `NSRunningApplication`（Bundle ID / 应用名称）、Accessibility API（窗口标题读取与键盘注入）、全局快捷键与辅助功能权限恢复引导。 |
-| **Phase 3** | **Linux** | **规划中** — 率先发布跨平台保管库管理与快捷搜索能力；按 X11 与各主流 Wayland 合成器环境分阶段验证全局热键、活动窗口识别与输入注入支持范围。 |
+| **Phase 1** | **Windows** | **Implemented** — Modern Avalonia Master-Detail shell (Light/Dark), Spotlight Quick Access, Drag-to-Detect window probing (including UWP unwrapping), `wardtype://` exact & regex sync, dual-device merge & conflict guard, custom fields (`{FIELD:Name}`), folders & auto-sync, standalone Password/Passphrase Generator, interactive hotkey recorder, built-in Quick PIN, single-language pack i18n (x64 & ARM64). |
+| **Phase 2** | **macOS** | **Planned** — Reuses shared UI, `WardType.Core`, and built-in Quick PIN; integrates `NSRunningApplication` (Bundle ID / App Name), Accessibility API (window title & keystroke injection), global hotkeys, permission recovery guidance, and `.app` bundle releases. |
+| **Phase 3** | **Linux** | **Planned** — Delivers cross-platform vault browser & quick search first, followed by phased X11 / Wayland global hotkey, active window identification, and keystroke injection support. |
 
 ---
 
-## 📚 设计参考与致谢
+## 📚 References & Acknowledgments
 
 - [Bitwarden URI Match Detection](https://bitwarden.com/help/uri-match-detection/) & [Bitwarden Official CLI](https://bitwarden.com/help/cli/)
-- [Keyguard](https://github.com/AChep/keyguard-app) — 桌面端快捷搜索交互、目标窗口捕获与填充期间键鼠干预中止机制参考
+- [Keyguard](https://github.com/AChep/keyguard-app) — Inspiration for desktop quick-search UX, target window capture, and live user-interruption abort guards
 
-## 📄 许可
+## 📄 License
 
-WardType 源码可按 [WardType 个人使用许可](LICENSE) 审查。Bitwarden® 为 Bitwarden Inc. 的注册商标。WardType 是独立的第三方项目。
+WardType's source is available for review under the [WardType Personal Use License](LICENSE). Bitwarden® is a registered trademark of Bitwarden Inc. WardType is an independent third-party project.
