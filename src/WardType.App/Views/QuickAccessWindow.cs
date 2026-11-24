@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Controls.ApplicationLifetimes;
 using WardType.App.Platform.Windows;
 using WardType.App.Services;
 using WardType.App.UI;
@@ -94,6 +95,27 @@ public sealed class QuickAccessWindow : Window
             UiPalette.DangerBg, UiPalette.DangerBorder, UiPalette.DangerText, 11);
         _uipiWarningBadge.IsVisible = target.Context.IsElevated;
 
+        var elevateBtn = UiControls.ActionButton(
+            I18n.S("以管理员身份重启以支持填充", "Restart as Admin to Autofill"),
+            UiIcons.Shield,
+            danger: true,
+            padding: new Thickness(8, 3));
+        elevateBtn.IsVisible = target.Context.IsElevated && StartupAndElevationService.IsSupported && !StartupAndElevationService.IsRunningAsAdministrator;
+        elevateBtn.Click += (_, _) =>
+        {
+            if (StartupAndElevationService.TryRestartElevated(out var err))
+            {
+                if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                {
+                    desktop.Shutdown();
+                }
+            }
+            else if (!string.IsNullOrEmpty(err))
+            {
+                _controller.ReportStatus(err);
+            }
+        };
+
         _browserNoticeBadge = UiControls.Pill(
             I18n.S("浏览器 · 网页推荐用官方扩展", "Browser · Use Browser Extension for Sites"),
             UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText, 11);
@@ -144,7 +166,7 @@ public sealed class QuickAccessWindow : Window
             Orientation = Orientation.Horizontal,
             Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _uipiWarningBadge, _browserNoticeBadge }
+            Children = { _uipiWarningBadge, elevateBtn, _browserNoticeBadge }
         };
         Grid.SetColumn((Control)targetHeader.Children[1], 2);
         Grid.SetColumn(badgesRight, 4);
@@ -713,7 +735,8 @@ public sealed class QuickAccessWindow : Window
                 preset,
                 remember,
                 myHwnd,
-                _fillCts.Token);
+                _fillCts.Token,
+                Clipboard);
 
             if (ok)
             {

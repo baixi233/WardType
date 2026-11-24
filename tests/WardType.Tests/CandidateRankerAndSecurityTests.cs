@@ -116,6 +116,35 @@ public sealed class CandidateRankerAndSecurityTests
     }
 
     [Fact]
+    public async Task AutoTypeSequence_Resolves_Custom_Field_Token_And_Validates_Passphrase()
+    {
+        var customFields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["TenantCode"] = "ENT-8899"
+        };
+        var steps = await AutoTypeSequence.CompileAsync(
+            FillPreset.SmartSequence,
+            "{USERNAME}{TAB}{FIELD:tenantcode}{TAB}{PASSWORD}{ENTER}",
+            autoSubmitByDefault: false,
+            new ResolvedCredentials("alice", "s3cr3t!", _ => Task.FromResult("654321"), customFields),
+            CancellationToken.None);
+
+        Assert.Equal(6, steps.Count);
+        Assert.Equal(new TextAutoTypeStep("ENT-8899", true), steps[2]);
+        Assert.True(AutoTypeSequence.TemplateUsesToken("{USERNAME}{TAB}{TOTP}", "TOTP"));
+        Assert.False(AutoTypeSequence.TemplateUsesToken("{USERNAME}{TAB}{PASSWORD}", "TOTP"));
+
+        string phrase = PasswordGenerator.GeneratePassphrase(new PassphraseOptions(
+            WordCount: 4,
+            Separator: "-",
+            Capitalize: true,
+            IncludeNumber: true));
+        string[] parts = phrase.Split('-');
+        Assert.Equal(4, parts.Length);
+        Assert.Contains(parts, p => p.Any(char.IsDigit));
+    }
+
+    [Fact]
     public void TotpGenerator_Computes_Rfc6238_And_OtpAuth_Correctly()
     {
         // RFC 6238 SHA1 test secret "12345678901234567890" -> Base32 "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"

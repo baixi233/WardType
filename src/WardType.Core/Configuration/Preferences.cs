@@ -22,6 +22,7 @@ public sealed class Preferences
 {
     public string? Cli { get; set; }
     public string Language { get; set; } = Localization.I18n.AutoCode;
+    public string ThemeMode { get; set; } = "system";
     public string Server { get; set; } = "https://vault.bitwarden.com";
     public string GitHubMirror { get; set; } = string.Empty;
 
@@ -30,7 +31,9 @@ public sealed class Preferences
 
     public int KeyPressIntervalMs { get; set; } = 4;
     public bool AutoSubmitEnter { get; set; } = false;
+    public bool CopyTotpAfterAutofill { get; set; } = false;
     public int AutoLockMinutes { get; set; } = 15;
+    public int AutoSyncMinutes { get; set; } = 15;
     public int ClipboardClearSeconds { get; set; } = 30;
 
     public uint HotkeyModifiersRaw { get; set; } = (uint)(HotkeyModifiers.Control | HotkeyModifiers.Alt);
@@ -148,6 +151,12 @@ public sealed class Preferences
     public void Normalize()
     {
         Language = Localization.I18n.NormalizeCode(Language);
+        ThemeMode = ThemeMode?.Trim().ToLowerInvariant() switch
+        {
+            "light" => "light",
+            "dark" => "dark",
+            _ => "system"
+        };
         if (string.IsNullOrWhiteSpace(Server))
             Server = "https://vault.bitwarden.com";
         else
@@ -157,6 +166,7 @@ public sealed class Preferences
         Delay = Math.Clamp(Delay, 50, 3000);
         KeyPressIntervalMs = Math.Clamp(KeyPressIntervalMs, 0, 50);
         AutoLockMinutes = Math.Clamp(AutoLockMinutes, 0, 240);
+        AutoSyncMinutes = Math.Clamp(AutoSyncMinutes, 0, 240);
         ClipboardClearSeconds = Math.Clamp(ClipboardClearSeconds, 5, 300);
 
         if (HotkeyModifiersRaw == 0 || HotkeyVirtualKey == 0)

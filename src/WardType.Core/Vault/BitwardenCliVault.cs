@@ -261,9 +261,41 @@ public sealed class BitwardenCliVault : IVault
         await RunCliAsync(new[] { "sync" }, token, sessionKey: key);
     }
 
+    public async Task<List<VaultFolder>> ListFoldersAsync(CancellationToken token)
+    {
+        string key = RequireSession();
+        string raw = await RunCliAsync(new[] { "list", "folders" }, token, sessionKey: key);
+        var foldersArray = JsonNode.Parse(raw) as JsonArray;
+
+        var folders = new List<VaultFolder>();
+        if (foldersArray != null)
+        {
+            foreach (var node in foldersArray)
+            {
+                if (node is not JsonObject f) continue;
+                string id = GetString(f, "id");
+                string name = GetString(f, "name");
+                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(name))
+                    folders.Add(new VaultFolder(id, name));
+            }
+        }
+        return folders;
+    }
+
     public async Task<List<LoginSummary>> ListAsync(CancellationToken token)
     {
         string key = RequireSession();
+        var folderMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var f in await ListFoldersAsync(token))
+                folderMap[f.Id] = f.Name;
+        }
+        catch
+        {
+            // Non-fatal if folders fail to enumerate
+        }
+
         string raw = await RunCliAsync(new[] { "list", "items" }, token, sessionKey: key);
         var itemsArray = JsonNode.Parse(raw) as JsonArray
             ?? throw new VaultException("无法解析保管库条目列表。");
@@ -279,6 +311,10 @@ public sealed class BitwardenCliVault : IVault
             if (string.IsNullOrEmpty(id)) continue;
             if (item["login"] is not JsonObject login) continue;
 
+            string rawFolderId = GetString(item, "folderId");
+            string? folderId = string.IsNullOrEmpty(rawFolderId) ? null : rawFolderId;
+            string folderName = folderId != null && folderMap.TryGetValue(folderId, out var fn) ? fn : string.Empty;
+
             var (websites, rules) = ExtractUris(login["uris"] as JsonArray);
             list.Add(new LoginSummary
             {
@@ -288,6 +324,8 @@ public sealed class BitwardenCliVault : IVault
                 HasPassword = !string.IsNullOrEmpty(GetString(login, "password")),
                 HasTotp = !string.IsNullOrEmpty(GetString(login, "totp")),
                 Favorite = GetBool(item, "favorite"),
+                FolderId = folderId,
+                FolderName = folderName,
                 RevisionDate = GetString(item, "revisionDate"),
                 WebsiteUris = websites,
                 DesktopRules = rules
@@ -356,6 +394,7 @@ public sealed class BitwardenCliVault : IVault
 
         item["name"] = details.Name.Trim();
         item["favorite"] = details.Favorite;
+        item["folderId"] = string.IsNullOrWhiteSpace(details.FolderId) ? null : details.FolderId;
         item["notes"] = string.IsNullOrEmpty(details.Notes) ? null : details.Notes;
 
         login["username"] = string.IsNullOrEmpty(details.Username) ? null : details.Username;
@@ -576,6 +615,7 @@ public sealed class BitwardenCliVault : IVault
             }
         }
 
+        string rawFolder = GetString(item, "folderId");
         return new LoginDetails
         {
             Id = GetString(item, "id"),
@@ -585,6 +625,7 @@ public sealed class BitwardenCliVault : IVault
             Totp = GetString(login, "totp"),
             Notes = GetString(item, "notes"),
             Favorite = GetBool(item, "favorite"),
+            FolderId = string.IsNullOrEmpty(rawFolder) ? null : rawFolder,
             RevisionDate = GetString(item, "revisionDate"),
             WebsiteUris = websites,
             DesktopRules = rules,

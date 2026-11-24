@@ -2,6 +2,8 @@
 
 # WardType
 
+**简体中文** · [English](README.en.md)
+
 **面向 Bitwarden 与 Vaultwarden 的现代桌面客户端与 Auto-Type 快捷填充工具**
 
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)

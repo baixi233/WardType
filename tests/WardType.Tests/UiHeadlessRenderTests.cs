@@ -4,6 +4,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using WardType.App.Platform;
 using WardType.App.Services;
+using WardType.App.UI;
 using WardType.App.Views;
 using WardType.Core.Configuration;
 using WardType.Core.Models;
@@ -98,6 +99,21 @@ public sealed class UiHeadlessRenderTests
         Assert.NotNull(loginDlg.CaptureRenderedFrame());
         loginDlg.Close();
 
+        // Render PasswordGeneratorDialog in Dark Mode + verify redacted diagnostics contain no secrets
+        UiPalette.ApplyTheme("dark");
+        Assert.True(UiPalette.IsDarkMode);
+        var genDlg = new PasswordGeneratorDialog(controller);
+        genDlg.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotNull(genDlg.CaptureRenderedFrame());
+        genDlg.Close();
+
+        string diag = controller.BuildRedactedDiagnosticReport();
+        Assert.Contains("WardType Redacted Diagnostics", diag);
+        Assert.DoesNotContain("SuperSecretPassword", diag);
+        Assert.DoesNotContain("product@company.com", diag);
+        UiPalette.ApplyTheme("light");
+
         mainWin.RequestRealExit();
         if (File.Exists(tempSettings)) File.Delete(tempSettings);
     }
@@ -119,8 +135,11 @@ public sealed class UiHeadlessRenderTests
                 Password = "SuperSecretPassword!2026",
                 Totp = "JBSWY3DPEHPK3PXP",
                 Favorite = true,
+                FolderId = "f1",
+                FolderName = "Work Apps",
                 WebsiteUris = new List<VaultUriEntry> { new("https://work.weixin.qq.com", 0) },
                 DesktopRules = new List<DesktopUriRule> { r1!, r2! },
+                CustomFields = new List<CustomFieldEntry> { new("TenantCode", "CN-001", 0), new("PinCode", "8899", 1) },
                 Notes = "内部办公主账号"
             });
             _items.Add(new LoginDetails

@@ -1,11 +1,13 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using WardType.App.Platform.Windows;
 using WardType.App.Services;
 using WardType.App.UI;
 using WardType.Core.Configuration;
@@ -44,6 +46,8 @@ public sealed class MainWindow : Window
     private readonly TextBlock _navCoreLabel;
     private readonly Button _navSettingsBtn;
     private readonly TextBlock _navSettingsLabel;
+    private readonly Button _navGeneratorBtn;
+    private readonly TextBlock _navGeneratorLabel;
     private readonly TextBlock _railBottomTitle;
     private readonly TextBlock _railHotkeyLabel;
     private readonly TextBlock _railChangeHotkeyLabel;
@@ -58,12 +62,21 @@ public sealed class MainWindow : Window
     // Vault Master-Detail Controls
     private TextBlock _vaultMasterHeaderTitle = null!;
     private readonly TextBox _vaultSearchBox;
+    private readonly Button _filterAllBtn;
+    private readonly Button _filterFavBtn;
+    private readonly Button _filterRulesBtn;
+    private readonly ComboBox _folderFilterCombo;
+    private int _activeFilterCategory; // 0=All, 1=Favorites, 2=WithRules
+    private string? _selectedFolderFilter; // null=All folders, ""=No folder, id=specific folder
+    private bool _suppressFolderFilterEvent;
     private Button _newEntryBtn;
     private Button _syncVaultBtn;
     private StackPanel _vaultToolbarBtns = null!;
     private readonly ListBox _entriesListBox;
     private readonly TextBlock _listEmptyHint;
     private readonly Panel _inspectorHost;
+
+    private sealed record FolderFilterItem(string? FolderId, string Label);
 
     // Live Inspector State
     private LoginDetails? _inspectedDetails;
@@ -88,7 +101,9 @@ public sealed class MainWindow : Window
 
     // Settings Page Controls
     private ComboBox _languageCombo = null!;
+    private ComboBox _themeCombo = null!;
     private bool _suppressLanguageSelectionEvent;
+    private bool _suppressThemeSelectionEvent;
     private Button _recordHotkeyBtn = null!;
     private TextBlock _hotkeyFeedbackText = null!;
     private bool _recordingHotkey;
@@ -99,10 +114,13 @@ public sealed class MainWindow : Window
     private TextBlock _savedCredStatusLabel = null!;
     private Button _clearSavedCredBtn = null!;
     private ComboBox _autoLockCombo = null!;
+    private ComboBox _autoSyncCombo = null!;
     private NumericUpDown _tabDelayInput = null!;
     private NumericUpDown _charIntervalInput = null!;
     private NumericUpDown _clipboardTtlInput = null!;
+    private CheckBox _autoStartCheck = null!;
     private CheckBox _autoSubmitCheck = null!;
+    private CheckBox _copyTotpAfterFillCheck = null!;
     private TextBox _serverUrlBox = null!;
     private Button _logoutAccountBtn = null!;
 
@@ -132,6 +150,8 @@ public sealed class MainWindow : Window
             out _navCoreLabel,
             out _navSettingsBtn,
             out _navSettingsLabel,
+            out _navGeneratorBtn,
+            out _navGeneratorLabel,
             out _railBottomTitle,
             out _railHotkeyLabel,
             out _railChangeHotkeyLabel);
@@ -144,6 +164,11 @@ public sealed class MainWindow : Window
             CornerRadius = new CornerRadius(8),
             VerticalContentAlignment = VerticalAlignment.Center
         };
+        _filterAllBtn = UiControls.ActionButton(I18n.S("全部", "All"), padding: new Thickness(10, 4));
+        _filterFavBtn = UiControls.ActionButton(I18n.S("★ 收藏", "★ Favorites"), padding: new Thickness(10, 4));
+        _filterRulesBtn = UiControls.ActionButton(I18n.S("已绑规则", "With Rules"), padding: new Thickness(10, 4));
+        _folderFilterCombo = new ComboBox { Height = 28, MinWidth = 105, FontSize = 12 };
+        _folderFilterCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(FolderFilterItem.Label));
         _newEntryBtn = UiControls.ActionButton(I18n.S("新建", "New"), UiIcons.Plus, primary: true, padding: new Thickness(12, 6));
         _syncVaultBtn = UiControls.ActionButton(I18n.S("同步", "Sync"), UiIcons.Refresh, padding: new Thickness(12, 6));
         _entriesListBox = new ListBox
@@ -309,6 +334,8 @@ public sealed class MainWindow : Window
         out TextBlock navCoreLabel,
         out Button navSettings,
         out TextBlock navSettingsLabel,
+        out Button navGenerator,
+        out TextBlock navGeneratorLabel,
         out TextBlock bottomTitle,
         out TextBlock hotkeyLabel,
         out TextBlock changeHotkeyLabel)
@@ -399,6 +426,7 @@ public sealed class MainWindow : Window
         navVault = CreateRailNavButton(I18n.S("保管库", "Vault"), UiIcons.Vault, () => SwitchPage(0), out navVaultLabel);
         navCore = CreateRailNavButton(I18n.S("核心管理", "Core CLI"), UiIcons.Cpu, () => SwitchPage(1), out navCoreLabel);
         navSettings = CreateRailNavButton(I18n.S("偏好设置", "Settings"), UiIcons.Settings, () => SwitchPage(2), out navSettingsLabel);
+        navGenerator = CreateRailNavButton(I18n.S("密码生成器", "Password Generator"), UiIcons.Sparkles, async () => await OpenPasswordGeneratorAsync(), out navGeneratorLabel);
 
         bottomTitle = new TextBlock { Text = I18n.S("全局快捷填充", "Global Auto-Type"), FontSize = 11, Foreground = UiPalette.RailTextMuted };
         hotkeyLabel = new TextBlock
@@ -451,7 +479,7 @@ public sealed class MainWindow : Window
         };
         Grid.SetRow(brandRow, 0);
         Grid.SetRow(statusCard, 1);
-        var navStack = new StackPanel { Spacing = 4, Children = { navVault, navCore, navSettings } };
+        var navStack = new StackPanel { Spacing = 4, Children = { navVault, navCore, navSettings, new Border { Height = 1, Background = UiPalette.RailBorder, Margin = new Thickness(6, 6) }, navGenerator } };
         Grid.SetRow(navStack, 2);
         Grid.SetRow(bottomCard, 3);
         railGrid.Children.Add(brandRow);
@@ -521,18 +549,35 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(_vaultMasterHeaderTitle);
         toolbar.Children.Add(_vaultToolbarBtns);
 
+        var filterRow = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,4,Auto,4,Auto,6,*"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(_filterAllBtn, 0);
+        Grid.SetColumn(_filterFavBtn, 2);
+        Grid.SetColumn(_filterRulesBtn, 4);
+        Grid.SetColumn(_folderFilterCombo, 6);
+        _folderFilterCombo.HorizontalAlignment = HorizontalAlignment.Stretch;
+        filterRow.Children.Add(_filterAllBtn);
+        filterRow.Children.Add(_filterFavBtn);
+        filterRow.Children.Add(_filterRulesBtn);
+        filterRow.Children.Add(_folderFilterCombo);
+
         _entriesListBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LoginSummary>(BuildMasterListRow);
 
         var masterGrid = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,10,Auto,10,*")
+            RowDefinitions = new RowDefinitions("Auto,10,Auto,8,Auto,8,*")
         };
         Grid.SetRow(toolbar, 0);
         Grid.SetRow(_vaultSearchBox, 2);
+        Grid.SetRow(filterRow, 4);
         var listLayer = new Grid { Children = { _entriesListBox, _listEmptyHint } };
-        Grid.SetRow(listLayer, 4);
+        Grid.SetRow(listLayer, 6);
         masterGrid.Children.Add(toolbar);
         masterGrid.Children.Add(_vaultSearchBox);
+        masterGrid.Children.Add(filterRow);
         masterGrid.Children.Add(listLayer);
 
         var masterPane = new Border
@@ -546,6 +591,18 @@ public sealed class MainWindow : Window
 
         // Wire Master Events
         _vaultSearchBox.TextChanged += (_, _) => RefreshVaultMasterList();
+        _filterAllBtn.Click += (_, _) => SetFilterCategory(0);
+        _filterFavBtn.Click += (_, _) => SetFilterCategory(1);
+        _filterRulesBtn.Click += (_, _) => SetFilterCategory(2);
+        _folderFilterCombo.SelectionChanged += (_, _) =>
+        {
+            if (_suppressFolderFilterEvent) return;
+            _selectedFolderFilter = (_folderFilterCombo.SelectedItem as FolderFilterItem)?.FolderId;
+            RefreshFolderFilterItems();
+        RefreshVaultMasterList();
+        };
+        SetFilterCategory(0);
+        RefreshFolderFilterItems();
         _newEntryBtn.Click += async (_, _) => await OpenEntryEditorAsync(existing: null);
         _syncVaultBtn.Click += async (_, _) => await _controller.SyncVaultAsync();
         _entriesListBox.SelectionChanged += async (_, _) =>
@@ -747,9 +804,11 @@ public sealed class MainWindow : Window
         trashBtn.Click += async (_, _) =>
         {
             if (summary == null) return;
+            if (!await ConfirmTrashEntryAsync(summary)) return;
             await _controller.TrashEntryAsync(summary);
             _inspectedDetails = null;
-            RefreshVaultMasterList();
+            RefreshFolderFilterItems();
+        RefreshVaultMasterList();
             RenderInspectorPane();
         };
 
@@ -930,7 +989,8 @@ public sealed class MainWindow : Window
                     if (updated != null)
                     {
                         _inspectedDetails = updated;
-                        RefreshVaultMasterList();
+                        RefreshFolderFilterItems();
+        RefreshVaultMasterList();
                         RenderInspectorPane();
                     }
                 };
@@ -1007,8 +1067,83 @@ public sealed class MainWindow : Window
 
         var rulesCard = UiControls.Card(new StackPanel { Spacing = 12, Children = { rulesHeader, rulesItemsStack } });
 
-        // 4. Websites & Notes Card (if any)
+        // 4. Custom Fields Card (if any)
+        var cardsChildren = new List<Control>
+        {
+            headerGrid,
+            UiControls.Card(credRows),
+            rulesCard
+        };
+
+        if (d.CustomFields.Count > 0)
+        {
+            var fieldsStack = new StackPanel { Spacing = 10 };
+            fieldsStack.Children.Add(new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                Children =
+                {
+                    new TextBlock { Text = I18n.S("自定义字段 (Custom Fields)", "Custom Fields"), FontSize = 14.5, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                    new TextBlock
+                    {
+                        [Grid.ColumnProperty] = 1,
+                        Text = I18n.S("可在规则序列中使用 {FIELD:字段名} 自动输入", "Reference in custom sequences with {FIELD:FieldName}"),
+                        FontSize = 11.5,
+                        Foreground = UiPalette.InkMuted,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                }
+            });
+
+            foreach (var cf in d.CustomFields)
+            {
+                bool isHidden = cf.Type == 1;
+                bool fieldRevealed = !isHidden;
+                var valText = new TextBlock
+                {
+                    Text = isHidden ? "••••••••••••" : cf.Value,
+                    FontSize = 13.5,
+                    Foreground = UiPalette.InkPrimary,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                if (isHidden)
+                    valText.FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace");
+
+                var copyFieldBtn = UiControls.ActionButton(I18n.S("复制", "Copy"), UiIcons.Copy, padding: new Thickness(10, 4));
+                copyFieldBtn.IsEnabled = !string.IsNullOrEmpty(cf.Value);
+                copyFieldBtn.Click += async (_, _) =>
+                {
+                    await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, cf.Value, _controller.Preferences.ClipboardClearSeconds);
+                    _footerStatusText.Text = I18n.Format("已复制字段「{0}」。", "Copied field '{0}'.", cf.Name);
+                };
+
+                if (isHidden)
+                {
+                    var revFieldBtn = UiControls.ActionButton(I18n.S("显示", "Show"), UiIcons.Eye, padding: new Thickness(10, 4));
+                    revFieldBtn.Click += (_, _) =>
+                    {
+                        fieldRevealed = !fieldRevealed;
+                        valText.Text = fieldRevealed ? cf.Value : "••••••••••••";
+                        revFieldBtn.Content = new TextBlock { Text = fieldRevealed ? I18n.S("隐藏", "Hide") : I18n.S("显示", "Show"), Foreground = UiPalette.InkPrimary };
+                    };
+                    fieldsStack.Children.Add(BuildCustomFieldRow(cf.Name, valText, revFieldBtn, copyFieldBtn));
+                }
+                else
+                {
+                    fieldsStack.Children.Add(BuildCustomFieldRow(cf.Name, valText, copyFieldBtn));
+                }
+            }
+
+            cardsChildren.Add(UiControls.Card(fieldsStack));
+        }
+
+        // 5. Websites & Notes Card (if any)
         var extraStack = new StackPanel { Spacing = 10 };
+        if (!string.IsNullOrWhiteSpace(summary?.FolderName))
+        {
+            extraStack.Children.Add(UiControls.SectionLabel(I18n.S("所属文件夹", "Folder")));
+            extraStack.Children.Add(UiControls.Pill(summary!.FolderName, UiPalette.BlueBg, UiPalette.BlueBorder, UiPalette.BlueText));
+        }
         if (d.WebsiteUris.Count > 0)
         {
             extraStack.Children.Add(UiControls.SectionLabel(I18n.S("关联网站 URI", "Website URIs")));
@@ -1037,14 +1172,10 @@ public sealed class MainWindow : Window
 
         var inspectorStack = new StackPanel
         {
-            Spacing = 16,
-            Children =
-            {
-                headerGrid,
-                UiControls.Card(credRows),
-                rulesCard
-            }
+            Spacing = 16
         };
+        foreach (var c in cardsChildren)
+            inspectorStack.Children.Add(c);
         if (extraStack.Children.Count > 0)
             inspectorStack.Children.Add(UiControls.Card(extraStack));
 
@@ -1112,7 +1243,8 @@ public sealed class MainWindow : Window
                 if (updated != null)
                 {
                     _inspectedDetails = updated;
-                    RefreshVaultMasterList();
+                    RefreshFolderFilterItems();
+        RefreshVaultMasterList();
                     RenderInspectorPane();
                 }
             }
@@ -1639,6 +1771,33 @@ public sealed class MainWindow : Window
             }
         };
 
+        _themeCombo = new ComboBox { Height = 36, HorizontalAlignment = HorizontalAlignment.Stretch };
+        _themeCombo.Items.Add(I18n.S("跟随系统主题", "Follow System Theme"));
+        _themeCombo.Items.Add(I18n.S("浅色模式 (Light)", "Light Mode"));
+        _themeCombo.Items.Add(I18n.S("深色模式 (Dark)", "Dark Mode"));
+        _themeCombo.SelectionChanged += (_, _) =>
+        {
+            if (_suppressThemeSelectionEvent) return;
+            string mode = _themeCombo.SelectedIndex switch
+            {
+                1 => "light",
+                2 => "dark",
+                _ => "system"
+            };
+            _controller.ChangeTheme(mode);
+        };
+
+        _autoStartCheck = new CheckBox
+        {
+            Content = I18n.S("开机自动启动（静默最小化到系统托盘）", "Launch silently to system tray at Windows startup"),
+            IsVisible = StartupAndElevationService.IsSupported
+        };
+        _autoStartCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (!_autoStartCheck.IsVisible || _suppressThemeSelectionEvent) return;
+            StartupAndElevationService.SetAutoStartEnabled(_autoStartCheck.IsChecked == true);
+        };
+
         var langRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto,8,Auto") };
         Grid.SetColumn(_languageCombo, 0);
         Grid.SetColumn(exportReloadLangBtn, 2);
@@ -1646,6 +1805,14 @@ public sealed class MainWindow : Window
         langRow.Children.Add(_languageCombo);
         langRow.Children.Add(exportReloadLangBtn);
         langRow.Children.Add(openLocalesDirBtn);
+
+        var themeRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,16,*") };
+        var themeLeft = new StackPanel { Children = { UiControls.SectionLabel(I18n.S("界面主题 (Dark / Light)", "Appearance Theme (Dark / Light)")), _themeCombo } };
+        Grid.SetColumn(themeLeft, 0);
+        var startupRight = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Children = { _autoStartCheck } };
+        Grid.SetColumn(startupRight, 2);
+        themeRow.Children.Add(themeLeft);
+        themeRow.Children.Add(startupRight);
 
         var languageGuideBox = new Border
         {
@@ -1728,6 +1895,7 @@ public sealed class MainWindow : Window
                     TextWrapping = TextWrapping.Wrap
                 },
                 langRow,
+                themeRow,
                 languageGuideBox
             }
         });
@@ -1850,6 +2018,12 @@ public sealed class MainWindow : Window
         _autoLockCombo.Items.Add(I18n.S("60 分钟闲置后锁定", "After 60 minutes of inactivity"));
         _autoLockCombo.Items.Add(I18n.S("仅在系统锁屏或睡眠时锁定", "Only on system lock or sleep"));
 
+        _autoSyncCombo = new ComboBox { Width = 220, Height = 35 };
+        _autoSyncCombo.Items.Add(I18n.S("关闭自动同步（仅手动）", "Off (Manual Sync Only)"));
+        _autoSyncCombo.Items.Add(I18n.S("每 15 分钟自动同步", "Every 15 minutes"));
+        _autoSyncCombo.Items.Add(I18n.S("每 30 分钟自动同步", "Every 30 minutes"));
+        _autoSyncCombo.Items.Add(I18n.S("每 60 分钟自动同步", "Every 60 minutes"));
+
         _clipboardTtlInput = new NumericUpDown { Minimum = 5, Maximum = 300, Increment = 5, Width = 150, FormatString = "0" };
 
         _savedCredStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
@@ -1865,14 +2039,16 @@ public sealed class MainWindow : Window
 
         var lockGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,16,*"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,16,Auto,16,*"),
             Children =
             {
                 new StackPanel { Children = { UiControls.SectionLabel(I18n.S("自动锁定策略", "Auto-Lock Policy")), _autoLockCombo } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("后台定时自动同步", "Background Auto-Sync")), _autoSyncCombo } },
                 new StackPanel { Children = { UiControls.SectionLabel(I18n.S("剪贴板密码自动清空（秒）", "Clear Clipboard After (seconds)")), _clipboardTtlInput } }
             }
         };
         Grid.SetColumn((Control)lockGrid.Children[1], 2);
+        Grid.SetColumn((Control)lockGrid.Children[2], 4);
 
         var securityCard = UiControls.Card(new StackPanel
         {
@@ -1891,7 +2067,38 @@ public sealed class MainWindow : Window
         _tabDelayInput = new NumericUpDown { Minimum = 50, Maximum = 3000, Increment = 20, Width = 150, FormatString = "0" };
         _charIntervalInput = new NumericUpDown { Minimum = 0, Maximum = 50, Increment = 1, Width = 150, FormatString = "0" };
         _autoSubmitCheck = new CheckBox { Content = I18n.S("默认在填充密码后自动发送 Enter 键提交登录", "Automatically press Enter after typing password by default") };
+        _copyTotpAfterFillCheck = new CheckBox { Content = I18n.S("自动填充密码后，若条目包含 2FA 则自动复制动态验证码 (TOTP)", "Copy TOTP verification code automatically after autofilling a 2FA login") };
         _serverUrlBox = new TextBox { Watermark = "https://vault.bitwarden.com", Height = 36, CornerRadius = new CornerRadius(8) };
+
+        var elevateSelfBtn = UiControls.ActionButton(
+            StartupAndElevationService.IsRunningAsAdministrator
+                ? I18n.S("当前已运行在管理员权限下", "Currently running with Administrator privileges")
+                : I18n.S("以管理员身份重启（支持管理员权限软件填充）", "Restart as Administrator (Support Elevated Apps)"),
+            UiIcons.Shield);
+        elevateSelfBtn.IsVisible = StartupAndElevationService.IsSupported;
+        elevateSelfBtn.IsEnabled = !StartupAndElevationService.IsRunningAsAdministrator;
+        elevateSelfBtn.Click += (_, _) =>
+        {
+            if (StartupAndElevationService.TryRestartElevated(out var err))
+            {
+                if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                    desktop.Shutdown();
+            }
+            else if (!string.IsNullOrEmpty(err))
+            {
+                _footerStatusText.Text = err;
+            }
+        };
+
+        var copyDiagBtn = UiControls.ActionButton(I18n.S("复制脱敏诊断报告", "Copy Redacted Diagnostics"), UiIcons.Copy);
+        copyDiagBtn.Click += async (_, _) =>
+        {
+            if (Clipboard != null)
+            {
+                await Clipboard.SetTextAsync(_controller.BuildRedactedDiagnosticReport());
+                _footerStatusText.Text = I18n.S("已复制脱敏诊断报告到剪贴板（不含任何密码、邮箱或网址）。", "Redacted diagnostic report copied to clipboard (no secrets, emails, or URLs).");
+            }
+        };
 
         var savePrefsBtn = UiControls.ActionButton(I18n.S("保存全部偏好设置", "Save All Settings"), UiIcons.Vault, primary: true);
         savePrefsBtn.Click += async (_, _) => await SaveSettingsPageAsync();
@@ -1910,6 +2117,13 @@ public sealed class MainWindow : Window
         };
         Grid.SetColumn((Control)timingGrid.Children[1], 2);
 
+        var utilityRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            Children = { elevateSelfBtn, copyDiagBtn }
+        };
+
         var behaviorCard = UiControls.Card(new StackPanel
         {
             Spacing = 12,
@@ -1918,6 +2132,7 @@ public sealed class MainWindow : Window
                 new TextBlock { Text = I18n.S("Auto-Type 行为与服务器", "Auto-Type Behavior & Server"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 timingGrid,
                 _autoSubmitCheck,
+                _copyTotpAfterFillCheck,
                 new StackPanel
                 {
                     Children =
@@ -1926,6 +2141,7 @@ public sealed class MainWindow : Window
                         _serverUrlBox
                     }
                 },
+                utilityRow,
                 new Grid
                 {
                     ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
@@ -2038,10 +2254,35 @@ public sealed class MainWindow : Window
             _ => 4
         };
 
+        _autoSyncCombo.SelectedIndex = p.AutoSyncMinutes switch
+        {
+            0 => 0,
+            <= 15 => 1,
+            <= 30 => 2,
+            _ => 3
+        };
+
+        _suppressThemeSelectionEvent = true;
+        try
+        {
+            _themeCombo.SelectedIndex = p.ThemeMode switch
+            {
+                "light" => 1,
+                "dark" => 2,
+                _ => 0
+            };
+            _autoStartCheck.IsChecked = StartupAndElevationService.IsAutoStartEnabled();
+        }
+        finally
+        {
+            _suppressThemeSelectionEvent = false;
+        }
+
         _clipboardTtlInput.Value = p.ClipboardClearSeconds;
         _tabDelayInput.Value = p.Delay;
         _charIntervalInput.Value = p.KeyPressIntervalMs;
         _autoSubmitCheck.IsChecked = p.AutoSubmitEnter;
+        _copyTotpAfterFillCheck.IsChecked = p.CopyTotpAfterAutofill;
         _serverUrlBox.Text = p.Server;
         _logoutAccountBtn.IsEnabled = _controller.AccountStatus == VaultStatus.SignedIn && !_controller.IsBusy;
     }
@@ -2078,10 +2319,18 @@ public sealed class MainWindow : Window
             4 => 60,
             _ => 0
         };
+        p.AutoSyncMinutes = _autoSyncCombo.SelectedIndex switch
+        {
+            0 => 0,
+            1 => 15,
+            2 => 30,
+            _ => 60
+        };
         p.ClipboardClearSeconds = (int)(_clipboardTtlInput.Value ?? 30);
         p.Delay = (int)(_tabDelayInput.Value ?? 120);
         p.KeyPressIntervalMs = (int)(_charIntervalInput.Value ?? 4);
         p.AutoSubmitEnter = _autoSubmitCheck.IsChecked == true;
+        p.CopyTotpAfterAutofill = _copyTotpAfterFillCheck.IsChecked == true;
         p.Save();
 
         _controller.RebuildVaultForSettings();
@@ -2099,12 +2348,17 @@ public sealed class MainWindow : Window
         _navVaultLabel.Text = I18n.S("保管库", "Vault");
         _navCoreLabel.Text = I18n.S("核心管理", "Core CLI");
         _navSettingsLabel.Text = I18n.S("偏好设置", "Settings");
+        _navGeneratorLabel.Text = I18n.S("密码生成器", "Password Generator");
         _railBottomTitle.Text = I18n.S("全局快捷填充", "Global Auto-Type");
         _railChangeHotkeyLabel.Text = I18n.S("修改快捷键 →", "Change shortcut →");
 
-        // 2. Update Vault Master Toolbar
+        // 2. Update Vault Master Toolbar & Filter Bar
         _vaultMasterHeaderTitle.Text = I18n.S("登录条目", "Logins");
         _vaultSearchBox.Watermark = I18n.S("搜索名称、用户名或域名…", "Search name, username, or domain…");
+        _filterAllBtn.Content = new TextBlock { Text = I18n.S("全部", "All"), Foreground = _activeFilterCategory == 0 ? Brushes.White : UiPalette.InkPrimary };
+        _filterFavBtn.Content = new TextBlock { Text = I18n.S("★ 收藏", "★ Favorites"), Foreground = _activeFilterCategory == 1 ? Brushes.White : UiPalette.InkPrimary };
+        _filterRulesBtn.Content = new TextBlock { Text = I18n.S("已绑规则", "With Rules"), Foreground = _activeFilterCategory == 2 ? Brushes.White : UiPalette.InkPrimary };
+        RefreshFolderFilterItems();
         _newEntryBtn = UiControls.ActionButton(I18n.S("新建", "New"), UiIcons.Plus, primary: true, padding: new Thickness(12, 6));
         _newEntryBtn.Click += async (_, _) => await OpenEntryEditorAsync(existing: null);
         _syncVaultBtn = UiControls.ActionButton(I18n.S("同步", "Sync"), UiIcons.Refresh, padding: new Thickness(12, 6));
@@ -2308,6 +2562,130 @@ public sealed class MainWindow : Window
         }
     }
 
+    private async Task OpenPasswordGeneratorAsync()
+    {
+        var dlg = new PasswordGeneratorDialog(_controller);
+        _activeSensitiveDialog = dlg;
+        try
+        {
+            await dlg.ShowDialog(this);
+        }
+        finally
+        {
+            _activeSensitiveDialog = null;
+        }
+    }
+
+    private async Task<bool> ConfirmTrashEntryAsync(LoginSummary summary)
+    {
+        var dlg = new Window
+        {
+            Title = I18n.S("确认移至回收站", "Move to Trash?"),
+            Icon = UiPalette.CreateBrandWindowIcon(),
+            Width = 420,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = UiPalette.CanvasBg
+        };
+
+        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
+        cancelBtn.Click += (_, _) => dlg.Close(false);
+
+        var confirmBtn = UiControls.ActionButton(I18n.S("回收站", "Trash"), UiIcons.Trash, danger: true);
+        confirmBtn.Click += (_, _) => dlg.Close(true);
+
+        dlg.Content = new Border
+        {
+            Padding = new Thickness(20),
+            Child = new StackPanel
+            {
+                Spacing = 14,
+                Children =
+                {
+                    new TextBlock { Text = dlg.Title, FontSize = 16.5, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                    new TextBlock
+                    {
+                        Text = I18n.Format("确定要将「{0}」移至 Bitwarden 回收站吗？", "Are you sure you want to move '{0}' to the Bitwarden trash?", summary.Name),
+                        FontSize = 13,
+                        Foreground = UiPalette.InkSecondary,
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        Spacing = 8,
+                        Children = { cancelBtn, confirmBtn }
+                    }
+                }
+            }
+        };
+        dlg.KeyDown += (_, e) => { if (e.Key == Key.Escape) dlg.Close(false); };
+
+        _activeSensitiveDialog = dlg;
+        try
+        {
+            return await dlg.ShowDialog<bool>(this);
+        }
+        finally
+        {
+            _activeSensitiveDialog = null;
+        }
+    }
+
+    private void SetFilterCategory(int category)
+    {
+        _activeFilterCategory = category;
+        void StyleBtn(Button b, bool active, string label)
+        {
+            b.Classes.Set("primary", active);
+            b.Classes.Set("neutral", !active);
+            b.Background = active ? UiPalette.Accent : UiPalette.CardBg;
+            b.BorderBrush = active ? UiPalette.Accent : UiPalette.BorderStrong;
+            b.Content = new TextBlock { Text = label, Foreground = active ? Brushes.White : UiPalette.InkPrimary, FontSize = 12 };
+        }
+
+        StyleBtn(_filterAllBtn, category == 0, I18n.S("全部", "All"));
+        StyleBtn(_filterFavBtn, category == 1, I18n.S("★ 收藏", "★ Favorites"));
+        StyleBtn(_filterRulesBtn, category == 2, I18n.S("已绑规则", "With Rules"));
+        RefreshVaultMasterList();
+    }
+
+    private void RefreshFolderFilterItems()
+    {
+        _suppressFolderFilterEvent = true;
+        try
+        {
+            var items = new List<FolderFilterItem>
+            {
+                new(null, I18n.S("全部文件夹", "All Folders")),
+                new(string.Empty, I18n.S("未分类", "No Folder"))
+            };
+            foreach (var f in _controller.Folders.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                items.Add(new FolderFilterItem(f.Id, f.Name));
+            }
+            _folderFilterCombo.ItemsSource = items;
+
+            int idx = 0;
+            if (_selectedFolderFilter != null)
+            {
+                idx = items.FindIndex(x => string.Equals(x.FolderId, _selectedFolderFilter, StringComparison.Ordinal));
+                if (idx < 0)
+                {
+                    _selectedFolderFilter = null;
+                    idx = 0;
+                }
+            }
+            _folderFilterCombo.SelectedIndex = idx;
+        }
+        finally
+        {
+            _suppressFolderFilterEvent = false;
+        }
+    }
+
     private void OnVaultLocked()
     {
         _inspectedDetails = null;
@@ -2315,6 +2693,7 @@ public sealed class MainWindow : Window
         _activeSensitiveDialog?.Close();
         _activeQuickAccess?.Close();
         _vaultSearchBox.Text = string.Empty;
+        RefreshFolderFilterItems();
         RefreshVaultMasterList();
         RenderInspectorPane();
     }
@@ -2359,6 +2738,7 @@ public sealed class MainWindow : Window
         _syncVaultBtn.IsEnabled = unlocked && !_controller.IsBusy;
         _entriesListBox.IsEnabled = unlocked;
 
+        RefreshFolderFilterItems();
         RefreshVaultMasterList();
         if (!unlocked || _inspectedDetails == null)
             RenderInspectorPane();
@@ -2394,10 +2774,21 @@ public sealed class MainWindow : Window
             : query.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
 
         var filtered = _controller.Entries
-            .Where(e => words.All(w =>
-                e.Name.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
-                e.Username.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
-                e.PrimaryWebsiteHost.Contains(w, StringComparison.CurrentCultureIgnoreCase)))
+            .Where(e =>
+            {
+                if (_activeFilterCategory == 1 && !e.Favorite) return false;
+                if (_activeFilterCategory == 2 && e.DesktopRules.Count == 0) return false;
+                if (_selectedFolderFilter != null)
+                {
+                    if (_selectedFolderFilter.Length == 0 && !string.IsNullOrEmpty(e.FolderId)) return false;
+                    if (_selectedFolderFilter.Length > 0 && !string.Equals(e.FolderId, _selectedFolderFilter, StringComparison.Ordinal)) return false;
+                }
+                return words.All(w =>
+                    e.Name.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
+                    e.Username.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
+                    e.PrimaryWebsiteHost.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
+                    e.FolderName.Contains(w, StringComparison.CurrentCultureIgnoreCase));
+            })
             .ToList();
 
         _suppressMasterSelectionEvent = true;

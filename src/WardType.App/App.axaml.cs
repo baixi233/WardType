@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using WardType.App.Services;
 using WardType.App.UI;
 using WardType.App.Views;
@@ -17,6 +18,7 @@ public partial class App : Application
     private MainWindow? _mainWindow;
     private TrayIcon? _trayIcon;
     private Action? _languageListener;
+    private Action? _activateListener;
 
     public override void Initialize()
     {
@@ -30,10 +32,14 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             _controller = new AppController();
+            UiPalette.ApplyTheme(_controller.Preferences.ThemeMode);
             _mainWindow = new MainWindow(_controller);
             desktop.MainWindow = _mainWindow;
 
             SetupSystemTray(desktop);
+
+            _activateListener = () => Dispatcher.UIThread.Post(() => _mainWindow?.ShowFromTray());
+            Program.ActivateExistingWindowRequested += _activateListener;
 
             if (StartInTrayMode)
             {
@@ -48,6 +54,8 @@ public partial class App : Application
 
             desktop.Exit += (_, _) =>
             {
+                if (_activateListener != null)
+                    Program.ActivateExistingWindowRequested -= _activateListener;
                 if (_languageListener != null)
                     I18n.LanguageChanged -= _languageListener;
                 _trayIcon?.Dispose();
@@ -67,7 +75,7 @@ public partial class App : Application
         quickItem.Click += (_, _) => _mainWindow?.ShowOrActivateQuickAccess();
 
         var lockItem = new NativeMenuItem();
-        lockItem.Click += (_, _) => _controller?.LockVault(I18n.S("已从系统托盘锁定保管库。", "Vault locked from system tray."));
+        lockItem.Click += (_, _) => _controller?.LockVault(I18n.S("已从系统托盘手动锁定保管库。", "Vault locked from system tray."));
 
         var exitItem = new NativeMenuItem();
         exitItem.Click += (_, _) =>
@@ -78,9 +86,9 @@ public partial class App : Application
 
         void SyncTrayHeaders()
         {
-            openItem.Header = I18n.S("打开 WardType 主窗口", "Open WardType");
-            quickItem.Header = I18n.S("打开快捷填充", "Quick Access Autofill");
-            lockItem.Header = I18n.S("锁定保管库", "Lock Vault");
+            openItem.Header = I18n.S("打开主界面", "Open WardType");
+            quickItem.Header = I18n.S("快捷填充 (Quick Auto-Type)", "Quick Auto-Type");
+            lockItem.Header = I18n.S("立即锁定保管库", "Lock Vault Now");
             exitItem.Header = I18n.S("退出 WardType", "Quit WardType");
         }
 

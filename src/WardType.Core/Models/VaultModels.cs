@@ -52,6 +52,11 @@ public sealed class AutoTypeException : Exception
 public sealed record VaultUriEntry(string Uri, int? Match = null);
 
 /// <summary>
+/// Represents a Bitwarden vault folder used for organizing and filtering login items.
+/// </summary>
+public sealed record VaultFolder(string Id, string Name);
+
+/// <summary>
 /// Represents a user-defined custom field stored on a Bitwarden cipher item.
 /// </summary>
 public sealed record CustomFieldEntry(string Name, string Value, int Type = 0);
@@ -68,6 +73,8 @@ public sealed class LoginSummary
     public bool HasPassword { get; init; }
     public bool HasTotp { get; init; }
     public bool Favorite { get; init; }
+    public string? FolderId { get; init; }
+    public string FolderName { get; init; } = string.Empty;
     public string RevisionDate { get; init; } = string.Empty;
     public IReadOnlyList<VaultUriEntry> WebsiteUris { get; init; } = Array.Empty<VaultUriEntry>();
     public IReadOnlyList<Rules.DesktopUriRule> DesktopRules { get; init; } = Array.Empty<Rules.DesktopUriRule>();
@@ -119,6 +126,8 @@ public sealed class LoginDetails
     public string Totp { get; set; } = string.Empty;
     public string Notes { get; set; } = string.Empty;
     public bool Favorite { get; set; }
+    public string? FolderId { get; set; }
+    public string FolderName { get; set; } = string.Empty;
     public string RevisionDate { get; set; } = string.Empty;
     public List<VaultUriEntry> WebsiteUris { get; set; } = new();
     public List<Rules.DesktopUriRule> DesktopRules { get; set; } = new();
@@ -159,6 +168,7 @@ public interface IVault : IDisposable
     Task UnlockWithSessionAsync(string sessionKey, CancellationToken token);
     Task LogoutAsync(CancellationToken token);
     Task SyncAsync(CancellationToken token);
+    Task<List<VaultFolder>> ListFoldersAsync(CancellationToken token) => Task.FromResult(new List<VaultFolder>());
     Task<List<LoginSummary>> ListAsync(CancellationToken token);
     Task<LoginDetails> GetLoginAsync(string id, CancellationToken token);
     Task<string> GetTotpAsync(string id, CancellationToken token);

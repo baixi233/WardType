@@ -798,6 +798,63 @@ public static class I18n
         Seed("已关闭 Windows Hello 快捷解锁。", "Disabled Windows Hello Quick Unlock.", "Windows Hello クイック解除を無効にしました。");
         Seed("请先解锁保管库，再开启 Windows Hello 快捷解锁。", "Please unlock the vault before enabling Windows Hello.", "先に保管庫のロックを解除してから Windows Hello を有効にしてください。");
         Seed("自动锁定策略", "Auto-Lock Policy", "自動ロックポリシー");
+        Seed("后台定时自动同步", "Background Auto-Sync", "バックグラウンド自動同期");
+        Seed("关闭自动同步（仅手动）", "Off (Manual Sync Only)", "オフ（手動同期のみ）");
+        Seed("每 15 分钟自动同步", "Every 15 minutes", "15 分ごとに自動同期");
+        Seed("每 30 分钟自动同步", "Every 30 minutes", "30 分ごとに自動同期");
+        Seed("每 60 分钟自动同步", "Every 60 minutes", "60 分ごとに自動同期");
+        Seed("界面主题 (Dark / Light)", "Appearance Theme (Dark / Light)", "外観テーマ (Dark / Light)");
+        Seed("跟随系统主题", "Follow System Theme", "システム設定に従う");
+        Seed("浅色模式 (Light)", "Light Mode", "ライトモード");
+        Seed("深色模式 (Dark)", "Dark Mode", "ダークモード");
+        Seed("开机自动启动（静默最小化到系统托盘）", "Launch silently to system tray at Windows startup", "Windows 起動時にトレイへ最小化して自動起動");
+        Seed("自动填充密码后，若条目包含 2FA 则自动复制动态验证码 (TOTP)", "Copy TOTP verification code automatically after autofilling a 2FA login", "2FA 項目の自動入力後、ワンタイムコード (TOTP) を自動コピーする");
+        Seed("已复制动态验证码 {0} 到剪贴板（{1} 秒后清空）", "TOTP {0} copied to clipboard (clears in {1}s)", "ワンタイムコード {0} をコピーしました（{1} 秒後に消去）");
+        Seed("以管理员身份重启（支持管理员权限软件填充）", "Restart as Administrator (Support Elevated Apps)", "管理者として再起動（昇格アプリの自動入力対応）");
+        Seed("当前已运行在管理员权限下", "Currently running with Administrator privileges", "現在管理者権限で実行中");
+        Seed("复制脱敏诊断报告", "Copy Redacted Diagnostics", "診断レポートをコピー（匿名化済み）");
+        Seed("已复制脱敏诊断报告到剪贴板（不含任何密码、邮箱或网址）。", "Redacted diagnostic report copied to clipboard (no secrets, emails, or URLs).", "匿名化済みの診断レポートをコピーしました（パスワードやURL等は含みません）。");
+
+        // Vault Filters, Trash Confirmation & Custom Fields
+        Seed("全部", "All", "すべて");
+        Seed("★ 收藏", "★ Favorites", "★ お気に入り");
+        Seed("已绑规则", "With Rules", "ルール付き");
+        Seed("全部文件夹", "All Folders", "すべてのフォルダ");
+        Seed("未分类", "No Folder", "フォルダなし");
+        Seed("确认移至回收站", "Move to Trash?", "ゴミ箱に移動しますか？");
+        Seed("确定要将「{0}」移至 Bitwarden 回收站吗？", "Are you sure you want to move '{0}' to the Bitwarden trash?", "「{0}」を Bitwarden のゴミ箱に移動してもよろしいですか？");
+        Seed("自定义字段 (Custom Fields)", "Custom Fields", "カスタムフィールド");
+        Seed("可在规则序列中使用 {FIELD:字段名} 自动输入", "Reference in custom sequences with {FIELD:FieldName}", "カスタムシーケンス内で {FIELD:フィールド名} として自動入力可能");
+        Seed("已复制字段「{0}」。", "Copied field '{0}'.", "フィールド「{0}」をコピーしました。");
+        Seed("隐藏字段", "Hidden", "隠しフィールド");
+        Seed("文本字段", "Text", "テキスト");
+        Seed("添加自定义字段", "Add Custom Field", "カスタムフィールドを追加");
+        Seed("字段名（如：企业编码 / 二级密码）", "Field Name (e.g. TenantID / PIN)", "フィールド名（例: 企業コード / 第二パスワード）");
+        Seed("字段值", "Field Value", "値");
+        Seed("所属文件夹", "Folder", "フォルダ");
+
+        // Standalone Password Generator
+        Seed("密码生成器", "Password Generator", "パスワード生成");
+        Seed("密码学随机生成强密码或高熵短语（支持一键安全复制）。", "Generate cryptographically random passwords or passphrases with secure copy.", "暗号論的に安全なランダムパスワードまたはパスフレーズを生成します。");
+        Seed("随机密码", "Password", "ランダム文字列");
+        Seed("随机短语 (Passphrase)", "Passphrase", "パスフレーズ");
+        Seed("单词数量", "Words", "単語数");
+        Seed("分隔符", "Separator", "区切り文字");
+        Seed("首字母大写", "Capitalize", "先頭を大文字");
+        Seed("附加数字", "Include Number", "数字を含める");
+        Seed("生成并安全复制", "Generate & Copy", "生成してコピー");
+        Seed("复制结果", "Copy Result", "結果をコピー");
+        Seed("已生成并安全复制（{0} 秒后自动清空剪贴板）。", "Copied generated secret (clipboard clears in {0}s).", "生成したパスワードをコピーしました（{0} 秒後に消去）。");
+
+        // Elevated App Restart in Quick Access
+        Seed("以管理员身份重启以支持填充", "Restart as Admin to Autofill", "管理者として再起動して入力対応");
+
+        // Tray Header Alignment
+        Seed("打开 WardType 主窗口", "Open WardType", "メイン画面を開く");
+        Seed("打开快捷填充", "Quick Access Autofill", "クイック自動入力を開く");
+        Seed("已从系统托盘锁定保管库。", "Vault locked from system tray.", "システムトレイから保管庫をロックしました。");
+
+        // Auto-Lock Policies
         Seed("1 分钟闲置后锁定", "After 1 minute of inactivity", "1 分間のアイドル後にロック");
         Seed("5 分钟闲置后锁定", "After 5 minutes of inactivity", "5 分間のアイドル後にロック");
         Seed("15 分钟闲置后锁定（推荐）", "After 15 minutes of inactivity (Recommended)", "15 分間のアイドル後にロック（推奨）");

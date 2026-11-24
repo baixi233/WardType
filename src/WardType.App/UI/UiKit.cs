@@ -3,62 +3,172 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Styling;
 
 namespace WardType.App.UI;
 
 /// <summary>
-/// Centralized color tokens, deterministic avatar brushes, and procedural HiDPI brand icon generator.
+/// Centralized dynamic color tokens (Light &amp; Dark), deterministic avatar brushes, and procedural HiDPI brand icon generator.
+/// Mutating the shared <see cref="SolidColorBrush"/> instances in <see cref="ApplyTheme"/> updates every open window live.
 /// </summary>
 public static class UiPalette
 {
-    // Sidebar navigation palette
-    public static readonly IBrush RailBg = new SolidColorBrush(Color.Parse("#0F172A"));
-    public static readonly IBrush RailCardBg = new SolidColorBrush(Color.Parse("#1E293B"));
-    public static readonly IBrush RailHoverBg = new SolidColorBrush(Color.Parse("#1E293B"));
-    public static readonly IBrush RailActiveBg = new SolidColorBrush(Color.Parse("#2563EB"));
-    public static readonly IBrush RailTextPrimary = new SolidColorBrush(Color.Parse("#F8FAFC"));
-    public static readonly IBrush RailTextMuted = new SolidColorBrush(Color.Parse("#94A3B8"));
-    public static readonly IBrush RailBorder = new SolidColorBrush(Color.Parse("#334155"));
+    public static bool IsDarkMode { get; private set; }
 
-    // Main Canvas & Surfaces
-    public static readonly IBrush CanvasBg = new SolidColorBrush(Color.Parse("#F4F6FA"));
-    public static readonly IBrush ListPaneBg = new SolidColorBrush(Color.Parse("#FFFFFF"));
-    public static readonly IBrush CardBg = new SolidColorBrush(Color.Parse("#FFFFFF"));
-    public static readonly IBrush SubtleSurfaceBg = new SolidColorBrush(Color.Parse("#F8FAFC"));
-    public static readonly IBrush BorderSubtle = new SolidColorBrush(Color.Parse("#E2E8F0"));
-    public static readonly IBrush BorderStrong = new SolidColorBrush(Color.Parse("#CBD5E1"));
+    public static event Action<bool>? ThemeChanged;
+
+    // Sidebar navigation palette
+    public static readonly SolidColorBrush RailBg = new(Color.Parse("#0F172A"));
+    public static readonly SolidColorBrush RailCardBg = new(Color.Parse("#1E293B"));
+    public static readonly SolidColorBrush RailHoverBg = new(Color.Parse("#1E293B"));
+    public static readonly SolidColorBrush RailActiveBg = new(Color.Parse("#2563EB"));
+    public static readonly SolidColorBrush RailTextPrimary = new(Color.Parse("#F8FAFC"));
+    public static readonly SolidColorBrush RailTextMuted = new(Color.Parse("#94A3B8"));
+    public static readonly SolidColorBrush RailBorder = new(Color.Parse("#334155"));
+
+    // Main Canvas & Surfaces (dynamic Light/Dark)
+    public static readonly SolidColorBrush CanvasBg = new(Color.Parse("#F4F6FA"));
+    public static readonly SolidColorBrush ListPaneBg = new(Color.Parse("#FFFFFF"));
+    public static readonly SolidColorBrush CardBg = new(Color.Parse("#FFFFFF"));
+    public static readonly SolidColorBrush SubtleSurfaceBg = new(Color.Parse("#F8FAFC"));
+    public static readonly SolidColorBrush BorderSubtle = new(Color.Parse("#E2E8F0"));
+    public static readonly SolidColorBrush BorderStrong = new(Color.Parse("#CBD5E1"));
 
     // Typography
-    public static readonly IBrush InkPrimary = new SolidColorBrush(Color.Parse("#0F172A"));
-    public static readonly IBrush InkSecondary = new SolidColorBrush(Color.Parse("#475569"));
-    public static readonly IBrush InkMuted = new SolidColorBrush(Color.Parse("#64748B"));
+    public static readonly SolidColorBrush InkPrimary = new(Color.Parse("#0F172A"));
+    public static readonly SolidColorBrush InkSecondary = new(Color.Parse("#475569"));
+    public static readonly SolidColorBrush InkMuted = new(Color.Parse("#64748B"));
 
     // Brand Accent
-    public static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#2563EB"));
-    public static readonly IBrush AccentHover = new SolidColorBrush(Color.Parse("#1D4ED8"));
-    public static readonly IBrush AccentSoftBg = new SolidColorBrush(Color.Parse("#EFF6FF"));
-    public static readonly IBrush AccentSoftBorder = new SolidColorBrush(Color.Parse("#BFDBFE"));
+    public static readonly SolidColorBrush Accent = new(Color.Parse("#2563EB"));
+    public static readonly SolidColorBrush AccentHover = new(Color.Parse("#1D4ED8"));
+    public static readonly SolidColorBrush AccentSoftBg = new(Color.Parse("#EFF6FF"));
+    public static readonly SolidColorBrush AccentSoftBorder = new(Color.Parse("#BFDBFE"));
 
     // Semantic Status & Match Badges
-    public static readonly IBrush EmeraldText = new SolidColorBrush(Color.Parse("#15803D"));
-    public static readonly IBrush EmeraldBg = new SolidColorBrush(Color.Parse("#DCFCE7"));
-    public static readonly IBrush EmeraldBorder = new SolidColorBrush(Color.Parse("#BBF7D0"));
+    public static readonly SolidColorBrush EmeraldText = new(Color.Parse("#15803D"));
+    public static readonly SolidColorBrush EmeraldBg = new(Color.Parse("#DCFCE7"));
+    public static readonly SolidColorBrush EmeraldBorder = new(Color.Parse("#BBF7D0"));
 
-    public static readonly IBrush AmberText = new SolidColorBrush(Color.Parse("#B45309"));
-    public static readonly IBrush AmberBg = new SolidColorBrush(Color.Parse("#FEF3C7"));
-    public static readonly IBrush AmberBorder = new SolidColorBrush(Color.Parse("#FDE68A"));
+    public static readonly SolidColorBrush AmberText = new(Color.Parse("#B45309"));
+    public static readonly SolidColorBrush AmberBg = new(Color.Parse("#FEF3C7"));
+    public static readonly SolidColorBrush AmberBorder = new(Color.Parse("#FDE68A"));
 
-    public static readonly IBrush BlueText = new SolidColorBrush(Color.Parse("#1D4ED8"));
-    public static readonly IBrush BlueBg = new SolidColorBrush(Color.Parse("#DBEAFE"));
-    public static readonly IBrush BlueBorder = new SolidColorBrush(Color.Parse("#BFDBFE"));
+    public static readonly SolidColorBrush BlueText = new(Color.Parse("#1D4ED8"));
+    public static readonly SolidColorBrush BlueBg = new(Color.Parse("#DBEAFE"));
+    public static readonly SolidColorBrush BlueBorder = new(Color.Parse("#BFDBFE"));
 
-    public static readonly IBrush PurpleText = new SolidColorBrush(Color.Parse("#7E22CE"));
-    public static readonly IBrush PurpleBg = new SolidColorBrush(Color.Parse("#F3E8FF"));
-    public static readonly IBrush PurpleBorder = new SolidColorBrush(Color.Parse("#E9D5FF"));
+    public static readonly SolidColorBrush PurpleText = new(Color.Parse("#7E22CE"));
+    public static readonly SolidColorBrush PurpleBg = new(Color.Parse("#F3E8FF"));
+    public static readonly SolidColorBrush PurpleBorder = new(Color.Parse("#E9D5FF"));
 
-    public static readonly IBrush DangerText = new SolidColorBrush(Color.Parse("#DC2626"));
-    public static readonly IBrush DangerBg = new SolidColorBrush(Color.Parse("#FEF2F2"));
-    public static readonly IBrush DangerBorder = new SolidColorBrush(Color.Parse("#FECACA"));
+    public static readonly SolidColorBrush DangerText = new(Color.Parse("#DC2626"));
+    public static readonly SolidColorBrush DangerBg = new(Color.Parse("#FEF2F2"));
+    public static readonly SolidColorBrush DangerBorder = new(Color.Parse("#FECACA"));
+
+    public static void ApplyTheme(string? mode)
+    {
+        string norm = (mode ?? "system").Trim().ToLowerInvariant();
+        var app = Application.Current;
+
+        if (app != null)
+        {
+            app.RequestedThemeVariant = norm switch
+            {
+                "light" => ThemeVariant.Light,
+                "dark" => ThemeVariant.Dark,
+                _ => ThemeVariant.Default
+            };
+        }
+
+        bool dark = norm switch
+        {
+            "dark" => true,
+            "light" => false,
+            _ => app?.PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark
+        };
+
+        IsDarkMode = dark;
+
+        if (dark)
+        {
+            CanvasBg.Color = Color.Parse("#0B1120");
+            ListPaneBg.Color = Color.Parse("#111827");
+            CardBg.Color = Color.Parse("#1E293B");
+            SubtleSurfaceBg.Color = Color.Parse("#0F172A");
+            BorderSubtle.Color = Color.Parse("#334155");
+            BorderStrong.Color = Color.Parse("#475569");
+
+            InkPrimary.Color = Color.Parse("#F8FAFC");
+            InkSecondary.Color = Color.Parse("#CBD5E1");
+            InkMuted.Color = Color.Parse("#94A3B8");
+
+            Accent.Color = Color.Parse("#3B82F6");
+            AccentHover.Color = Color.Parse("#2563EB");
+            AccentSoftBg.Color = Color.Parse("#172554");
+            AccentSoftBorder.Color = Color.Parse("#1D4ED8");
+
+            EmeraldText.Color = Color.Parse("#4ADE80");
+            EmeraldBg.Color = Color.Parse("#052E16");
+            EmeraldBorder.Color = Color.Parse("#166534");
+
+            AmberText.Color = Color.Parse("#FBBF24");
+            AmberBg.Color = Color.Parse("#451A03");
+            AmberBorder.Color = Color.Parse("#92400E");
+
+            BlueText.Color = Color.Parse("#60A5FA");
+            BlueBg.Color = Color.Parse("#172554");
+            BlueBorder.Color = Color.Parse("#1E40AF");
+
+            PurpleText.Color = Color.Parse("#C084FC");
+            PurpleBg.Color = Color.Parse("#2E1065");
+            PurpleBorder.Color = Color.Parse("#6B21A8");
+
+            DangerText.Color = Color.Parse("#F87171");
+            DangerBg.Color = Color.Parse("#450A0A");
+            DangerBorder.Color = Color.Parse("#991B1B");
+        }
+        else
+        {
+            CanvasBg.Color = Color.Parse("#F4F6FA");
+            ListPaneBg.Color = Color.Parse("#FFFFFF");
+            CardBg.Color = Color.Parse("#FFFFFF");
+            SubtleSurfaceBg.Color = Color.Parse("#F8FAFC");
+            BorderSubtle.Color = Color.Parse("#E2E8F0");
+            BorderStrong.Color = Color.Parse("#CBD5E1");
+
+            InkPrimary.Color = Color.Parse("#0F172A");
+            InkSecondary.Color = Color.Parse("#475569");
+            InkMuted.Color = Color.Parse("#64748B");
+
+            Accent.Color = Color.Parse("#2563EB");
+            AccentHover.Color = Color.Parse("#1D4ED8");
+            AccentSoftBg.Color = Color.Parse("#EFF6FF");
+            AccentSoftBorder.Color = Color.Parse("#BFDBFE");
+
+            EmeraldText.Color = Color.Parse("#15803D");
+            EmeraldBg.Color = Color.Parse("#DCFCE7");
+            EmeraldBorder.Color = Color.Parse("#BBF7D0");
+
+            AmberText.Color = Color.Parse("#B45309");
+            AmberBg.Color = Color.Parse("#FEF3C7");
+            AmberBorder.Color = Color.Parse("#FDE68A");
+
+            BlueText.Color = Color.Parse("#1D4ED8");
+            BlueBg.Color = Color.Parse("#DBEAFE");
+            BlueBorder.Color = Color.Parse("#BFDBFE");
+
+            PurpleText.Color = Color.Parse("#7E22CE");
+            PurpleBg.Color = Color.Parse("#F3E8FF");
+            PurpleBorder.Color = Color.Parse("#E9D5FF");
+
+            DangerText.Color = Color.Parse("#DC2626");
+            DangerBg.Color = Color.Parse("#FEF2F2");
+            DangerBorder.Color = Color.Parse("#FECACA");
+        }
+
+        ThemeChanged?.Invoke(dark);
+    }
 
     private static readonly IBrush[] AvatarPalette =
     {

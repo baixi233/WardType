@@ -23,11 +23,16 @@ public sealed class EntryEditorDialog : Window
     private readonly string? _expectedRevisionDate;
 
     private readonly TextBox _nameBox;
+    private readonly ComboBox _folderCombo;
     private readonly CheckBox _favoriteCheck;
     private readonly TextBox _usernameBox;
     private readonly TextBox _passwordBox;
     private readonly TextBox _totpBox;
     private readonly TextBox _notesBox;
+    private readonly StackPanel _customFieldsListPanel;
+    private readonly TextBox _newFieldNameBox;
+    private readonly TextBox _newFieldValueBox;
+    private readonly CheckBox _newFieldHiddenCheck;
     private readonly StackPanel _websitesListPanel;
     private readonly TextBox _newWebsiteBox;
     private readonly StackPanel _rulesListPanel;
@@ -41,6 +46,8 @@ public sealed class EntryEditorDialog : Window
     private readonly TextBlock _errorText;
     private readonly Button _saveBtn;
     private bool _passwordRevealed;
+
+    private sealed record FolderChoice(string? Id, string Label);
 
     public LoginDetails? SavedEntry { get; private set; }
 
@@ -59,6 +66,8 @@ public sealed class EntryEditorDialog : Window
                 Totp = existing.Totp,
                 Notes = existing.Notes,
                 Favorite = existing.Favorite,
+                FolderId = existing.FolderId,
+                FolderName = existing.FolderName,
                 RevisionDate = existing.RevisionDate,
                 WebsiteUris = new List<VaultUriEntry>(existing.WebsiteUris),
                 DesktopRules = new List<DesktopUriRule>(existing.DesktopRules),
@@ -84,6 +93,19 @@ public sealed class EntryEditorDialog : Window
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
+        _folderCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 };
+        _folderCombo.Items.Add(new FolderChoice(null, I18n.S("未分类", "No Folder")));
+        int folderIdx = 0;
+        foreach (var f in controller.Folders)
+        {
+            var choice = new FolderChoice(f.Id, f.Name);
+            _folderCombo.Items.Add(choice);
+            if (!string.IsNullOrEmpty(_workingCopy.FolderId) && string.Equals(f.Id, _workingCopy.FolderId, StringComparison.Ordinal))
+                folderIdx = _folderCombo.Items.Count - 1;
+        }
+        _folderCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(FolderChoice.Label));
+        _folderCombo.SelectedIndex = folderIdx;
+
         _favoriteCheck = new CheckBox { Content = I18n.S("设为收藏条目（优先排序）", "Favorite (prioritize in lists)"), IsChecked = _workingCopy.Favorite };
         _usernameBox = new TextBox
         {
@@ -246,6 +268,32 @@ public sealed class EntryEditorDialog : Window
             CornerRadius = new CornerRadius(8)
         };
 
+        _customFieldsListPanel = new StackPanel { Spacing = 6 };
+        _newFieldNameBox = new TextBox { Watermark = I18n.S("字段名（如：企业编码 / 二级密码）", "Field Name (e.g. TenantID / PIN)"), Height = 34, CornerRadius = new CornerRadius(8) };
+        _newFieldValueBox = new TextBox { Watermark = I18n.S("字段值", "Field Value"), Height = 34, CornerRadius = new CornerRadius(8) };
+        _newFieldHiddenCheck = new CheckBox { Content = I18n.S("隐藏字段", "Hidden"), VerticalAlignment = VerticalAlignment.Center };
+        var addFieldBtn = UiControls.ActionButton(I18n.S("添加自定义字段", "Add Custom Field"), UiIcons.Plus, padding: new Thickness(12, 5));
+        addFieldBtn.Click += (_, _) =>
+        {
+            string fn = (_newFieldNameBox.Text ?? string.Empty).Trim();
+            string fv = _newFieldValueBox.Text ?? string.Empty;
+            if (string.IsNullOrEmpty(fn)) return;
+            _workingCopy.CustomFields.Add(new CustomFieldEntry(fn, fv, _newFieldHiddenCheck.IsChecked == true ? 1 : 0));
+            _newFieldNameBox.Text = string.Empty;
+            _newFieldValueBox.Text = string.Empty;
+            _newFieldHiddenCheck.IsChecked = false;
+            RebuildCustomFieldsList();
+        };
+        var addFieldGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("0.9*,8,*,8,Auto,8,Auto") };
+        Grid.SetColumn(_newFieldNameBox, 0);
+        Grid.SetColumn(_newFieldValueBox, 2);
+        Grid.SetColumn(_newFieldHiddenCheck, 4);
+        Grid.SetColumn(addFieldBtn, 6);
+        addFieldGrid.Children.Add(_newFieldNameBox);
+        addFieldGrid.Children.Add(_newFieldValueBox);
+        addFieldGrid.Children.Add(_newFieldHiddenCheck);
+        addFieldGrid.Children.Add(addFieldBtn);
+
         _errorText = new TextBlock
         {
             Foreground = UiPalette.DangerText,
@@ -262,6 +310,7 @@ public sealed class EntryEditorDialog : Window
 
         RebuildRulesList();
         RebuildWebsitesList();
+        RebuildCustomFieldsList();
 
         var addRuleHolder = new Border { Child = addRuleBtn, HorizontalAlignment = HorizontalAlignment.Right };
         Grid.SetColumn(addRuleHolder, 1);
@@ -277,6 +326,7 @@ public sealed class EntryEditorDialog : Window
                     Children =
                     {
                         new StackPanel { Children = { UiControls.SectionLabel(I18n.S("条目名称 *", "Item Name *")), _nameBox } },
+                        new StackPanel { Children = { UiControls.SectionLabel(I18n.S("所属文件夹", "Folder")), _folderCombo } },
                         _favoriteCheck,
                         new StackPanel { Children = { UiControls.SectionLabel(I18n.S("用户名", "Username")), _usernameBox } },
                         new StackPanel { Spacing = 6, Children = { UiControls.SectionLabel(I18n.S("密码", "Password")), passwordRow, _generatorPanel } },
@@ -305,6 +355,17 @@ public sealed class EntryEditorDialog : Window
                             }
                         },
                         _rulesListPanel
+                    }
+                }),
+                UiControls.Card(new StackPanel
+                {
+                    Spacing = 10,
+                    Children =
+                    {
+                        new TextBlock { Text = I18n.S("自定义字段 (Custom Fields)", "Custom Fields"), FontWeight = FontWeight.SemiBold, Foreground = UiPalette.InkPrimary },
+                        new TextBlock { Text = I18n.S("可在规则序列中使用 {FIELD:字段名} 自动输入", "Reference in custom sequences with {FIELD:FieldName}"), FontSize = 11.5, Foreground = UiPalette.InkMuted },
+                        _customFieldsListPanel,
+                        addFieldGrid
                     }
                 }),
                 UiControls.Card(new StackPanel
@@ -469,6 +530,47 @@ public sealed class EntryEditorDialog : Window
         }
     }
 
+    private void RebuildCustomFieldsList()
+    {
+        _customFieldsListPanel.Children.Clear();
+        if (_workingCopy.CustomFields.Count == 0) return;
+
+        foreach (var cf in _workingCopy.CustomFields.ToList())
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,8,*,8,Auto") };
+            row.Children.Add(UiControls.Pill(
+                cf.Type == 1 ? I18n.S("隐藏字段", "Hidden") : I18n.S("文本字段", "Text"),
+                UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkSecondary, 10.5));
+
+            var textCol = new TextBlock
+            {
+                Text = cf.Type == 1 ? $"{cf.Name}: ••••••••" : $"{cf.Name}: {cf.Value}",
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = UiPalette.InkPrimary,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            Grid.SetColumn(textCol, 2);
+            row.Children.Add(textCol);
+
+            var del = UiControls.ActionButton(I18n.S("移除", "Remove"), danger: true, padding: new Thickness(8, 3));
+            del.Click += (_, _) =>
+            {
+                _workingCopy.CustomFields.Remove(cf);
+                RebuildCustomFieldsList();
+            };
+            Grid.SetColumn(del, 4);
+            row.Children.Add(del);
+
+            _customFieldsListPanel.Children.Add(new Border
+            {
+                Background = UiPalette.SubtleSurfaceBg,
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 5),
+                Child = row
+            });
+        }
+    }
+
     private async Task SaveAsync()
     {
         string entryName = (_nameBox.Text ?? string.Empty).Trim();
@@ -487,7 +589,21 @@ public sealed class EntryEditorDialog : Window
             _newWebsiteBox.Text = string.Empty;
         }
 
+        string pendingField = (_newFieldNameBox.Text ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(pendingField))
+        {
+            _workingCopy.CustomFields.Add(new CustomFieldEntry(
+                pendingField,
+                _newFieldValueBox.Text ?? string.Empty,
+                _newFieldHiddenCheck.IsChecked == true ? 1 : 0));
+            _newFieldNameBox.Text = string.Empty;
+            _newFieldValueBox.Text = string.Empty;
+        }
+
         _workingCopy.Name = entryName;
+        var chosenFolder = _folderCombo.SelectedItem as FolderChoice;
+        _workingCopy.FolderId = chosenFolder?.Id;
+        _workingCopy.FolderName = chosenFolder?.Id != null ? chosenFolder.Label : string.Empty;
         _workingCopy.Favorite = _favoriteCheck.IsChecked == true;
         _workingCopy.Username = _usernameBox.Text ?? string.Empty;
         _workingCopy.Password = _passwordBox.Text ?? string.Empty;

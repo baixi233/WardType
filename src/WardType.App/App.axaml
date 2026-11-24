@@ -1,7 +1,36 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="WardType.App.App"
-             RequestedThemeVariant="Light">
+             RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="VtListSelectedBg" Color="#EFF6FF" />
+          <SolidColorBrush x:Key="VtNeutralHoverBg" Color="#F1F5F9" />
+          <SolidColorBrush x:Key="VtNeutralPressBg" Color="#E2E8F0" />
+          <SolidColorBrush x:Key="VtNeutralFg" Color="#0F172A" />
+          <SolidColorBrush x:Key="VtNeutralBorder" Color="#94A3B8" />
+          <SolidColorBrush x:Key="VtDangerHoverBg" Color="#FEE2E2" />
+          <SolidColorBrush x:Key="VtDangerPressBg" Color="#FECACA" />
+          <SolidColorBrush x:Key="VtDangerFg" Color="#B91C1C" />
+          <SolidColorBrush x:Key="VtDangerBorder" Color="#FCA5A5" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="VtListSelectedBg" Color="#1E3A8A" />
+          <SolidColorBrush x:Key="VtNeutralHoverBg" Color="#334155" />
+          <SolidColorBrush x:Key="VtNeutralPressBg" Color="#475569" />
+          <SolidColorBrush x:Key="VtNeutralFg" Color="#F1F5F9" />
+          <SolidColorBrush x:Key="VtNeutralBorder" Color="#475569" />
+          <SolidColorBrush x:Key="VtDangerHoverBg" Color="#7F1D1D" />
+          <SolidColorBrush x:Key="VtDangerPressBg" Color="#991B1B" />
+          <SolidColorBrush x:Key="VtDangerFg" Color="#FECACA" />
+          <SolidColorBrush x:Key="VtDangerBorder" Color="#EF4444" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
   <Application.Styles>
     <FluentTheme />
     <Style Selector="Window">
@@ -15,7 +44,7 @@
       <Setter Property="Margin" Value="2,1" />
     </Style>
     <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
-      <Setter Property="Background" Value="#EFF6FF" />
+      <Setter Property="Background" Value="{DynamicResource VtListSelectedBg}" />
     </Style>
 
     <!-- Primary Accent Buttons (Normal / Hover / Pressed / Disabled) -->
@@ -40,28 +69,28 @@
       <Setter Property="BorderBrush" Value="#93C5FD" />
     </Style>
 
-    <!-- Neutral White/Slate Action Buttons -->
+    <!-- Neutral Action Buttons -->
     <Style Selector="Button.neutral:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#F1F5F9" />
-      <Setter Property="Foreground" Value="#0F172A" />
-      <Setter Property="BorderBrush" Value="#94A3B8" />
+      <Setter Property="Background" Value="{DynamicResource VtNeutralHoverBg}" />
+      <Setter Property="Foreground" Value="{DynamicResource VtNeutralFg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource VtNeutralBorder}" />
     </Style>
     <Style Selector="Button.neutral:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#E2E8F0" />
-      <Setter Property="Foreground" Value="#0F172A" />
-      <Setter Property="BorderBrush" Value="#94A3B8" />
+      <Setter Property="Background" Value="{DynamicResource VtNeutralPressBg}" />
+      <Setter Property="Foreground" Value="{DynamicResource VtNeutralFg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource VtNeutralBorder}" />
     </Style>
 
     <!-- Danger / Destructive Action Buttons -->
     <Style Selector="Button.danger:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="#FEE2E2" />
-      <Setter Property="Foreground" Value="#B91C1C" />
-      <Setter Property="BorderBrush" Value="#FCA5A5" />
+      <Setter Property="Background" Value="{DynamicResource VtDangerHoverBg}" />
+      <Setter Property="Foreground" Value="{DynamicResource VtDangerFg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource VtDangerBorder}" />
     </Style>
     <Style Selector="Button.danger:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="#FECACA" />
-      <Setter Property="Foreground" Value="#991B1B" />
-      <Setter Property="BorderBrush" Value="#F87171" />
+      <Setter Property="Background" Value="{DynamicResource VtDangerPressBg}" />
+      <Setter Property="Foreground" Value="{DynamicResource VtDangerFg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource VtDangerBorder}" />
     </Style>
 
     <!-- Dark Left-Rail Navigation Buttons -->

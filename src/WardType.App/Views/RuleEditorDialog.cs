@@ -193,7 +193,7 @@ public sealed class RuleEditorDialog : Window
 
         _customSequenceBox = new TextBox
         {
-            Watermark = "{USERNAME}{TAB}{PASSWORD}{ENTER}",
+            Watermark = "{USERNAME}{TAB}{FIELD:企业编码}{TAB}{PASSWORD}{ENTER}",
             FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
             Height = 34,
             CornerRadius = new CornerRadius(8),

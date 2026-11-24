@@ -1,0 +1,35 @@
+# Security Policy & Architecture
+
+**WardType** is a security-sensitive credential manager and Auto-Type client. This document outlines the security guarantees, local cryptography boundaries, and responsible vulnerability disclosure process.
+
+## Security Guarantees & Design Boundaries
+
+1. **Zero Master Password Disk Persistence (Opt-in Credentials Separated)**
+   - Your Bitwarden Master Password is never logged or written to disk during normal Master Password / Quick PIN / Windows Hello unlock flows. It is passed strictly via scrubbed environment variables directly to the local official Bitwarden CLI (`bw`) to obtain an in-memory session key.
+   - Optional local saved credentials (`credentials.bin`) and Quick PIN / Windows Hello session wrappers (`quick-pin.bin` / `quick-bio.bin`) are opt-in and protected with:
+     - **Windows DPAPI** (`ProtectedData`, `DataProtectionScope.CurrentUser` with WardType-specific entropy)
+     - **AES-256-GCM** + **PBKDF2-SHA256 (210,000 iterations)** for Quick PIN, automatically wiped after 3 consecutive failed attempts
+   - All local secrets and cache stay strictly inside the portable executable directory (`settings.json`, `vault/`, `core/`, `locales/`) with **zero telemetry or third-party analytics**.
+
+2. **Supply-Chain Verification for Bitwarden CLI (`bw`)**
+   - Every downloaded CLI archive is checked against expected ZIP byte length and **SHA-256 digest** before extraction.
+   - When metadata is fetched via a user-configured HTTPS mirror, WardType additionally runs **Windows Authenticode** verification (`Bitwarden Inc.`) prior to activation, and verifies the reported CLI binary version matches the release tag.
+
+3. **Auto-Type Execution Safeguards**
+   - **Four-step closed loop**: Capture target window -> Match & wait for user confirmation -> Re-verify foreground window HWND, PID/TID, and input focus -> Execute typing.
+   - **Real-time Abort**: Any physical mouse click, `Esc` key, or user keystroke during injection immediately aborts typing.
+   - **UIPI Isolation**: Non-elevated WardType refuses to bypass Windows UIPI blindly and notifies users when a target window runs as Administrator (with a choice of ephemeral clipboard copy or explicit user-initiated elevated restart).
+   - **Browser Isolation**: Browser host executables (e.g. `chrome.exe`, `msedge.exe`, `firefox.exe`) never match app-identity Auto-Type rules so browser extension domain matching remains authoritative.
+
+4. **Desktop Rule Sync Privacy (`wardtype://` with `match = 5`)**
+   - Desktop matching rules are stored inside standard Bitwarden `login.uris` entries with Bitwarden's native **`Never` (`match = 5`)** match mode so they encrypt/sync seamlessly via Bitwarden/Vaultwarden without affecting official browser or mobile autofill.
+
+## Reporting a Vulnerability
+
+Please **do not open public GitHub issues** for suspected security vulnerabilities involving credential leakage, cryptography flaws, or privilege/UIPI bypasses.
+
+Instead, please contact the maintainers privately via **GitHub Security Advisories** (`Security` -> `Advisories` -> `Report a vulnerability`) and include:
+- WardType version and OS version (you can use **Settings -> Copy Redacted Diagnostics**)
+- Reproduction steps and impact assessment
+
+We aim to acknowledge reports within 48 hours and provide a coordinated fix and release advisory as quickly as possible.

@@ -44,12 +44,13 @@ public sealed record KeyAutoTypeStep(SpecialKey Key) : AutoTypeStep;
 public sealed record DelayAutoTypeStep(int Milliseconds) : AutoTypeStep;
 
 /// <summary>
-/// Supplies resolved credentials for sequence compilation. TOTP is fetched lazily only if the template references {TOTP}.
+/// Supplies resolved credentials for sequence compilation. TOTP and custom fields are resolved only when referenced.
 /// </summary>
 public sealed record ResolvedCredentials(
     string Username,
     string Password,
-    Func<CancellationToken, Task<string>> FetchTotpAsync);
+    Func<CancellationToken, Task<string>> FetchTotpAsync,
+    IReadOnlyDictionary<string, string>? CustomFields = null);
 
 /// <summary>
 /// Validates and compiles Auto-Type sequence templates (e.g. "{USERNAME}{TAB}{PASSWORD}{ENTER}" or
@@ -198,10 +199,35 @@ public static class AutoTypeSequence
                 int ms = int.Parse(msPart);
                 steps.Add(new DelayAutoTypeStep(Math.Clamp(ms, 10, 5000)));
             }
+            else if (upper.StartsWith("FIELD:", StringComparison.Ordinal) || upper.StartsWith("FIELD ", StringComparison.Ordinal))
+            {
+                string fieldName = rawToken.Substring(6).Trim();
+                string? fieldVal = ResolveCustomFieldValue(credentials.CustomFields, fieldName);
+                ValidatePrintableField(fieldVal ?? string.Empty, fieldName);
+                steps.Add(new TextAutoTypeStep(fieldVal!, IsSensitive: true));
+            }
         }
 
         FlushLiteral();
         return steps;
+    }
+
+    public static bool TemplateUsesToken(string? template, string tokenName)
+    {
+        if (string.IsNullOrWhiteSpace(template)) return false;
+        return template.Contains("{" + tokenName + "}", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? ResolveCustomFieldValue(IReadOnlyDictionary<string, string>? fields, string name)
+    {
+        if (fields == null || string.IsNullOrWhiteSpace(name)) return null;
+        if (fields.TryGetValue(name, out var exact)) return exact;
+        foreach (var kv in fields)
+        {
+            if (string.Equals(kv.Key.Trim(), name, StringComparison.OrdinalIgnoreCase))
+                return kv.Value;
+        }
+        return null;
     }
 
     private static void ValidatePrintableField(string value, string fieldName)
@@ -236,11 +262,23 @@ public static class AutoTypeSequence
             if (int.TryParse(arg, out int ms) && ms >= 10 && ms <= 5000)
                 return true;
 
-            error = "DELAY 毫秒数需在 10 到 5000 之间，例如 {DELAY 200}。";
+            error = I18n.S("DELAY 毫秒数需在 10 到 5000 之间，例如 {DELAY 200}。", "DELAY must be between 10 and 5000 ms, e.g. {DELAY 200}.");
             return false;
         }
 
-        error = $"不支持的序列占位符 '{{{rawToken}}}'。支持 {{USERNAME}}、{{PASSWORD}}、{{TOTP}}、{{TAB}}、{{SHIFT+TAB}}、{{ENTER}}、{{DELAY 200}}。";
+        if (upper.StartsWith("FIELD:", StringComparison.Ordinal) || upper.StartsWith("FIELD ", StringComparison.Ordinal))
+        {
+            string fieldName = rawToken.Substring(6).Trim();
+            if (!string.IsNullOrEmpty(fieldName))
+                return true;
+
+            error = I18n.S("请指定自定义字段名称，例如 {FIELD:企业编码}。", "Specify a custom field name, e.g. {FIELD:TenantID}.");
+            return false;
+        }
+
+        error = I18n.S(
+            $"不支持的序列占位符 '{{{rawToken}}}'。支持 {{USERNAME}}、{{PASSWORD}}、{{TOTP}}、{{FIELD:字段名}}、{{TAB}}、{{SHIFT+TAB}}、{{ENTER}}、{{DELAY 200}}。",
+            $"Unsupported token '{{{rawToken}}}'. Supported: {{USERNAME}}, {{PASSWORD}}, {{TOTP}}, {{FIELD:Name}}, {{TAB}}, {{SHIFT+TAB}}, {{ENTER}}, {{DELAY 200}}.");
         return false;
     }
 }

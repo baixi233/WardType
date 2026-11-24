@@ -31,3 +31,11 @@ dotnet test WardType.sln -c Release
 1. **敏感数据最小化驻留**：主密码绝不落盘；内存中的密码数组或解密明文缓冲区在使用完毕后应立即通过 `Array.Clear` 或 `CryptographicOperations.ZeroMemory` 擦除。
 2. **输入注入安全防线**：任何平台输入注入实现必须保留「修饰键释放等待」「目标窗口与焦点二次复核」以及「物理键鼠干预实时中止」三道防线。
 3. **测试覆盖**：修改 `wardtype://` URI 解析、候选排序优先级、并发同步合并或核心下载校验逻辑时，请在 `WardType.Tests` 中补充对应的回归测试用例。
+
+## 贡献单语言包 (Adding a Language Pack)
+
+WardType 采用独立的单语言 JSON 包机制（位于可执行文件同级 `locales/` 目录）：
+
+1. 运行软件后，在「偏好设置 → 打开语言包目录」中复制一份 `en-US.json` 或 `zh-CN.json`，重命名为目标语言的 BCP-47 代码（例如 `ko-KR.json`、`de-DE.json`、`fr-FR.json`）。
+2. 更新 JSON 顶部的 `"code"` 与 `"name"` 字段，并翻译 `"translations"` 字典中的词条。
+3. 欢迎将你翻译完成的单语言包 JSON、功能优化或 Bug 修复通过 Pull Request 提交给我们！请同时参阅 [SECURITY.md](SECURITY.md) 了解安全规范。

@@ -1,8 +1,13 @@
 using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using WardType.App.Platform;
+using WardType.App.Platform.Windows;
+using WardType.App.UI;
 using WardType.Core.AutoType;
 using WardType.Core.Configuration;
 using WardType.Core.CoreManagement;
@@ -32,7 +37,9 @@ public sealed class AppController : IDisposable
     private Version? _coreVersion;
     private VaultStatus _accountStatus = VaultStatus.Unknown;
     private readonly List<LoginSummary> _entries = new();
+    private readonly List<VaultFolder> _folders = new();
     private readonly Stopwatch _activityWatch = Stopwatch.StartNew();
+    private readonly Stopwatch _syncWatch = Stopwatch.StartNew();
     private readonly DispatcherTimer _idleTimer;
     private CancellationTokenSource _vaultLifetime = new();
     private bool _busy;
@@ -72,6 +79,13 @@ public sealed class AppController : IDisposable
                 _activityWatch.Elapsed >= TimeSpan.FromMinutes(Preferences.AutoLockMinutes))
             {
                 LockVault(I18n.S("保管库闲置超时，已自动锁定。", "Vault auto-locked due to inactivity."));
+                return;
+            }
+
+            if (_vault.Unlocked && !_busy && Preferences.AutoSyncMinutes > 0 &&
+                _syncWatch.Elapsed >= TimeSpan.FromMinutes(Preferences.AutoSyncMinutes))
+            {
+                _ = TrySilentBackgroundSyncAsync();
             }
         };
         _idleTimer.Start();
@@ -84,6 +98,7 @@ public sealed class AppController : IDisposable
     public Version? CoreVersion => _coreVersion;
     public bool HotkeyAvailable => _hotkeyAvailable;
     public IReadOnlyList<LoginSummary> Entries => _entries;
+    public IReadOnlyList<VaultFolder> Folders => _folders;
 
     public void TouchActivity() => _activityWatch.Restart();
 
@@ -124,6 +139,46 @@ public sealed class AppController : IDisposable
         I18n.Configure(Preferences.Language, forceNotify: true);
         ReportStatus(I18n.S("界面语言已切换。", "Interface language updated."));
         StateChanged?.Invoke();
+    }
+
+    public void ChangeTheme(string themeMode)
+    {
+        Preferences.ThemeMode = themeMode;
+        Preferences.Save();
+        UiPalette.ApplyTheme(Preferences.ThemeMode);
+        StateChanged?.Invoke();
+    }
+
+    public string BuildRedactedDiagnosticReport()
+    {
+        var asmVer = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0";
+        var sb = new StringBuilder();
+        sb.AppendLine("=== WardType Redacted Diagnostics ===");
+        sb.AppendLine($"AppVersion: {asmVer}");
+        sb.AppendLine($"OS: {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})");
+        sb.AppendLine($"Runtime: {RuntimeInformation.FrameworkDescription}");
+        sb.AppendLine($"Elevated: {StartupAndElevationService.IsRunningAsAdministrator}");
+        sb.AppendLine($"AutoStart: {StartupAndElevationService.IsAutoStartEnabled()}");
+        sb.AppendLine($"Language: config={Preferences.Language}, active={I18n.ActiveCode}");
+        sb.AppendLine($"ThemeMode: {Preferences.ThemeMode} (isDark={UiPalette.IsDarkMode})");
+        sb.AppendLine($"CliConfigured: {!string.IsNullOrEmpty(_cliPath)}, Version={_coreVersion?.ToString() ?? "N/A"}");
+        sb.AppendLine($"AccountStatus: {_accountStatus}, Unlocked={IsUnlocked}, Entries={_entries.Count}, Folders={_folders.Count}");
+        sb.AppendLine($"CustomMirrorConfigured: {!string.IsNullOrEmpty(Preferences.GitHubMirror)}");
+        sb.AppendLine($"AutoLockMinutes: {Preferences.AutoLockMinutes}, AutoSyncMinutes: {Preferences.AutoSyncMinutes}, ClipboardClearSeconds: {Preferences.ClipboardClearSeconds}");
+        sb.AppendLine($"TabDelayMs: {Preferences.Delay}, CharIntervalMs: {Preferences.KeyPressIntervalMs}, AutoSubmit: {Preferences.AutoSubmitEnter}, CopyTotpAfterFill: {Preferences.CopyTotpAfterAutofill}");
+        sb.AppendLine($"Hotkey: {Preferences.HotkeyLabel} (registered={_hotkeyAvailable})");
+        sb.AppendLine($"QuickUnlock: pin={QuickUnlock.HasPinConfigured}, biometric={QuickUnlock.HasBiometricConfigured}, savedCred={SavedCredentials.HasSavedCredentials}");
+        return sb.ToString();
+    }
+
+    private async Task TrySilentBackgroundSyncAsync()
+    {
+        _syncWatch.Restart();
+        await RunExclusiveAsync(async token =>
+        {
+            await _vault.SyncAsync(token);
+            await ReloadVaultEntriesCoreAsync(token);
+        }, silentStatus: true);
     }
 
     public int ExportAndReloadLanguagePacks()
@@ -607,7 +662,8 @@ public sealed class AppController : IDisposable
         FillPreset preset,
         bool rememberLocalExe,
         nint? pickerHwnd,
-        CancellationToken externalCancel)
+        CancellationToken externalCancel,
+        IClipboard? clipboard = null)
     {
         bool succeeded = false;
         await RunExclusiveAsync(async token =>
@@ -617,12 +673,22 @@ public sealed class AppController : IDisposable
 
             string username = string.Empty;
             string password = string.Empty;
+            Dictionary<string, string>? customFieldsMap = null;
 
             if (preset != FillPreset.TotpOnly)
             {
                 var details = await _vault.GetLoginAsync(candidate.Entry.Id, ct);
                 username = details.Username;
                 password = details.Password;
+                if (details.CustomFields.Count > 0)
+                {
+                    customFieldsMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var cf in details.CustomFields)
+                    {
+                        if (!string.IsNullOrWhiteSpace(cf.Name) && !customFieldsMap.ContainsKey(cf.Name.Trim()))
+                            customFieldsMap[cf.Name.Trim()] = cf.Value;
+                    }
+                }
             }
 
             var steps = await AutoTypeSequence.CompileAsync(
@@ -632,7 +698,8 @@ public sealed class AppController : IDisposable
                 new ResolvedCredentials(
                     username,
                     password,
-                    t => _vault.GetTotpAsync(candidate.Entry.Id, t)),
+                    t => _vault.GetTotpAsync(candidate.Entry.Id, t),
+                    customFieldsMap),
                 ct);
 
             ct.ThrowIfCancellationRequested();
@@ -656,6 +723,32 @@ public sealed class AppController : IDisposable
             }
 
             succeeded = true;
+
+            // Post-Autofill 2FA TOTP Handoff: copy live TOTP to clipboard so 2nd-step verification screens take 1 Ctrl+V!
+            bool alreadyTypedTotp = preset == FillPreset.TotpOnly ||
+                (preset == FillPreset.SmartSequence && AutoTypeSequence.TemplateUsesToken(candidate.CustomSequence, "TOTP"));
+            if (!alreadyTypedTotp && Preferences.CopyTotpAfterAutofill && candidate.Entry.HasTotp && clipboard != null)
+            {
+                try
+                {
+                    string totp = await _vault.GetTotpAsync(candidate.Entry.Id, ct);
+                    if (!string.IsNullOrWhiteSpace(totp))
+                    {
+                        await ClipboardGuard.CopyEphemeralAsync(clipboard, totp, Preferences.ClipboardClearSeconds);
+                        ReportStatus(I18n.Format(
+                            "已复制动态验证码 {0} 到剪贴板（{1} 秒后清空）",
+                            "TOTP {0} copied to clipboard (clears in {1}s)",
+                            totp,
+                            Preferences.ClipboardClearSeconds));
+                        return;
+                    }
+                }
+                catch
+                {
+                    // Non-fatal: Auto-Type itself succeeded.
+                }
+            }
+
             ReportStatus(I18n.S($"已完成向「{target.DisplayApp}」的自动填充。", $"Completed Auto-Type into '{target.DisplayApp}'."));
         });
         return succeeded;
@@ -719,10 +812,23 @@ public sealed class AppController : IDisposable
 
     private async Task ReloadVaultEntriesCoreAsync(CancellationToken token)
     {
+        List<VaultFolder> folders = new();
+        try
+        {
+            folders = await _vault.ListFoldersAsync(token);
+        }
+        catch
+        {
+            // Non-fatal
+        }
+
         var list = await _vault.ListAsync(token);
         token.ThrowIfCancellationRequested();
+        _folders.Clear();
+        _folders.AddRange(folders);
         _entries.Clear();
         _entries.AddRange(list);
+        _syncWatch.Restart();
     }
 
     public void Dispose()
