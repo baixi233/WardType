@@ -466,14 +466,46 @@ public sealed class EntryEditorDialog : Window
             Grid.SetColumn(mid, 2);
             row.Children.Add(mid);
 
+            var editBtn = UiControls.ActionButton(I18n.S("编辑", "Edit"), UiIcons.Edit, padding: new Thickness(8, 3));
+            editBtn.Click += async (_, _) =>
+            {
+                var handles = new HashSet<nint>();
+                if (TryGetPlatformHandle()?.Handle is { } h && h != nint.Zero) handles.Add(h);
+                if (Owner is Window ownerWin && ownerWin.TryGetPlatformHandle()?.Handle is { } oh && oh != nint.Zero) handles.Add(oh);
+
+                var dlg = new RuleEditorDialog(_controller, initialWindow: null, parentWindowHandles: handles, existingRule: rule);
+                var edited = await dlg.ShowDialog<DesktopUriRule?>(this);
+                if (edited != null)
+                {
+                    int idx = _workingCopy.DesktopRules.IndexOf(rule);
+                    if (idx >= 0)
+                    {
+                        _workingCopy.DesktopRules.RemoveAt(idx);
+                        if (!_workingCopy.DesktopRules.Any(r => string.Equals(r.CanonicalUri, edited.CanonicalUri, StringComparison.Ordinal)))
+                        {
+                            _workingCopy.DesktopRules.Insert(idx, edited);
+                        }
+                        RebuildRulesList();
+                    }
+                }
+            };
+
             var removeBtn = UiControls.ActionButton(I18n.S("移除", "Remove"), danger: true, padding: new Thickness(8, 3));
             removeBtn.Click += (_, _) =>
             {
                 _workingCopy.DesktopRules.Remove(rule);
                 RebuildRulesList();
             };
-            Grid.SetColumn(removeBtn, 4);
-            row.Children.Add(removeBtn);
+
+            var actionBtns = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children = { editBtn, removeBtn }
+            };
+            Grid.SetColumn(actionBtns, 4);
+            row.Children.Add(actionBtns);
 
             _rulesListPanel.Children.Add(new Border
             {

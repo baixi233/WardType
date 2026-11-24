@@ -976,6 +976,9 @@ public sealed class MainWindow : Window
                 if (rule.MatchKind == RuleMatchKind.Regex)
                     badgesRow.Children.Add(UiControls.Pill(I18n.S("正则", "Regex"), UiPalette.PurpleBg, UiPalette.PurpleBorder, UiPalette.PurpleText, 11));
 
+                var editRuleBtn = UiControls.ActionButton(I18n.S("编辑", "Edit"), UiIcons.Edit, padding: new Thickness(10, 4));
+                editRuleBtn.Click += async (_, _) => await OpenRuleEditorForEntryAsync(d.Id!, initialWindow: null, existingRule: rule);
+
                 var rmBtn = UiControls.ActionButton(I18n.S("移除", "Remove"), danger: true, padding: new Thickness(10, 4));
                 rmBtn.Click += async (_, _) =>
                 {
@@ -989,6 +992,14 @@ public sealed class MainWindow : Window
                         RefreshVaultMasterList();
                         RenderInspectorPane();
                     }
+                };
+
+                var ruleActions = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { editRuleBtn, rmBtn }
                 };
 
                 var ruleInfo = new StackPanel
@@ -1020,10 +1031,9 @@ public sealed class MainWindow : Window
 
                 var ruleGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
                 Grid.SetColumn(ruleInfo, 0);
-                Grid.SetColumn(rmBtn, 2);
-                rmBtn.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(ruleActions, 2);
                 ruleGrid.Children.Add(ruleInfo);
-                ruleGrid.Children.Add(rmBtn);
+                ruleGrid.Children.Add(ruleActions);
 
                 rulesItemsStack.Children.Add(new Border
                 {
@@ -1231,19 +1241,29 @@ public sealed class MainWindow : Window
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
-    private async Task OpenRuleEditorForEntryAsync(string entryId, WindowContext? initialWindow)
+    private async Task OpenRuleEditorForEntryAsync(string entryId, WindowContext? initialWindow, DesktopUriRule? existingRule = null)
     {
         var ignored = new HashSet<nint>();
         if (TryGetPlatformHandle()?.Handle is { } h && h != nint.Zero) ignored.Add(h);
 
-        var dlg = new RuleEditorDialog(_controller, initialWindow, ignored);
+        var dlg = new RuleEditorDialog(_controller, initialWindow, ignored, existingRule);
         _activeSensitiveDialog = dlg;
         try
         {
-            var created = await dlg.ShowDialog<DesktopUriRule?>(this);
-            if (created != null)
+            var savedRule = await dlg.ShowDialog<DesktopUriRule?>(this);
+            if (savedRule != null)
             {
-                var updated = await _controller.MutateDesktopRulesAsync(entryId, new[] { created }, Array.Empty<string>());
+                if (existingRule != null &&
+                    string.Equals(savedRule.CanonicalUri, existingRule.CanonicalUri, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                string[] toRemove = existingRule != null
+                    ? new[] { existingRule.CanonicalUri, existingRule.RawUri }
+                    : Array.Empty<string>();
+
+                var updated = await _controller.MutateDesktopRulesAsync(entryId, new[] { savedRule }, toRemove);
                 if (updated != null)
                 {
                     _inspectedDetails = updated;

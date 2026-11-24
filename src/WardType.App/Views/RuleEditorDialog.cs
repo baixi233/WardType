@@ -531,9 +531,25 @@ public sealed class RuleEditorDialog : Window
 
             if (!string.IsNullOrWhiteSpace(rule.CustomSequence))
             {
-                _sequencePresetCombo.SelectedIndex = 4;
-                _customSequenceBox.Text = rule.CustomSequence;
-                _customSequenceBox.IsVisible = true;
+                string seq = rule.CustomSequence.Trim();
+                if (string.Equals(seq, "{USERNAME}{TAB}{PASSWORD}{ENTER}", StringComparison.OrdinalIgnoreCase))
+                {
+                    _sequencePresetCombo.SelectedIndex = 1;
+                }
+                else if (string.Equals(seq, "{USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER}", StringComparison.OrdinalIgnoreCase))
+                {
+                    _sequencePresetCombo.SelectedIndex = 2;
+                }
+                else if (string.Equals(seq, "{PASSWORD}{ENTER}", StringComparison.OrdinalIgnoreCase))
+                {
+                    _sequencePresetCombo.SelectedIndex = 3;
+                }
+                else
+                {
+                    _sequencePresetCombo.SelectedIndex = 4;
+                    _customSequenceBox.Text = seq;
+                    _customSequenceBox.IsVisible = true;
+                }
             }
         }
         finally
