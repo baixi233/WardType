@@ -21,7 +21,6 @@ public sealed class UnlockDialog : Window
     private readonly TextBlock _errorText;
     private readonly Button _submitBtn;
     private readonly Button _toggleModeBtn;
-    private readonly Button _savedCredBtn;
     private bool _usingPinMode;
 
     public bool UnlockedSuccessfully { get; private set; }
@@ -88,33 +87,6 @@ public sealed class UnlockDialog : Window
             IsVisible = false
         };
 
-        _savedCredBtn = UiControls.ActionButton(I18n.S("已存凭据解锁", "Saved Login"), UiIcons.Bolt);
-        _savedCredBtn.IsVisible = controller.SavedCredentials.HasSavedCredentials;
-        _savedCredBtn.Click += async (_, _) =>
-        {
-            SetControlsEnabled(false);
-            _errorText.IsVisible = false;
-            string? capturedStatus = null;
-            void OnStatus(string msg) => capturedStatus = msg;
-            _controller.StatusMessageChanged += OnStatus;
-            try
-            {
-                bool ok = await _controller.UnlockWithSavedCredentialsAsync();
-                if (ok && _controller.IsUnlocked)
-                {
-                    UnlockedSuccessfully = true;
-                    Close(true);
-                    return;
-                }
-                ShowError(capturedStatus ?? I18n.S("已存凭据解锁未成功。", "Saved credential unlock did not succeed."));
-            }
-            finally
-            {
-                _controller.StatusMessageChanged -= OnStatus;
-                SetControlsEnabled(true);
-            }
-        };
-
         _toggleModeBtn = UiControls.ActionButton(I18n.S("改用主密码", "Master Password"));
         _toggleModeBtn.IsVisible = controller.QuickUnlock.HasPinConfigured;
         _toggleModeBtn.Click += (_, _) =>
@@ -137,13 +109,10 @@ public sealed class UnlockDialog : Window
             ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,8,Auto")
         };
 
-        var leftActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        leftActions.Children.Add(_savedCredBtn);
-        leftActions.Children.Add(_toggleModeBtn);
-        Grid.SetColumn(leftActions, 0);
+        Grid.SetColumn(_toggleModeBtn, 0);
         Grid.SetColumn(cancelBtn, 2);
         Grid.SetColumn(_submitBtn, 4);
-        footer.Children.Add(leftActions);
+        footer.Children.Add(_toggleModeBtn);
         footer.Children.Add(cancelBtn);
         footer.Children.Add(_submitBtn);
 
@@ -263,7 +232,6 @@ public sealed class UnlockDialog : Window
         _secretBox.IsEnabled = enabled;
         _submitBtn.IsEnabled = enabled;
         _toggleModeBtn.IsEnabled = enabled;
-        _savedCredBtn.IsEnabled = enabled;
     }
 }
 

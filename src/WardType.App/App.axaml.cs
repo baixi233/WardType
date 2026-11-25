@@ -97,7 +97,21 @@ public partial class App : Application
         quickItem.Click += (_, _) => _mainWindow?.ShowOrActivateQuickAccess();
 
         var lockItem = new NativeMenuItem();
-        lockItem.Click += (_, _) => _controller?.LockVault(I18n.S("已从系统托盘手动锁定保管库。", "Vault locked from system tray."));
+        lockItem.Click += (_, _) =>
+        {
+            if (_controller?.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn && _controller.IsUnlocked)
+                _controller.LockVault(I18n.S("已从系统托盘手动锁定保管库。", "Vault locked from system tray."));
+        };
+
+        void SyncTrayLockAvailability()
+        {
+            lockItem.IsEnabled = _controller != null &&
+                                 _controller.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn &&
+                                 _controller.IsUnlocked;
+        }
+        SyncTrayLockAvailability();
+        if (_controller != null)
+            _controller.StateChanged += SyncTrayLockAvailability;
 
         var exitItem = new NativeMenuItem();
         exitItem.Click += (_, _) =>

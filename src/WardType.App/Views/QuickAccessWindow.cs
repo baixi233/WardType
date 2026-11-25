@@ -246,34 +246,10 @@ public sealed class QuickAccessWindow : Window
             }
         };
 
-        var unlockSavedBtn = UiControls.ActionButton(I18n.S("已存凭据解锁", "Saved Login"), UiIcons.Bolt);
-        unlockSavedBtn.IsVisible = controller.SavedCredentials.HasSavedCredentials;
-        unlockSavedBtn.Click += async (_, _) =>
-        {
-            _submittingOrModal = true;
-            try
-            {
-                bool ok = await _controller.UnlockWithSavedCredentialsAsync();
-                if (ok && _controller.IsUnlocked)
-                {
-                    SyncFullViewState();
-                    _searchBox?.Focus();
-                }
-            }
-            finally { _submittingOrModal = false; }
-        };
-
-        var unlockLeftBtns = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Children = { unlockSavedBtn, _unlockTogglePinBtn }
-        };
-
         var unlockActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
-        Grid.SetColumn(unlockLeftBtns, 0);
+        Grid.SetColumn(_unlockTogglePinBtn, 0);
         Grid.SetColumn(_unlockSubmitBtn, 2);
-        unlockActions.Children.Add(unlockLeftBtns);
+        unlockActions.Children.Add(_unlockTogglePinBtn);
         unlockActions.Children.Add(_unlockSubmitBtn);
 
         _lockedPane = new Border
@@ -540,6 +516,16 @@ public sealed class QuickAccessWindow : Window
 
     private void SyncInlineUnlockLabels()
     {
+        bool signedIn = _controller.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn;
+        _unlockSecretBox.IsVisible = signedIn;
+        _unlockSubmitBtn.IsVisible = signedIn;
+        if (!signedIn)
+        {
+            _unlockTitle.Text = I18n.S("尚未登录 Bitwarden 账号", "Not Signed In to Bitwarden");
+            _unlockTogglePinBtn.IsVisible = false;
+            return;
+        }
+
         bool hasPin = _controller.QuickUnlock.HasPinConfigured;
         if (!hasPin) _unlockUsingPin = false;
 
@@ -554,8 +540,7 @@ public sealed class QuickAccessWindow : Window
         {
             Text = _unlockUsingPin
                 ? I18n.S("改用主密码", "Master Password")
-                : I18n.S("改用快捷 PIN", "Use Quick PIN"),
-            Foreground = UiPalette.InkPrimary
+                : I18n.S("改用快捷 PIN", "Use Quick PIN")
         };
     }
 

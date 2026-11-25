@@ -130,6 +130,7 @@ public sealed class MainWindow : Window
     private bool _suppressLanguageSelectionEvent;
     private bool _suppressThemeSelectionEvent;
     private TextBlock _pinStatusLabel = null!;
+    private Button _setPinBtn = null!;
     private Button _clearPinBtn = null!;
     private TextBlock _savedCredStatusLabel = null!;
     private Button _clearSavedCredBtn = null!;
@@ -2775,8 +2776,8 @@ public sealed class MainWindow : Window
 
         // 1. Quick Unlock & Security Card
         _pinStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
-        var setPinBtn = UiControls.ActionButton(I18n.S("设置 / 修改快捷 PIN", "Set / Change Quick PIN"), UiIcons.Key);
-        setPinBtn.Click += async (_, _) =>
+        _setPinBtn = UiControls.ActionButton(I18n.S("设置 / 修改快捷 PIN", "Set / Change Quick PIN"), UiIcons.Key);
+        _setPinBtn.Click += async (_, _) =>
         {
             if (!_controller.IsUnlocked)
             {
@@ -2855,7 +2856,7 @@ public sealed class MainWindow : Window
             {
                 new TextBlock { Text = I18n.S("账号凭据、快捷解锁与安全防护", "Account Credentials, Quick Unlock & Security"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _savedCredStatusLabel, editCredFormBtn, _clearSavedCredBtn } },
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _pinStatusLabel, setPinBtn, _clearPinBtn } },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _pinStatusLabel, _setPinBtn, _clearPinBtn } },
                 lockGrid
             }
         });
@@ -3054,11 +3055,16 @@ public sealed class MainWindow : Window
             : I18n.S("本机加密凭据：未保存", "Saved Credentials: Not saved");
         _clearSavedCredBtn.IsVisible = hasSavedCreds;
 
+        bool signedIn = _controller.AccountStatus == VaultStatus.SignedIn;
         bool hasPin = _controller.QuickUnlock.HasPinConfigured;
-        _pinStatusLabel.Text = hasPin
-            ? I18n.S("快捷 PIN：已启用", "Quick PIN: Enabled")
-            : I18n.S("快捷 PIN：未设置", "Quick PIN: Not set");
-        _clearPinBtn.IsVisible = hasPin;
+        _pinStatusLabel.Text = !signedIn
+            ? I18n.S("快捷 PIN 与自动锁定：请先登录 Bitwarden 账号", "Quick PIN & Auto-Lock: Sign in to enable")
+            : (hasPin
+                ? I18n.S("快捷 PIN：已启用", "Quick PIN: Enabled")
+                : I18n.S("快捷 PIN：未设置（解锁时输入服务端主密码）", "Quick PIN: Not set (Master Password required to unlock)"));
+        _setPinBtn.IsEnabled = signedIn && _controller.IsUnlocked;
+        _clearPinBtn.IsVisible = signedIn && hasPin;
+        _autoLockCombo.IsEnabled = signedIn;
 
         _autoLockCombo.SelectedIndex = p.AutoLockMinutes switch
         {
@@ -3306,7 +3312,7 @@ public sealed class MainWindow : Window
 
         if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.MainLockVault), e))
         {
-            if (_controller.IsUnlocked)
+            if (_controller.AccountStatus == VaultStatus.SignedIn && _controller.IsUnlocked)
             {
                 e.Handled = true;
                 _controller.LockVault(I18n.S("已通过快捷键锁定保管库。", "Vault locked via keyboard shortcut."), Clipboard);
@@ -3386,14 +3392,6 @@ public sealed class MainWindow : Window
 
         if (_controller.AccountStatus == VaultStatus.SignedIn)
         {
-            // One-click automatic unlock if user stored local encrypted credentials without a manual PIN gate
-            if (_controller.SavedCredentials.HasSavedCredentials &&
-                !_controller.QuickUnlock.HasPinConfigured)
-            {
-                bool autoOk = await _controller.UnlockWithSavedCredentialsAsync();
-                if (autoOk) return;
-            }
-
             var dlg = new UnlockDialog(_controller);
             _activeSensitiveDialog = dlg;
             try

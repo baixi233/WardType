@@ -161,14 +161,13 @@ public sealed class AccountLoginDialog : Window
 
         _masterPasswordBox = UiControls.PasswordBox(
             I18n.S("输入 Bitwarden 主密码（用于本地解密保管库）", "Enter Bitwarden Master Password"),
-            height: 36,
-            initialText: saved?.MasterPassword);
+            height: 36);
 
         _saveEncryptedCheck = new CheckBox
         {
             Content = I18n.S(
-                "加密保存凭据到本机（系统账户隔离 + AES-256-GCM 加密，后续免输密码一键连接解锁）",
-                "Save encrypted credentials on this device (OS account-bound + AES-256-GCM for auto-connect & unlock)"),
+                "加密记住服务器与账号连接信息到本机（重新登录时免重复填写；解锁保管库仍需输入主密码或快捷 PIN）",
+                "Remember encrypted server & account details locally (unlocking still requires Master Password or Quick PIN)"),
             IsChecked = true,
             FontSize = 12
         };

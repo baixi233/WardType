@@ -76,12 +76,16 @@ public sealed class AppController : IDisposable
             Dispatcher.UIThread.Post(() => QuickAccessRequested?.Invoke());
 
         Platform.SessionMonitor.SessionLockedOrSuspended += () =>
-            Dispatcher.UIThread.Post(() => LockVault(I18n.S("系统锁屏或挂起，保管库已自动锁定。", "System locked or suspended; vault locked automatically.")));
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_accountStatus == VaultStatus.SignedIn && _vault.Unlocked)
+                    LockVault(I18n.S("系统锁屏或挂起，保管库已自动锁定。", "System locked or suspended; vault locked automatically."));
+            });
 
         _idleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _idleTimer.Tick += (_, _) =>
         {
-            if (_vault.Unlocked && Preferences.AutoLockMinutes > 0 &&
+            if (_accountStatus == VaultStatus.SignedIn && _vault.Unlocked && Preferences.AutoLockMinutes > 0 &&
                 _activityWatch.Elapsed >= TimeSpan.FromMinutes(Preferences.AutoLockMinutes))
             {
                 LockVault(I18n.S("保管库闲置超时，已自动锁定。", "Vault auto-locked due to inactivity."));
@@ -348,33 +352,11 @@ public sealed class AppController : IDisposable
 
                 _accountStatus = await _vault.StatusAsync(token);
 
-                // If user opted in to encrypted local credentials and did not set a PIN lock gate,
-                // automatically authenticate/unlock in the background on startup!
-                if (!_vault.Unlocked &&
-                    SavedCredentials.HasSavedCredentials &&
-                    !QuickUnlock.HasPinConfigured)
-                {
-                    var saved = SavedCredentials.TryLoad();
-                    if (saved != null)
-                    {
-                        try
-                        {
-                            ReportStatus(I18n.S("正在使用本机加密凭据自动连接并解锁保管库…", "Auto-connecting and unlocking with saved local credentials…"));
-                            await AuthenticateOrUnlockWithSavedCoreAsync(saved, totpCode: null, forceFreshLogin: _accountStatus == VaultStatus.SignedOut, token);
-                            ReportStatus(I18n.S($"已自动连接并解锁保管库（共 {_entries.Count} 条登录记录）。", $"Vault connected & unlocked ({_entries.Count} logins)."));
-                            return;
-                        }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        {
-                            ReportStatus(I18n.S($"自动连接未成功：{ex.Message}", $"Auto-connect failed: {ex.Message}"));
-                            return;
-                        }
-                    }
-                }
-
                 ReportStatus(_accountStatus == VaultStatus.SignedOut
-                    ? I18n.S("核心就绪。点击「连接账号」填写凭据即可静默登录并解锁。", "CLI ready. Click 'Connect Account' to sign in and unlock.")
-                    : I18n.S("账号已连接，解锁后即可搜索和快捷填充。", "Account connected. Unlock vault to search and autofill."));
+                    ? I18n.S("核心就绪。请点击「连接账号」登录 Bitwarden / Vaultwarden。", "CLI ready. Click 'Connect Account' to sign in to Bitwarden / Vaultwarden.")
+                    : (QuickUnlock.HasPinConfigured
+                        ? I18n.S("账号已连接，请输入快捷 PIN 或主密码解锁保管库。", "Account connected. Enter Quick PIN or Master Password to unlock.")
+                        : I18n.S("账号已连接，请输入主密码解锁保管库。", "Account connected. Enter your Master Password to unlock.")));
             }, silentStatus: true);
         }
         finally
@@ -399,7 +381,18 @@ public sealed class AppController : IDisposable
             await AuthenticateOrUnlockWithSavedCoreAsync(credentials, totpCode, forceFreshLogin: true, token);
 
             if (saveEncryptedLocally)
-                SavedCredentials.Save(credentials);
+            {
+                // Only remember server & account identity locally; never persist Master Password for silent unlock bypass.
+                SavedCredentials.Save(new SavedAccountCredentials
+                {
+                    Mode = credentials.Mode,
+                    Server = credentials.Server,
+                    ClientId = credentials.ClientId,
+                    ClientSecret = credentials.ClientSecret,
+                    Email = credentials.Email,
+                    MasterPassword = string.Empty
+                });
+            }
             else
                 SavedCredentials.Clear();
 
@@ -550,6 +543,9 @@ public sealed class AppController : IDisposable
 
     public void LockVault(string? reason = null, IClipboard? clipboardToScrub = null)
     {
+        if (_accountStatus != VaultStatus.SignedIn && !_vault.Unlocked)
+            return;
+
         reason ??= I18n.S("保管库已锁定。", "Vault locked.");
         var prior = _vaultLifetime;
         _vaultLifetime = new CancellationTokenSource();
