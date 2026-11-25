@@ -93,7 +93,9 @@ public sealed class MainWindow : Window
 
     // Live Inspector State
     private LoginDetails? _inspectedDetails;
+    private long _inspectedDataVersion = -1;
     private bool _inspectorPasswordVisible;
+    private TextBlock? _loadingStatusSubtitle;
     private TextBlock? _liveTotpCodeText;
     private TextBlock? _liveTotpCountdownText;
     private ProgressBar? _liveTotpProgressBar;
@@ -424,7 +426,12 @@ public sealed class MainWindow : Window
 
         // Wire events
         _controller.StateChanged += OnControllerStateChanged;
-        _controller.StatusMessageChanged += msg => _footerStatusText.Text = msg;
+        _controller.StatusMessageChanged += msg =>
+        {
+            _footerStatusText.Text = msg;
+            if (_loadingStatusSubtitle != null)
+                _loadingStatusSubtitle.Text = msg;
+        };
         _controller.VaultLocked += OnVaultLocked;
         _controller.QuickAccessRequested += ShowOrActivateQuickAccess;
         I18n.LanguageChanged += OnLanguageChanged;
@@ -461,6 +468,7 @@ public sealed class MainWindow : Window
         RefreshPrivilegeIndicator();
         SyncQuickThemeRadios();
         SwitchPage(0);
+        OnControllerStateChanged();
     }
 
     public void RequestRealExit()
@@ -1018,10 +1026,12 @@ public sealed class MainWindow : Window
         }
 
         _inspectorPasswordVisible = false;
+        long targetVersion = _controller.VaultDataVersion;
         var details = await _controller.LoadLoginDetailsAsync(summary.Id);
         if (details != null && (_entriesListBox.SelectedItem as LoginSummary)?.Id == summary.Id)
         {
             _inspectedDetails = details;
+            _inspectedDataVersion = targetVersion;
             RenderInspectorPane();
         }
     }
@@ -1029,6 +1039,7 @@ public sealed class MainWindow : Window
     private void RenderInspectorPane()
     {
         _inspectorHost.Children.Clear();
+        _loadingStatusSubtitle = null;
         _liveTotpCodeText = null;
         _liveTotpCountdownText = null;
         _liveTotpProgressBar = null;
@@ -1583,6 +1594,66 @@ public sealed class MainWindow : Window
 
     private Control BuildGuidedStateCard()
     {
+        if (_controller.IsInitializing)
+        {
+            _loadingStatusSubtitle = new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(_controller.LastStatusMessage)
+                    ? I18n.S("正在检测核心并加载本地保管库会话，请稍候…", "Checking CLI core and restoring vault session, please wait…")
+                    : _controller.LastStatusMessage,
+                FontSize = 13,
+                Foreground = UiPalette.InkMuted,
+                TextAlignment = TextAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
+            };
+
+            var loadingBar = new ProgressBar
+            {
+                IsIndeterminate = true,
+                Width = 240,
+                Height = 6,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            loadingBar.Classes.Add("Primary");
+
+            var loadingStack = new StackPanel
+            {
+                MaxWidth = 420,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Spacing = 14,
+                Children =
+                {
+                    new Border
+                    {
+                        Width = 56,
+                        Height = 56,
+                        CornerRadius = new CornerRadius(16),
+                        Background = UiPalette.AccentSoftBg,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Child = UiIcons.Create(UiIcons.Shield, 28, UiPalette.Accent)
+                    },
+                    new TextBlock
+                    {
+                        Text = I18n.S("正在加载保管库数据…", "Loading Vault Data…"),
+                        FontSize = 19,
+                        FontWeight = FontWeight.Bold,
+                        Foreground = UiPalette.InkPrimary,
+                        HorizontalAlignment = HorizontalAlignment.Center
+                    },
+                    _loadingStatusSubtitle,
+                    loadingBar
+                }
+            };
+
+            return new Border
+            {
+                Padding = new Thickness(32),
+                Child = UiControls.Card(loadingStack, new Thickness(32, 28), radius: 16)
+            };
+        }
+
         bool noCore = string.IsNullOrEmpty(_controller.CliPath);
         bool signedIn = _controller.AccountStatus == VaultStatus.SignedIn;
 
@@ -1615,6 +1686,7 @@ public sealed class MainWindow : Window
             primary: true,
             padding: new Thickness(20, 10));
         primaryCta.HorizontalAlignment = HorizontalAlignment.Center;
+        primaryCta.IsEnabled = !_controller.IsBusy;
         primaryCta.Click += async (_, _) => await PrimaryAccountOrUnlockActionAsync();
 
         var stack = new StackPanel
@@ -2817,6 +2889,7 @@ public sealed class MainWindow : Window
             if (StartupAndElevationService.TryRestartElevated(out var err))
             {
                 RequestRealExit();
+                _controller.Dispose();
                 if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                     desktop.Shutdown();
             }
@@ -3297,6 +3370,8 @@ public sealed class MainWindow : Window
 
     private async Task PrimaryAccountOrUnlockActionAsync()
     {
+        if (_controller.IsInitializing || _controller.IsBusy) return;
+
         if (_controller.IsUnlocked)
         {
             _controller.LockVault(I18n.S("已手动锁定保管库。", "Vault locked manually."), Clipboard);
@@ -3359,6 +3434,11 @@ public sealed class MainWindow : Window
 
     private async Task OpenEntryEditorAsync(LoginDetails? existing)
     {
+        if (existing?.Id != null && _inspectedDataVersion != _controller.VaultDataVersion)
+        {
+            existing = await _controller.LoadLoginDetailsAsync(existing.Id) ?? existing;
+        }
+
         var dlg = new EntryEditorDialog(_controller, existing);
         _activeSensitiveDialog = dlg;
         try
@@ -3367,6 +3447,7 @@ public sealed class MainWindow : Window
             if (saved != null)
             {
                 _inspectedDetails = saved;
+                _inspectedDataVersion = _controller.VaultDataVersion;
                 RefreshVaultMasterList(selectId: saved.Id);
                 RenderInspectorPane();
             }
@@ -3513,6 +3594,7 @@ public sealed class MainWindow : Window
     private void OnVaultLocked()
     {
         _inspectedDetails = null;
+        _inspectedDataVersion = -1;
         _inspectorPasswordVisible = false;
         _activeSensitiveDialog?.Close();
         _activeQuickAccess?.Close();
@@ -3568,34 +3650,43 @@ public sealed class MainWindow : Window
     private void OnControllerStateChanged()
     {
         RefreshPrivilegeIndicator();
+        bool initializing = _controller.IsInitializing;
         bool unlocked = _controller.IsUnlocked;
         bool signedIn = _controller.AccountStatus == VaultStatus.SignedIn;
         bool noCore = string.IsNullOrEmpty(_controller.CliPath);
 
-        _vaultStateDot.Background = unlocked
-            ? UiPalette.EmeraldText
-            : (signedIn ? UiPalette.AmberText : UiPalette.DangerText);
+        _vaultStateDot.Background = initializing
+            ? UiPalette.Accent
+            : (unlocked
+                ? UiPalette.EmeraldText
+                : (signedIn ? UiPalette.AmberText : UiPalette.DangerText));
 
-        _railVaultTitle.Text = unlocked
-            ? I18n.S("保管库已解锁", "Vault Unlocked")
-            : (noCore
-                ? I18n.S("未配置核心", "CLI Missing")
-                : (signedIn ? I18n.S("保管库已锁定", "Vault Locked") : I18n.S("尚未登录账号", "Not Signed In")));
+        _railVaultTitle.Text = initializing
+            ? I18n.S("正在加载数据…", "Loading Vault…")
+            : (unlocked
+                ? I18n.S("保管库已解锁", "Vault Unlocked")
+                : (noCore
+                    ? I18n.S("未配置核心", "CLI Missing")
+                    : (signedIn ? I18n.S("保管库已锁定", "Vault Locked") : I18n.S("尚未登录账号", "Not Signed In"))));
 
-        _railVaultSub.Text = unlocked
-            ? I18n.Format("{0} 条登录记录", "{0} logins", _controller.Entries.Count)
-            : (noCore
-                ? I18n.Format("需要下载 {0}", "Download {0}", BitwardenCliVault.CliExecutableName)
-                : (signedIn
-                    ? I18n.S("点击下方按钮解锁", "Click below to unlock")
-                    : I18n.S("连接官方或自建服务", "Bitwarden / Vaultwarden")));
+        _railVaultSub.Text = initializing
+            ? I18n.S("正在检测核心与加密会话", "Checking CLI & session")
+            : (unlocked
+                ? I18n.Format("{0} 条登录记录", "{0} logins", _controller.Entries.Count)
+                : (noCore
+                    ? I18n.Format("需要下载 {0}", "Download {0}", BitwardenCliVault.CliExecutableName)
+                    : (signedIn
+                        ? I18n.S("点击下方按钮解锁", "Click below to unlock")
+                        : I18n.S("连接官方或自建服务", "Bitwarden / Vaultwarden"))));
 
-        _railVaultActionLabel.Text = unlocked
-            ? I18n.S("锁定保管库", "Lock Vault")
-            : (noCore
-                ? I18n.S("配置核心", "Setup CLI")
-                : (signedIn ? I18n.S("解锁保管库", "Unlock Vault") : I18n.S("连接账号", "Connect Account")));
-        _railVaultActionBtn.IsEnabled = !_controller.IsBusy;
+        _railVaultActionLabel.Text = initializing
+            ? I18n.S("加载中…", "Loading…")
+            : (unlocked
+                ? I18n.S("锁定保管库", "Lock Vault")
+                : (noCore
+                    ? I18n.S("配置核心", "Setup CLI")
+                    : (signedIn ? I18n.S("解锁保管库", "Unlock Vault") : I18n.S("连接账号", "Connect Account"))));
+        _railVaultActionBtn.IsEnabled = !initializing && !_controller.IsBusy;
 
         _railHotkeyLabel.Text = _controller.HotkeyAvailable
             ? _controller.Preferences.HotkeyLabel
@@ -3628,11 +3719,13 @@ public sealed class MainWindow : Window
             try { _entriesListBox.ItemsSource = Array.Empty<LoginSummary>(); }
             finally { _suppressMasterSelectionEvent = false; }
 
-            _listEmptyHint.Text = string.IsNullOrEmpty(_controller.CliPath)
-                ? I18n.S("请先配置 Bitwarden CLI 核心。", "Please configure the Bitwarden CLI core first.")
-                : (_controller.AccountStatus == VaultStatus.SignedIn
-                    ? I18n.S("解锁后即可浏览和搜索条目。", "Unlock the vault to browse and search logins.")
-                    : I18n.S("登录账号后即可同步保管库。", "Connect your account to sync the vault."));
+            _listEmptyHint.Text = _controller.IsInitializing
+                ? I18n.S("正在加载保管库数据…", "Loading vault data…")
+                : (string.IsNullOrEmpty(_controller.CliPath)
+                    ? I18n.S("请先配置 Bitwarden CLI 核心。", "Please configure the Bitwarden CLI core first.")
+                    : (_controller.AccountStatus == VaultStatus.SignedIn
+                        ? I18n.S("解锁后即可浏览和搜索条目。", "Unlock the vault to browse and search logins.")
+                        : I18n.S("登录账号后即可同步保管库。", "Connect your account to sync the vault.")));
             _listEmptyHint.IsVisible = true;
             return;
         }
@@ -3690,7 +3783,8 @@ public sealed class MainWindow : Window
                 RenderInspectorPane();
             }
         }
-        else if (!string.Equals(_inspectedDetails?.Id, currentSelectedId, StringComparison.Ordinal))
+        else if (!string.Equals(_inspectedDetails?.Id, currentSelectedId, StringComparison.Ordinal) ||
+                 _inspectedDataVersion != _controller.VaultDataVersion)
         {
             _ = LoadSelectedEntryIntoInspectorAsync();
         }

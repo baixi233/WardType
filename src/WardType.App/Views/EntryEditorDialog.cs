@@ -20,7 +20,12 @@ public sealed class EntryEditorDialog : Window
     private readonly AppController _controller;
     private readonly LoginDetails _workingCopy;
     private readonly string? _entryId;
-    private readonly string? _expectedRevisionDate;
+    private string? _expectedRevisionDate;
+    private bool _hasLocalEdits;
+    private bool _isApplyingExternalReload;
+    private LoginDetails? _pendingSyncedDetails;
+    private readonly Border _syncNoticeBanner;
+    private readonly TextBlock _syncNoticeText;
 
     private readonly TextBox _nameBox;
     private readonly ComboBox _folderCombo;
@@ -305,11 +310,45 @@ public sealed class EntryEditorDialog : Window
         var addRuleHolder = new Border { Child = addRuleBtn, HorizontalAlignment = HorizontalAlignment.Right };
         Grid.SetColumn(addRuleHolder, 1);
 
+        _syncNoticeText = new TextBlock
+        {
+            Text = I18n.S("检测到保管库已同步，该条目内容在远端已有更新。", "Vault sync detected newer remote changes for this item."),
+            FontSize = 12.5,
+            Foreground = UiPalette.AmberText,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var applySyncedBtn = UiControls.ActionButton(I18n.S("载入最新数据", "Load Latest"), UiIcons.Refresh, padding: new Thickness(10, 4));
+        var syncNoticeGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
+        syncNoticeGrid.Children.Add(_syncNoticeText);
+        Grid.SetColumn(applySyncedBtn, 2);
+        syncNoticeGrid.Children.Add(applySyncedBtn);
+        _syncNoticeBanner = new Border
+        {
+            Background = UiPalette.AmberBg,
+            BorderBrush = UiPalette.AmberBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(12, 8),
+            IsVisible = false,
+            Child = syncNoticeGrid
+        };
+        applySyncedBtn.Click += (_, _) =>
+        {
+            if (_pendingSyncedDetails != null)
+            {
+                ApplySyncedDetails(_pendingSyncedDetails);
+                _pendingSyncedDetails = null;
+                _syncNoticeBanner.IsVisible = false;
+            }
+        };
+
         var scrollContent = new StackPanel
         {
             Spacing = 14,
             Children =
             {
+                _syncNoticeBanner,
                 UiControls.Card(new StackPanel
                 {
                     Spacing = 11,
@@ -404,6 +443,108 @@ public sealed class EntryEditorDialog : Window
             footer: bottomBar,
             onClose: () => Close(null));
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(null); };
+
+        void MarkDirty()
+        {
+            if (!_isApplyingExternalReload) _hasLocalEdits = true;
+        }
+        _nameBox.TextChanged += (_, _) => MarkDirty();
+        _folderCombo.SelectionChanged += (_, _) => MarkDirty();
+        _favoriteCheck.IsCheckedChanged += (_, _) => MarkDirty();
+        _usernameBox.TextChanged += (_, _) => MarkDirty();
+        _passwordBox.TextChanged += (_, _) => MarkDirty();
+        _totpBox.TextChanged += (_, _) => MarkDirty();
+        _notesBox.TextChanged += (_, _) => MarkDirty();
+
+        if (!string.IsNullOrEmpty(_entryId))
+        {
+            _controller.VaultDataReloaded += OnVaultDataReloaded;
+            Closed += (_, _) => _controller.VaultDataReloaded -= OnVaultDataReloaded;
+        }
+    }
+
+    private async void OnVaultDataReloaded()
+    {
+        if (string.IsNullOrEmpty(_entryId) || !_saveBtn.IsEnabled) return;
+        try
+        {
+            var latest = await _controller.LoadLoginDetailsAsync(_entryId);
+            if (latest == null) return;
+
+            bool changed =
+                !string.Equals(latest.RevisionDate, _expectedRevisionDate, StringComparison.Ordinal) ||
+                !string.Equals(latest.Name, _workingCopy.Name, StringComparison.Ordinal) ||
+                !string.Equals(latest.Username, _workingCopy.Username, StringComparison.Ordinal) ||
+                !string.Equals(latest.Password, _workingCopy.Password, StringComparison.Ordinal) ||
+                !string.Equals(latest.Totp, _workingCopy.Totp, StringComparison.Ordinal) ||
+                !string.Equals(latest.Notes, _workingCopy.Notes, StringComparison.Ordinal) ||
+                latest.Favorite != _workingCopy.Favorite ||
+                !string.Equals(latest.FolderId, _workingCopy.FolderId, StringComparison.Ordinal);
+
+            if (!changed) return;
+
+            if (!_hasLocalEdits)
+            {
+                ApplySyncedDetails(latest);
+            }
+            else
+            {
+                _pendingSyncedDetails = latest;
+                _syncNoticeBanner.IsVisible = true;
+            }
+        }
+        catch
+        {
+            // Ignore transient reload errors while editing
+        }
+    }
+
+    private void ApplySyncedDetails(LoginDetails latest)
+    {
+        _isApplyingExternalReload = true;
+        try
+        {
+            _expectedRevisionDate = latest.RevisionDate;
+            _workingCopy.Name = latest.Name;
+            _workingCopy.Username = latest.Username;
+            _workingCopy.Password = latest.Password;
+            _workingCopy.Totp = latest.Totp;
+            _workingCopy.Notes = latest.Notes;
+            _workingCopy.Favorite = latest.Favorite;
+            _workingCopy.FolderId = latest.FolderId;
+            _workingCopy.FolderName = latest.FolderName;
+            _workingCopy.RevisionDate = latest.RevisionDate;
+            _workingCopy.WebsiteUris = new List<VaultUriEntry>(latest.WebsiteUris);
+            _workingCopy.DesktopRules = new List<DesktopUriRule>(latest.DesktopRules);
+            _workingCopy.CustomFields = new List<CustomFieldEntry>(latest.CustomFields);
+
+            _nameBox.Text = latest.Name;
+            _usernameBox.Text = latest.Username;
+            _passwordBox.Text = latest.Password;
+            _totpBox.Text = latest.Totp;
+            _notesBox.Text = latest.Notes;
+            _favoriteCheck.IsChecked = latest.Favorite;
+
+            _folderCombo.Items.Clear();
+            _folderCombo.Items.Add(new FolderChoice(null, I18n.S("未分类", "No Folder")));
+            int folderIdx = 0;
+            foreach (var f in _controller.Folders)
+            {
+                _folderCombo.Items.Add(new FolderChoice(f.Id, f.Name));
+                if (!string.IsNullOrEmpty(latest.FolderId) && string.Equals(f.Id, latest.FolderId, StringComparison.Ordinal))
+                    folderIdx = _folderCombo.Items.Count - 1;
+            }
+            _folderCombo.SelectedIndex = folderIdx;
+
+            RebuildRulesList();
+            RebuildWebsitesList();
+            RebuildCustomFieldsList();
+            _hasLocalEdits = false;
+        }
+        finally
+        {
+            _isApplyingExternalReload = false;
+        }
     }
 
     private void RebuildRulesList()

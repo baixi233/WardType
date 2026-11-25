@@ -44,12 +44,16 @@ public sealed class AppController : IDisposable
     private readonly DispatcherTimer _idleTimer;
     private CancellationTokenSource _vaultLifetime = new();
     private bool _busy;
+    private bool _initializing;
     private bool _disposed;
     private bool _hotkeyAvailable;
+    private long _vaultDataVersion;
+    private string _lastStatusMessage = string.Empty;
 
     public event Action? StateChanged;
     public event Action<string>? StatusMessageChanged;
     public event Action? VaultLocked;
+    public event Action? VaultDataReloaded;
     public event Action? QuickAccessRequested;
 
     public AppController(PlatformServices? customPlatform = null, IVault? customVault = null, Preferences? customPreferences = null)
@@ -65,6 +69,7 @@ public sealed class AppController : IDisposable
             ? Preferences.Cli
             : BitwardenCliVault.LocateCli();
 
+        _initializing = !string.IsNullOrEmpty(_cliPath) && customVault == null;
         _vault = customVault ?? new BitwardenCliVault(_cliPath, Preferences.CliDataDirectory);
 
         Platform.HotkeyService.HotkeyPressed += () =>
@@ -93,7 +98,10 @@ public sealed class AppController : IDisposable
     }
 
     public bool IsBusy => _busy;
+    public bool IsInitializing => _initializing;
     public bool IsUnlocked => _vault.Unlocked;
+    public long VaultDataVersion => _vaultDataVersion;
+    public string LastStatusMessage => _lastStatusMessage;
     public VaultStatus AccountStatus => _accountStatus;
     public string? CliPath => _cliPath;
     public Version? CoreVersion => _coreVersion;
@@ -317,50 +325,63 @@ public sealed class AppController : IDisposable
     {
         if (string.IsNullOrEmpty(_cliPath))
         {
+            _initializing = false;
             _accountStatus = VaultStatus.Unknown;
             ReportStatus(I18n.S("首次使用：请前往「核心管理」一键下载或选择本地 bw.exe。", "Welcome! Open 'Core CLI' to download or select bw.exe."));
             StateChanged?.Invoke();
             return;
         }
 
-        await RunExclusiveAsync(async token =>
+        _initializing = true;
+        ReportStatus(I18n.S("正在检测 Bitwarden 核心与登录会话…", "Checking Bitwarden CLI and vault session…"));
+        StateChanged?.Invoke();
+
+        try
         {
-            if (_vault is BitwardenCliVault cliVault && _coreVersion == null)
+            await RunExclusiveAsync(async token =>
             {
-                try { _coreVersion = await cliVault.GetVersionAsync(token); }
-                catch { }
-            }
-
-            _accountStatus = await _vault.StatusAsync(token);
-
-            // If user opted in to encrypted local credentials and did not set a PIN lock gate,
-            // automatically authenticate/unlock in the background on startup!
-            if (!_vault.Unlocked &&
-                SavedCredentials.HasSavedCredentials &&
-                !QuickUnlock.HasPinConfigured)
-            {
-                var saved = SavedCredentials.TryLoad();
-                if (saved != null)
+                if (_vault is BitwardenCliVault cliVault && _coreVersion == null)
                 {
-                    try
+                    try { _coreVersion = await cliVault.GetVersionAsync(token); }
+                    catch { }
+                }
+
+                _accountStatus = await _vault.StatusAsync(token);
+
+                // If user opted in to encrypted local credentials and did not set a PIN lock gate,
+                // automatically authenticate/unlock in the background on startup!
+                if (!_vault.Unlocked &&
+                    SavedCredentials.HasSavedCredentials &&
+                    !QuickUnlock.HasPinConfigured)
+                {
+                    var saved = SavedCredentials.TryLoad();
+                    if (saved != null)
                     {
-                        ReportStatus(I18n.S("正在使用本机加密凭据自动连接并解锁保管库…", "Auto-connecting and unlocking with saved local credentials…"));
-                        await AuthenticateOrUnlockWithSavedCoreAsync(saved, totpCode: null, forceFreshLogin: _accountStatus == VaultStatus.SignedOut, token);
-                        ReportStatus(I18n.S($"已自动连接并解锁保管库（共 {_entries.Count} 条登录记录）。", $"Vault connected & unlocked ({_entries.Count} logins)."));
-                        return;
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        ReportStatus(I18n.S($"自动连接未成功：{ex.Message}", $"Auto-connect failed: {ex.Message}"));
-                        return;
+                        try
+                        {
+                            ReportStatus(I18n.S("正在使用本机加密凭据自动连接并解锁保管库…", "Auto-connecting and unlocking with saved local credentials…"));
+                            await AuthenticateOrUnlockWithSavedCoreAsync(saved, totpCode: null, forceFreshLogin: _accountStatus == VaultStatus.SignedOut, token);
+                            ReportStatus(I18n.S($"已自动连接并解锁保管库（共 {_entries.Count} 条登录记录）。", $"Vault connected & unlocked ({_entries.Count} logins)."));
+                            return;
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            ReportStatus(I18n.S($"自动连接未成功：{ex.Message}", $"Auto-connect failed: {ex.Message}"));
+                            return;
+                        }
                     }
                 }
-            }
 
-            ReportStatus(_accountStatus == VaultStatus.SignedOut
-                ? I18n.S("核心就绪。点击「连接账号」填写凭据即可静默登录并解锁。", "CLI ready. Click 'Connect Account' to sign in and unlock.")
-                : I18n.S("账号已连接，解锁后即可搜索和快捷填充。", "Account connected. Unlock vault to search and autofill."));
-        });
+                ReportStatus(_accountStatus == VaultStatus.SignedOut
+                    ? I18n.S("核心就绪。点击「连接账号」填写凭据即可静默登录并解锁。", "CLI ready. Click 'Connect Account' to sign in and unlock.")
+                    : I18n.S("账号已连接，解锁后即可搜索和快捷填充。", "Account connected. Unlock vault to search and autofill."));
+            }, silentStatus: true);
+        }
+        finally
+        {
+            _initializing = false;
+            if (!_disposed) StateChanged?.Invoke();
+        }
     }
 
     public async Task<bool> ConnectAndUnlockWithFormAsync(
@@ -841,7 +862,11 @@ public sealed class AppController : IDisposable
         }
     }
 
-    public void ReportStatus(string message) => StatusMessageChanged?.Invoke(message);
+    public void ReportStatus(string message)
+    {
+        _lastStatusMessage = message;
+        StatusMessageChanged?.Invoke(message);
+    }
 
     private async Task ReloadVaultEntriesCoreAsync(CancellationToken token)
     {
@@ -861,7 +886,9 @@ public sealed class AppController : IDisposable
         _folders.AddRange(folders);
         _entries.Clear();
         _entries.AddRange(list);
+        _vaultDataVersion++;
         _syncWatch.Restart();
+        VaultDataReloaded?.Invoke();
     }
 
     public void Dispose()

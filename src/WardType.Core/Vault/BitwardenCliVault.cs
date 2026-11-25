@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -20,6 +21,7 @@ public sealed class BitwardenCliVault : IVault
 {
     private readonly string? _cliPath;
     private readonly string _profileDirectory;
+    private readonly ConcurrentDictionary<int, Process> _activeCliProcesses = new();
 
     private string? _sessionKey;
     private List<VaultFolder>? _cachedFolders;
@@ -509,6 +511,7 @@ public sealed class BitwardenCliVault : IVault
         if (_disposed) return;
         _disposed = true;
         Lock();
+        KillAllActiveCliProcesses();
     }
 
     private async Task<JsonObject> FetchItemObjectAsync(string id, string key, CancellationToken token)
@@ -671,6 +674,37 @@ public sealed class BitwardenCliVault : IVault
         };
     }
 
+    private void KillAllActiveCliProcesses()
+    {
+        foreach (var kv in _activeCliProcesses)
+        {
+            if (_activeCliProcesses.TryRemove(kv.Key, out var proc))
+            {
+                TerminateProcessTree(proc, disposeProcess: false);
+            }
+        }
+    }
+
+    private static void TerminateProcessTree(Process proc, bool disposeProcess = true)
+    {
+        try
+        {
+            if (!proc.HasExited)
+            {
+                proc.Kill(entireProcessTree: true);
+                proc.WaitForExit(1500);
+            }
+        }
+        catch { }
+        finally
+        {
+            if (disposeProcess)
+            {
+                try { proc.Dispose(); } catch { }
+            }
+        }
+    }
+
     private async Task<string> RunCliAsync(
         string[] args,
         CancellationToken token,
@@ -695,6 +729,10 @@ public sealed class BitwardenCliVault : IVault
 
         using var process = Process.Start(psi)
             ?? throw new VaultException("无法启动 Bitwarden CLI 进程。");
+        WindowsChildProcessJob.Attach(process);
+        int pid = 0;
+        try { pid = process.Id; } catch { }
+        if (pid > 0) _activeCliProcesses[pid] = process;
 
         using var reg = deadline.Token.Register(() =>
         {
@@ -706,6 +744,12 @@ public sealed class BitwardenCliVault : IVault
 
         try
         {
+            if (_disposed)
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+                throw new OperationCanceledException();
+            }
+
             if (standardInput != null)
                 await process.StandardInput.WriteAsync(standardInput);
             process.StandardInput.Close();
@@ -722,6 +766,10 @@ public sealed class BitwardenCliVault : IVault
         {
             deadline.Token.ThrowIfCancellationRequested();
             throw new VaultException("Bitwarden CLI 提前关闭了输入通道。");
+        }
+        finally
+        {
+            if (pid > 0) _activeCliProcesses.TryRemove(pid, out _);
         }
 
         string stdout = stdoutTask.Result;

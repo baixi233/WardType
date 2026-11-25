@@ -68,8 +68,12 @@ public partial class App : Application
                 _mainWindow.Show();
             }
 
+            EventHandler? processExitHandler = (_, _) => _controller?.Dispose();
+            AppDomain.CurrentDomain.ProcessExit += processExitHandler;
+
             desktop.Exit += (_, _) =>
             {
+                AppDomain.CurrentDomain.ProcessExit -= processExitHandler;
                 if (systemThemeHandler != null && PlatformSettings != null)
                     PlatformSettings.ColorValuesChanged -= systemThemeHandler;
                 if (_activateListener != null)
@@ -99,6 +103,7 @@ public partial class App : Application
         exitItem.Click += (_, _) =>
         {
             _mainWindow?.RequestRealExit();
+            _controller?.Dispose();
             desktop.Shutdown();
         };
 

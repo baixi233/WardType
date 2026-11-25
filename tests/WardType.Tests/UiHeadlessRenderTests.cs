@@ -52,6 +52,13 @@ public sealed class UiHeadlessRenderTests
 
         await controller.UnlockWithMasterPasswordAsync("demo");
 
+        long vBeforeSync = controller.VaultDataVersion;
+        bool reloadedFired = false;
+        controller.VaultDataReloaded += () => reloadedFired = true;
+        await controller.SyncVaultAsync();
+        Assert.True(controller.VaultDataVersion > vBeforeSync);
+        Assert.True(reloadedFired);
+
         var mainWin = new MainWindow(controller);
         mainWin.Show();
         Dispatcher.UIThread.RunJobs();

@@ -116,6 +116,7 @@ public sealed class QuickAccessWindow : Window
                 if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                 {
                     if (desktop.MainWindow is MainWindow mw) mw.RequestRealExit();
+                    _controller.Dispose();
                     desktop.Shutdown();
                 }
             }
