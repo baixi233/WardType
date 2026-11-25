@@ -26,7 +26,7 @@ public sealed class VaultConcurrencyAndCoreTests
             using (var fs = File.Create(zipPath))
             using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
             {
-                var entry = zip.CreateEntry("bw.exe");
+                var entry = zip.CreateEntry(BitwardenCliVault.CliExecutableName);
                 using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
                 writer.Write("mock-bw-binary-payload");
             }
@@ -85,6 +85,7 @@ public sealed class VaultConcurrencyAndCoreTests
                 CancellationToken.None);
 
             Assert.True(File.Exists(exePath));
+            Assert.Equal(BitwardenCliVault.CliExecutableName, Path.GetFileName(exePath));
 
             // Tampered digest must be rejected!
             var wrongDigestRelease = releases[0] with { Digest = new string('0', 64) };
