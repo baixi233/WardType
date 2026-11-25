@@ -1061,6 +1061,12 @@ public static class I18n
         Seed("验证码密钥格式无效，无法解析生成动态码（请点击右上角「编辑条目」修正）",
             "Invalid authenticator key format; unable to generate code (click Edit to fix)",
             "認証キーの形式が無効なためコードを生成できません（右上の「編集」から修正してください）");
+        Seed("快捷 PIN 仅支持英文字母和数字。",
+            "Quick PIN supports ASCII letters and digits only.",
+            "クイック PIN には半角英数字のみ使用できます。");
+        Seed("输入至少 4 位快捷 PIN（仅限字母和数字）",
+            "At least 4 letters or digits",
+            "4 文字以上の半角英数字を入力");
         Seed("下载并自动更新", "Download & Update", "ダウンロードして自動更新");
         Seed("下载并打开安装包", "Download Installer", "インストーラーをダウンロード");
         Seed("打开发布页", "Open Release Page", "リリースページを開く");

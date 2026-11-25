@@ -249,8 +249,8 @@ public sealed class SetPinDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = UiPalette.CardBg;
 
-        var pin1 = UiControls.PasswordBox(I18n.S("输入至少 4 位快捷 PIN", "At least 4 characters"));
-        var pin2 = UiControls.PasswordBox(I18n.S("再次输入确认 PIN", "Confirm PIN"));
+        var pin1 = UiControls.PasswordBox(I18n.S("输入至少 4 位快捷 PIN（仅限字母和数字）", "At least 4 letters or digits"), alphanumericOnly: true);
+        var pin2 = UiControls.PasswordBox(I18n.S("再次输入确认 PIN", "Confirm PIN"), alphanumericOnly: true);
         var err = new TextBlock { Foreground = UiPalette.DangerText, FontSize = 12, IsVisible = false, TextWrapping = TextWrapping.Wrap };
 
         var cancel = UiControls.ActionButton(I18n.S("取消", "Cancel"));
@@ -263,6 +263,12 @@ public sealed class SetPinDialog : Window
             if (p1.Length < 4)
             {
                 err.Text = I18n.S("快捷 PIN 长度至少需要 4 个字符。", "Quick PIN must be at least 4 characters long.");
+                err.IsVisible = true;
+                return;
+            }
+            if (!p1.All(char.IsAsciiLetterOrDigit))
+            {
+                err.Text = I18n.S("快捷 PIN 仅支持英文字母和数字。", "Quick PIN supports ASCII letters and digits only.");
                 err.IsVisible = true;
                 return;
             }

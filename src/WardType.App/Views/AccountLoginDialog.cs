@@ -133,12 +133,12 @@ public sealed class AccountLoginDialog : Window
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
-        _totpCodeBox = new TextBox
+        _totpCodeBox = UiControls.DisableImeAndBlockNonAscii(new TextBox
         {
             Watermark = I18n.S("选填：若开启了两步验证 (2FA)，输入当前 6 位验证码", "Optional: 6-digit TOTP code if 2FA is enabled"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        };
+        });
 
         _emailFieldsPanel = new StackPanel
         {

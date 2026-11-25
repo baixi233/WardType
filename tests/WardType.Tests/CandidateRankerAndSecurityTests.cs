@@ -169,6 +169,11 @@ public sealed class CandidateRankerAndSecurityTests
         try
         {
             var store = new QuickUnlockStore(tempDir);
+            Assert.Throws<ArgumentException>(() => store.EnrollPin("中文1234", "session-secret-token-xyz"));
+            Assert.Throws<ArgumentException>(() => store.EnrollPin("12 34", "session-secret-token-xyz"));
+            Assert.Throws<ArgumentException>(() => store.EnrollPin("1234!", "session-secret-token-xyz"));
+            store.EnrollPin("Ab12", "session-secret-token-xyz");
+            Assert.Equal("session-secret-token-xyz", store.UnlockWithPin("Ab12"));
             store.EnrollPin("2580", "session-secret-token-xyz");
             Assert.True(store.HasPinConfigured);
             Assert.Equal("session-secret-token-xyz", store.UnlockWithPin("2580"));

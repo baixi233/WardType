@@ -1,12 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
+using System.Runtime.InteropServices;
 
 namespace WardType.App.UI;
 
@@ -430,10 +432,68 @@ public static class UiControls
         return box;
     }
 
+    [DllImport("imm32.dll", SetLastError = true)]
+    private static extern bool ImmAssociateContextEx(IntPtr hWnd, IntPtr hIMC, uint dwFlags);
+
+    private const uint IaceDefault = 0x0010;
+
+    private static void SetWindowsImeEnabled(Control control, bool enabled)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            var hwnd = TopLevel.GetTopLevel(control)?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (hwnd != IntPtr.Zero)
+                ImmAssociateContextEx(hwnd, IntPtr.Zero, enabled ? IaceDefault : 0u);
+        }
+        catch
+        {
+            // Headless / non-Win32 backends have no native IMM context.
+        }
+    }
+
     /// <summary>
-    /// Semi.Avalonia native password input featuring built-in <c>revealPasswordButton</c>.
+    /// Disables OS IME composition (Avalonia TSF/Cocoa + Windows IMM32) while focused
+    /// and blocks non-ASCII / CJK keyboard text input on sensitive fields (passwords, PINs, TOTP codes).
+    /// When <paramref name="alphanumericOnly"/> is true, only ASCII letters and digits (<c>A-Z, a-z, 0-9</c>) are accepted.
     /// </summary>
-    public static TextBox PasswordBox(string watermark, double height = 36, string? initialText = null)
+    public static TextBox DisableImeAndBlockNonAscii(TextBox box, bool alphanumericOnly = false)
+    {
+        InputMethod.SetIsInputMethodEnabled(box, false);
+
+        box.GotFocus += (_, _) => SetWindowsImeEnabled(box, enabled: false);
+        box.LostFocus += (_, _) => SetWindowsImeEnabled(box, enabled: true);
+        box.AttachedToVisualTree += (_, _) =>
+        {
+            if (box.IsFocused)
+                SetWindowsImeEnabled(box, enabled: false);
+        };
+        box.DetachedFromVisualTree += (_, _) => SetWindowsImeEnabled(box, enabled: true);
+
+        box.AddHandler(InputElement.TextInputEvent, (_, e) =>
+        {
+            if (string.IsNullOrEmpty(e.Text)) return;
+            foreach (char ch in e.Text)
+            {
+                bool allowed = alphanumericOnly
+                    ? char.IsAsciiLetterOrDigit(ch)
+                    : (ch >= 0x20 && ch <= 0x7E);
+                if (!allowed)
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }, RoutingStrategies.Tunnel);
+
+        return box;
+    }
+
+    /// <summary>
+    /// Semi.Avalonia native password input featuring built-in <c>revealPasswordButton</c>
+    /// and OS IME suppression so Chinese/CJK IMEs cannot interfere with passwords or PINs.
+    /// </summary>
+    public static TextBox PasswordBox(string watermark, double height = 36, string? initialText = null, bool alphanumericOnly = false)
     {
         var box = new TextBox
         {
@@ -445,7 +505,7 @@ public static class UiControls
             VerticalContentAlignment = VerticalAlignment.Center
         };
         box.Classes.Add("revealPasswordButton");
-        return box;
+        return DisableImeAndBlockNonAscii(box, alphanumericOnly);
     }
 
     /// <summary>

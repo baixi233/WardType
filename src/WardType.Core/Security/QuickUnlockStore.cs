@@ -28,6 +28,13 @@ public sealed class QuickUnlockStore
     {
         if (string.IsNullOrWhiteSpace(pin) || pin.Length < 4)
             throw new ArgumentException(I18n.S("快捷 PIN 长度至少为 4 位。", "Quick PIN must be at least 4 characters."), nameof(pin));
+        foreach (char ch in pin)
+        {
+            if (!char.IsAsciiLetterOrDigit(ch))
+                throw new ArgumentException(
+                    I18n.S("快捷 PIN 仅支持英文字母和数字。", "Quick PIN supports ASCII letters and digits only."),
+                    nameof(pin));
+        }
         if (string.IsNullOrWhiteSpace(sessionKey))
             throw new ArgumentException(I18n.S("无效的会话密钥。", "Invalid session key."), nameof(sessionKey));
 
