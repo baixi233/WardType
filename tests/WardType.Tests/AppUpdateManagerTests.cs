@@ -1,0 +1,157 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using WardType.Core.Models;
+using WardType.Core.Updates;
+using Xunit;
+
+namespace WardType.Tests;
+
+public sealed class AppUpdateManagerTests
+{
+    private static readonly GitHubReleaseRepository Repository = GitHubReleaseRepository.Parse("test-owner/wardtype-builds")!;
+
+    [Fact]
+    public void Parses_Releases_Matches_Platform_Assets_And_Detects_Newer_Version()
+    {
+        const string shaWinPort = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const string shaWinStand = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        const string shaMacDmg = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+
+        string feed = $$"""
+        [
+          {
+            "tag_name": "v1.2.0",
+            "name": "WardType v1.2.0",
+            "draft": false,
+            "prerelease": false,
+            "published_at": "2026-12-01T08:00:00Z",
+            "html_url": "https://github.com/test-owner/wardtype-builds/releases/tag/v1.2.0",
+            "body": "### What's New\n- Added About & Updates page\n- Improved Semi.Avalonia polish",
+            "assets": [
+              {
+                "name": "WardType-v1.2.0-win-x64-portable.zip",
+                "browser_download_url": "https://github.com/test-owner/wardtype-builds/releases/download/v1.2.0/WardType-v1.2.0-win-x64-portable.zip",
+                "size": 10600000,
+                "digest": "sha256:{{shaWinPort}}"
+              },
+              {
+                "name": "WardType-v1.2.0-win-x64-standalone.zip",
+                "browser_download_url": "https://github.com/test-owner/wardtype-builds/releases/download/v1.2.0/WardType-v1.2.0-win-x64-standalone.zip",
+                "size": 52000000,
+                "digest": "sha256:{{shaWinStand}}"
+              },
+              {
+                "name": "WardType-v1.2.0-macos-arm64.dmg",
+                "browser_download_url": "https://github.com/test-owner/wardtype-builds/releases/download/v1.2.0/WardType-v1.2.0-macos-arm64.dmg",
+                "size": 48000000,
+                "digest": "sha256:{{shaMacDmg}}"
+              },
+              {
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "https://github.com/test-owner/wardtype-builds/releases/download/v1.2.0/SHA256SUMS.txt",
+                "size": 512
+              }
+            ]
+          },
+          {
+            "tag_name": "v1.0.0",
+            "name": "WardType v1.0.0",
+            "draft": false,
+            "prerelease": false,
+            "body": "Initial release",
+            "assets": []
+          }
+        ]
+        """;
+
+        var releases = AppUpdateManager.ParseReleasesJson(feed, fromMirror: false, Repository);
+        Assert.Equal(2, releases.Count);
+        Assert.Equal(new Version(1, 2, 0), releases[0].Version);
+        Assert.NotNull(releases[0].Sha256SumsAsset);
+
+        var winPort = AppUpdateManager.SelectBestAsset(releases[0], "win-x64", preferStandalone: false);
+        Assert.Equal("WardType-v1.2.0-win-x64-portable.zip", winPort?.FileName);
+        Assert.Equal(shaWinPort, winPort?.Sha256Digest);
+
+        var winStand = AppUpdateManager.SelectBestAsset(releases[0], "win-x64", preferStandalone: true);
+        Assert.Equal("WardType-v1.2.0-win-x64-standalone.zip", winStand?.FileName);
+
+        var macDmg = AppUpdateManager.SelectBestAsset(releases[0], "macos-arm64", preferStandalone: true);
+        Assert.Equal("WardType-v1.2.0-macos-arm64.dmg", macDmg?.FileName);
+    }
+
+    [Fact]
+    public async Task CheckForUpdates_Falls_Back_From_Failed_Mirror_To_Direct_GitHub()
+    {
+        var requestedUrls = new List<string>();
+        string minimalFeed = """
+        [
+          {
+            "tag_name": "v2.0.0",
+            "name": "WardType v2.0.0",
+            "draft": false,
+            "prerelease": false,
+            "body": "- Big update",
+            "assets": []
+          }
+        ]
+        """;
+
+        var res = await AppUpdateManager.CheckForUpdatesAsync(
+            new Version(1, 0, 0),
+            "https://mirror.example.com/",
+            onStatus: null,
+            CancellationToken.None,
+            customFeedFetcher: (url, _) =>
+            {
+                requestedUrls.Add(url);
+                if (url.StartsWith("https://mirror.example.com/", StringComparison.OrdinalIgnoreCase))
+                    throw new HttpRequestException("Mirror unreachable");
+                return Task.FromResult(minimalFeed);
+            }, repository: Repository);
+
+        Assert.Equal(2, requestedUrls.Count);
+        Assert.True(res.HasUpdate);
+        Assert.False(res.FromMirror);
+        Assert.Equal(new Version(2, 0, 0), res.LatestRelease?.Version);
+    }
+
+    [Fact]
+    public void VerifyDownloadedArchive_Enforces_Size_And_Sha256_And_Parses_Sums()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "wt-upd-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string zipPath = Path.Combine(tempDir, "WardType-v1.1.0-win-x64-portable.zip");
+            using (var fs = File.Create(zipPath))
+            using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("WardType.exe");
+                using var s = entry.Open();
+                byte[] fakePe = Encoding.ASCII.GetBytes("MZ-fake-wardtype-binary");
+                s.Write(fakePe, 0, fakePe.Length);
+            }
+
+            byte[] bytes = File.ReadAllBytes(zipPath);
+            string sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+            var sums = AppUpdateManager.ParseSha256Sums($"{sha}  WardType-v1.1.0-win-x64-portable.zip\n");
+            Assert.Equal(sha, sums["WardType-v1.1.0-win-x64-portable.zip"]);
+
+            // Valid archive passes
+            AppUpdateManager.VerifyDownloadedArchive(zipPath, bytes.Length, sha);
+
+            // Tampered digest fails
+            Assert.Throws<CoreException>(() => AppUpdateManager.VerifyDownloadedArchive(zipPath, bytes.Length, new string('0', 64)));
+
+            // Wrong size fails
+            Assert.Throws<CoreException>(() => AppUpdateManager.VerifyDownloadedArchive(zipPath, bytes.Length + 10, sha));
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+}

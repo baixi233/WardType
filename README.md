@@ -50,9 +50,12 @@
 - **🛡️ Modern Desktop Framework Compatibility & Input Safety Guards**
   - Fully compatible with single-HWND frameworks (**Electron / Tauri / WPF / Qt / Avalonia**) for `Tab` focus transitions, with configurable per-character pacing to prevent dropped keystrokes.
   - Waits for modifier key release and re-verifies foreground window and focus before typing; **immediately aborts on any physical mouse click, `Esc`, or user keystroke**; detects Administrator (UIPI-isolated) windows and offers ephemeral copy or one-click elevated restart.
-- **🧰 Built-in Live 2FA Panel, Password/Passphrase Generator, Theme & Core Manager**
-  - Includes a live 30-second countdown RFC 6238 TOTP / Steam Guard viewer, a standalone cryptographic **Password & Passphrase Generator**, **System / Light / Dark** appearance themes, Windows silent-to-tray auto-start, single-instance wake-up on re-launch, and redacted diagnostic report export.
+- **🧰 Built-in Live 2FA Panel, Password/Passphrase Generator, Semi.Avalonia Theme & Core Manager**
+  - Unified **Semi.Avalonia** interface with instant **System / Light / Dark** switching, a live 30-second countdown RFC 6238 TOTP / Steam Guard viewer, a standalone cryptographic **Password & Passphrase Generator**, Windows silent-to-tray auto-start, single-instance wake-up on re-launch, and redacted diagnostic report export.
   - Built-in official Bitwarden CLI manager supporting custom HTTPS acceleration mirror prefixes (with automatic direct fallback), enforcing ZIP size, SHA-256 digest, and Windows `Bitwarden Inc.` Authenticode signature verification.
+- **⬆️ Built-in Self-Updater & Multi-Version Changelog (About & Updates)**
+  - Checks public GitHub Releases (optional silent startup check at most once per 24h with a non-intrusive sidebar badge, zero telemetry), sharing a single global GitHub HTTPS mirror setting (configured in **Settings** or inline from **Core CLI** / **About & Updates**, with automatic direct fallback).
+  - Enforces file size and mandatory SHA-256 verification (`SHA256SUMS.txt` / GitHub digest) before atomic Windows `WardType.exe` replacement with `.bak` rollback and automatic relaunch (or opening verified `.dmg`/`.zip` packages on macOS), alongside a formatted multi-version Markdown Changelog viewer.
 - **🌐 Extensible Single-Language Pack i18n (`WardTypeData/locales/*.json`)**
   - Defaults to current OS language (`auto`) with 4 built-in languages (**Simplified Chinese `zh-CN`**, **Traditional Chinese `zh-TW`**, **English `en-US`**, **Japanese `ja-JP`**) and live hot-reload across all windows and tray menus.
   - Built-in languages stay cleanly embedded inside `WardType.exe` with zero `WardTypeData/locales/` files created on startup; drop standalone JSON packs (e.g. `de-DE.json`, `fr-FR.json`, `ko-KR.json`, or partial overrides for built-in languages) into `WardTypeData/locales/` on demand and click **Reload Packs**.
@@ -62,11 +65,14 @@
 ## 📸 Screenshots
 
 ### Master-Detail Vault Browser & Live Inspector
-![WardType Main Window](docs/images/main-vault.png)
+![WardType Main Window](docs/images/en/main-vault.png)
 
 | Spotlight Global Quick Access Panel | Drag-to-Detect Rule Editor & Live Preview |
 | :---: | :---: |
-| ![Quick Access Panel](docs/images/quick-access.png) | ![Rule Editor](docs/images/rule-editor.png) |
+| ![Quick Access Panel](docs/images/en/quick-access.png) | ![Rule Editor](docs/images/en/rule-editor.png) |
+
+### About, SHA-256 Self-Updater & Release Changelog
+![About and Updates](docs/images/en/about-updates.png)
 
 ---
 

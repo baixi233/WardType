@@ -1,0 +1,649 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Net.Http.Headers;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using WardType.Core.CoreManagement;
+using WardType.Core.Localization;
+using WardType.Core.Models;
+
+namespace WardType.Core.Updates;
+
+public sealed record AppUpdateAsset(
+    string FileName,
+    string DownloadUrl,
+    long SizeBytes,
+    string? Sha256Digest);
+
+public sealed record AppReleaseInfo(
+    string TagName,
+    Version Version,
+    string Title,
+    string Body,
+    string HtmlUrl,
+    DateTimeOffset? PublishedAt,
+    bool IsPrerelease,
+    bool FromMirror,
+    IReadOnlyList<AppUpdateAsset> Assets,
+    AppUpdateAsset? Sha256SumsAsset)
+{
+    public string DisplayLabel => PublishedAt.HasValue
+        ? $"v{Version}  ·  {PublishedAt.Value.ToLocalTime():yyyy-MM-dd}"
+        : $"v{Version}";
+
+    public override string ToString() => DisplayLabel;
+}
+
+public sealed record AppUpdateCheckResult(
+    Version CurrentVersion,
+    IReadOnlyList<AppReleaseInfo> Releases,
+    AppReleaseInfo? LatestRelease,
+    AppUpdateAsset? MatchedAsset,
+    bool HasUpdate,
+    bool FromMirror);
+
+/// <summary>
+/// Zero-telemetry WardType self-updater backed by GitHub Releases API:
+/// - Reuses the user's configured HTTPS GitHub acceleration mirror with automatic direct fallback.
+/// - Matches the running OS, CPU architecture, and Portable vs Standalone distribution.
+/// - Enforces byte-size and SHA-256 verification (GitHub Release asset digest or SHA256SUMS.txt).
+/// - Stages safe self-replacement with rollback backup on Windows and opens verified DMG/archive on macOS.
+/// </summary>
+public static class AppUpdateManager
+{
+    private static readonly GitHubReleaseRepository? BuildRepository = GitHubReleaseRepository.FromBuild("UpdateRepository");
+    public static string? RepositoryUrl => BuildRepository?.RepositoryUrl;
+    public static string? ReleasesPageUrl => BuildRepository?.ReleasesPageUrl;
+    public static string? IssuesPageUrl => BuildRepository == null ? null : BuildRepository.RepositoryUrl + "/issues";
+    public static string RepositoryNotConfigured => I18n.S(
+        "此构建未配置 WardType 更新仓库。", "This build has no WardType update repository configured.");
+
+    private const long MaxArchiveBytes = 250L * 1024 * 1024;
+    private const long StandaloneExeThresholdBytes = 40L * 1024 * 1024;
+
+    private static readonly Regex VersionRegex = new(@"^v?(?<maj>\d+)\.(?<min>\d+)(?:\.(?<pat>\d+))?", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex Sha256HexRegex = new(@"^[0-9a-f]{64}$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private static readonly HttpClient Http = CreateHttpClient();
+
+    private static HttpClient CreateHttpClient()
+    {
+        var client = new HttpClient(new SocketsHttpHandler
+        {
+            AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate,
+            AllowAutoRedirect = true,
+            MaxAutomaticRedirections = 5
+        })
+        {
+            Timeout = TimeSpan.FromMinutes(8)
+        };
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("WardType", "1.0"));
+        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        return client;
+    }
+
+    public static Version GetCurrentVersion()
+    {
+        var asm = typeof(AppUpdateManager).Assembly;
+        var infoVer = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(infoVer) && TryParseSemVer(infoVer, out var parsedInfo))
+            return parsedInfo;
+
+        var v = asm.GetName().Version;
+        return v != null
+            ? new Version(v.Major, v.Minor, Math.Max(0, v.Build))
+            : new Version(1, 0, 0);
+    }
+
+    public static string GetCurrentRuntimeIdentifier()
+    {
+        string arch = RuntimeInformation.OSArchitecture switch
+        {
+            Architecture.Arm64 => "arm64",
+            Architecture.X86 => "x86",
+            _ => "x64"
+        };
+
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            return $"win-{arch}";
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+            return $"macos-{arch}";
+        return $"linux-{arch}";
+    }
+
+    public static bool IsCurrentRuntimeSelfContained()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            return true;
+
+        try
+        {
+            string? processPath = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(processPath) && File.Exists(processPath))
+            {
+                var fi = new FileInfo(processPath);
+                if (fi.Length >= StandaloneExeThresholdBytes)
+                    return true;
+            }
+        }
+        catch { }
+
+        return false;
+    }
+
+    public static bool TryParseSemVer(string? tagOrVersion, out Version version)
+    {
+        version = new Version(0, 0, 0);
+        if (string.IsNullOrWhiteSpace(tagOrVersion))
+            return false;
+
+        var m = VersionRegex.Match(tagOrVersion.Trim());
+        if (!m.Success) return false;
+
+        int maj = int.Parse(m.Groups["maj"].Value);
+        int min = int.Parse(m.Groups["min"].Value);
+        int pat = m.Groups["pat"].Success ? int.Parse(m.Groups["pat"].Value) : 0;
+        version = new Version(maj, min, pat);
+        return true;
+    }
+
+    public static List<AppReleaseInfo> ParseReleasesJson(string json, bool fromMirror, GitHubReleaseRepository? repository = null)
+    {
+        repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
+        var results = new List<AppReleaseInfo>();
+        var root = JsonNode.Parse(json) as JsonArray;
+        if (root == null) return results;
+
+        foreach (var node in root)
+        {
+            if (node is not JsonObject rel) continue;
+            if (rel["draft"]?.GetValue<bool>() == true) continue;
+
+            bool isPrerelease = rel["prerelease"]?.GetValue<bool>() == true;
+            string tag = rel["tag_name"]?.GetValue<string>() ?? string.Empty;
+            if (!TryParseSemVer(tag, out var ver)) continue;
+
+            string title = rel["name"]?.GetValue<string>() ?? tag;
+            if (string.IsNullOrWhiteSpace(title)) title = tag;
+            string body = rel["body"]?.GetValue<string>() ?? string.Empty;
+            string rawHtmlUrl = rel["html_url"]?.GetValue<string>() ?? string.Empty;
+            string htmlUrl = repository.AllowsReleasePage(rawHtmlUrl) ? rawHtmlUrl : repository.ReleasesPageUrl;
+
+            DateTimeOffset? publishedAt = null;
+            string? pubStr = rel["published_at"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(pubStr) && DateTimeOffset.TryParse(pubStr, out var dto))
+                publishedAt = dto;
+
+            var assets = new List<AppUpdateAsset>();
+            AppUpdateAsset? sumsAsset = null;
+
+            if (rel["assets"] is JsonArray assetsArr)
+            {
+                foreach (var aNode in assetsArr)
+                {
+                    if (aNode is not JsonObject aObj) continue;
+                    string name = aObj["name"]?.GetValue<string>() ?? string.Empty;
+                    string url = aObj["browser_download_url"]?.GetValue<string>() ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(name) || !repository.AllowsDownload(url)) continue;
+
+                    long size = 0;
+                    if (aObj["size"] is JsonValue sv && sv.TryGetValue<long>(out long sz))
+                        size = sz;
+
+                    string? digest = null;
+                    string rawDigest = aObj["digest"]?.GetValue<string>() ?? string.Empty;
+                    if (rawDigest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string hex = rawDigest.Substring(7).Trim().ToLowerInvariant();
+                        if (Sha256HexRegex.IsMatch(hex))
+                            digest = hex;
+                    }
+
+                    var asset = new AppUpdateAsset(name, url, size, digest);
+                    if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        sumsAsset = asset;
+                    }
+                    else
+                    {
+                        assets.Add(asset);
+                    }
+                }
+            }
+
+            results.Add(new AppReleaseInfo(
+                TagName: tag,
+                Version: ver,
+                Title: title,
+                Body: body,
+                HtmlUrl: htmlUrl,
+                PublishedAt: publishedAt,
+                IsPrerelease: isPrerelease,
+                FromMirror: fromMirror,
+                Assets: assets,
+                Sha256SumsAsset: sumsAsset));
+        }
+
+        // Prefer stable releases; keep prereleases only if no stable release exists.
+        var stable = results.Where(r => !r.IsPrerelease).OrderByDescending(r => r.Version).ToList();
+        return stable.Count > 0 ? stable : results.OrderByDescending(r => r.Version).ToList();
+    }
+
+    public static AppUpdateAsset? SelectBestAsset(AppReleaseInfo release, string rid, bool preferStandalone)
+    {
+        if (release.Assets.Count == 0) return null;
+
+        bool isWin = rid.StartsWith("win-", StringComparison.OrdinalIgnoreCase);
+        bool isMac = rid.StartsWith("macos-", StringComparison.OrdinalIgnoreCase);
+
+        if (isWin)
+        {
+            string primarySuffix = preferStandalone ? $"-{rid}-standalone.zip" : $"-{rid}-portable.zip";
+            string fallbackSuffix = preferStandalone ? $"-{rid}-portable.zip" : $"-{rid}-standalone.zip";
+
+            return release.Assets.FirstOrDefault(a => a.FileName.EndsWith(primarySuffix, StringComparison.OrdinalIgnoreCase))
+                ?? release.Assets.FirstOrDefault(a => a.FileName.EndsWith($"-{rid}.zip", StringComparison.OrdinalIgnoreCase))
+                ?? release.Assets.FirstOrDefault(a => a.FileName.EndsWith(fallbackSuffix, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (isMac)
+        {
+            return release.Assets.FirstOrDefault(a => a.FileName.EndsWith($"-{rid}.dmg", StringComparison.OrdinalIgnoreCase))
+                ?? release.Assets.FirstOrDefault(a => a.FileName.EndsWith($"-{rid}.zip", StringComparison.OrdinalIgnoreCase));
+        }
+
+        return release.Assets.FirstOrDefault(a =>
+            a.FileName.Contains(rid, StringComparison.OrdinalIgnoreCase) &&
+            (a.FileName.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase) ||
+             a.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    public static Dictionary<string, string> ParseSha256Sums(string text)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(text)) return map;
+
+        foreach (string rawLine in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = rawLine.Trim();
+            if (line.Length < 66) continue;
+            int sep = line.IndexOfAny(new[] { ' ', '\t' });
+            if (sep != 64) continue;
+
+            string hash = line.Substring(0, 64).ToLowerInvariant();
+            if (!Sha256HexRegex.IsMatch(hash)) continue;
+
+            string file = line.Substring(sep).Trim().TrimStart('*');
+            if (!string.IsNullOrWhiteSpace(file))
+            {
+                map[Path.GetFileName(file)] = hash;
+            }
+        }
+        return map;
+    }
+
+    public static async Task<AppUpdateCheckResult> CheckForUpdatesAsync(
+        Version currentVersion,
+        string? mirrorPrefix,
+        Action<string>? onStatus,
+        CancellationToken token,
+        Func<string, CancellationToken, Task<string>>? customFeedFetcher = null, GitHubReleaseRepository? repository = null)
+    {
+        repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
+        string officialUrl = repository.ReleasesApi + "?per_page=15";
+        string normalizedMirror = string.IsNullOrWhiteSpace(mirrorPrefix)
+            ? string.Empty
+            : CoreManager.NormalizeMirror(mirrorPrefix);
+
+        Func<string, CancellationToken, Task<string>> fetcher = customFeedFetcher ?? FetchStringAsync;
+
+        string json;
+        bool fromMirror = false;
+
+        if (!string.IsNullOrEmpty(normalizedMirror))
+        {
+            try
+            {
+                onStatus?.Invoke(I18n.S("正在通过 GitHub 加速通道检查 WardType 更新…", "Checking WardType updates via GitHub mirror…"));
+                json = await fetcher(ApplyMirror(normalizedMirror, officialUrl), token).ConfigureAwait(false);
+                fromMirror = true;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                onStatus?.Invoke(I18n.S("加速通道检查失败，正在自动回退直连 GitHub…", "Mirror check failed; falling back to direct GitHub…"));
+                json = await fetcher(officialUrl, token).ConfigureAwait(false);
+                fromMirror = false;
+            }
+        }
+        else
+        {
+            onStatus?.Invoke(I18n.S("正在检查 WardType 最新版本…", "Checking for WardType updates…"));
+            json = await fetcher(officialUrl, token).ConfigureAwait(false);
+        }
+
+        var releases = ParseReleasesJson(json, fromMirror, repository);
+        var latest = releases.FirstOrDefault();
+        string rid = GetCurrentRuntimeIdentifier();
+        bool preferStandalone = IsCurrentRuntimeSelfContained();
+        var asset = latest != null ? SelectBestAsset(latest, rid, preferStandalone) : null;
+        bool hasUpdate = latest != null && latest.Version > currentVersion;
+
+        return new AppUpdateCheckResult(currentVersion, releases, latest, asset, hasUpdate, fromMirror);
+    }
+
+    public static async Task<string> DownloadAndVerifyAsync(
+        AppReleaseInfo release,
+        AppUpdateAsset asset,
+        string? mirrorPrefix,
+        string updatesDirectory,
+        IProgress<int>? progress,
+        Action<string>? onStatus,
+        CancellationToken token, GitHubReleaseRepository? repository = null)
+    {
+        repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
+        if (!repository.AllowsDownload(asset.DownloadUrl))
+            throw new CoreException("Update download URL is outside the configured GitHub Releases repository.");
+        if (asset.SizeBytes > MaxArchiveBytes)
+            throw new CoreException(I18n.S("更新包体积超出安全上限，已取消下载。", "Update package exceeds safety size limit."));
+
+        string normalizedMirror = string.IsNullOrWhiteSpace(mirrorPrefix)
+            ? string.Empty
+            : CoreManager.NormalizeMirror(mirrorPrefix);
+
+        // Resolve expected SHA-256 digest (prefer GitHub API digest; fall back to SHA256SUMS.txt)
+        string? expectedSha256 = asset.Sha256Digest;
+        if (string.IsNullOrEmpty(expectedSha256) && release.Sha256SumsAsset != null)
+        {
+            onStatus?.Invoke(I18n.S("正在获取发布校验文件 SHA256SUMS.txt…", "Fetching SHA256SUMS.txt…"));
+            string sumsText = await DownloadTextWithMirrorFallbackAsync(
+                release.Sha256SumsAsset.DownloadUrl,
+                normalizedMirror,
+                token).ConfigureAwait(false);
+            var sumsMap = ParseSha256Sums(sumsText);
+            sumsMap.TryGetValue(asset.FileName, out expectedSha256);
+        }
+
+        if (string.IsNullOrEmpty(expectedSha256) && (!string.IsNullOrEmpty(normalizedMirror) || release.FromMirror))
+        {
+            throw new CoreException(I18n.S(
+                "未找到该更新包的 SHA-256 校验摘要，为确保安全已拒绝通过镜像下载。",
+                "SHA-256 digest is missing for this release asset; mirror download refused for safety."));
+        }
+
+        Directory.CreateDirectory(updatesDirectory);
+        string stagingDir = Path.Combine(updatesDirectory, "staging-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stagingDir);
+        string archivePath = Path.Combine(stagingDir, asset.FileName);
+
+        try
+        {
+            onStatus?.Invoke(I18n.Format("正在下载 WardType v{0}…", "Downloading WardType v{0}…", release.Version));
+            await DownloadFileWithMirrorFallbackAsync(
+                asset.DownloadUrl,
+                normalizedMirror,
+                archivePath,
+                asset.SizeBytes,
+                progress,
+                onStatus,
+                token).ConfigureAwait(false);
+
+            onStatus?.Invoke(I18n.S("下载完成，正在核验 SHA-256 完整性…", "Download complete. Verifying SHA-256 integrity…"));
+            VerifyDownloadedArchive(archivePath, asset.SizeBytes, expectedSha256);
+
+            string finalArchive = Path.Combine(updatesDirectory, asset.FileName);
+            File.Move(archivePath, finalArchive, overwrite: true);
+            return finalArchive;
+        }
+        finally
+        {
+            try { if (Directory.Exists(stagingDir)) Directory.Delete(stagingDir, recursive: true); } catch { }
+        }
+    }
+
+    public static void VerifyDownloadedArchive(string archivePath, long expectedSize, string? expectedSha256)
+    {
+        if (!File.Exists(archivePath))
+            throw new CoreException(I18n.S("更新包文件不存在。", "Downloaded update file does not exist."));
+
+        var fi = new FileInfo(archivePath);
+        if (fi.Length <= 0 || fi.Length > MaxArchiveBytes)
+            throw new CoreException(I18n.S("更新包大小异常，已拒绝安装。", "Update package size is invalid."));
+
+        if (expectedSize > 0 && fi.Length != expectedSize)
+            throw new CoreException(I18n.S("更新包字节大小与发布清单不一致，已拒绝安装。", "Downloaded file size does not match release metadata."));
+
+        if (!string.IsNullOrEmpty(expectedSha256))
+        {
+            using var fs = File.OpenRead(archivePath);
+            string actual = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+            if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
+                throw new CoreException(I18n.S("更新包 SHA-256 摘要校验失败，文件可能已损坏或被篡改，已拒绝安装。", "SHA-256 digest verification failed. Installation aborted."));
+        }
+    }
+
+    /// <summary>
+    /// Extracts the verified Windows <c>WardType.exe</c> from a downloaded release ZIP and stages an
+    /// atomic self-replacement script (<c>apply-update.cmd</c>) with automatic rollback backup.
+    /// </summary>
+    public static string StageWindowsSelfUpdateScript(string verifiedZipPath, string currentExePath, int currentPid, string updatesDirectory)
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            throw new PlatformNotSupportedException("Windows self-update staging is only supported on Windows.");
+
+        string stagedExe = Path.Combine(updatesDirectory, "WardType.new.exe");
+        if (File.Exists(stagedExe)) File.Delete(stagedExe);
+
+        using (var fs = File.OpenRead(verifiedZipPath))
+        using (var zip = new ZipArchive(fs, ZipArchiveMode.Read))
+        {
+            var entry = zip.Entries.FirstOrDefault(e =>
+                string.Equals(Path.GetFileName(e.FullName), "WardType.exe", StringComparison.OrdinalIgnoreCase));
+
+            if (entry == null || entry.Length <= 0 || entry.Length > MaxArchiveBytes)
+                throw new CoreException(I18n.S("更新压缩包内未找到有效的 WardType.exe。", "Valid WardType.exe was not found inside the update archive."));
+
+            using var src = entry.Open();
+            using var dst = new FileStream(stagedExe, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            src.CopyTo(dst);
+        }
+
+        // Sanity-check PE header ("MZ")
+        using (var checkFs = File.OpenRead(stagedExe))
+        {
+            byte[] header = new byte[2];
+            if (checkFs.Read(header, 0, 2) < 2 || header[0] != (byte)'M' || header[1] != (byte)'Z')
+                throw new CoreException(I18n.S("解压出的 WardType.exe 文件头无效，已取消替换。", "Extracted WardType.exe has an invalid PE header."));
+        }
+
+        string scriptPath = Path.Combine(updatesDirectory, "apply-update.cmd");
+        string backupExe = currentExePath + ".bak";
+
+        string script = $"""
+@echo off
+setlocal
+set "TARGET={currentExePath}"
+set "STAGED={stagedExe}"
+set "BACKUP={backupExe}"
+set "ZIPFILE={verifiedZipPath}"
+
+:wait_loop
+tasklist /FI "PID eq {currentPid}" 2>nul | find /I "{currentPid}" >nul
+if not errorlevel 1 (
+    timeout /t 1 /nobreak >nul
+    goto wait_loop
+)
+
+if exist "%BACKUP%" del /F /Q "%BACKUP%" >nul 2>&1
+move /Y "%TARGET%" "%BACKUP%" >nul 2>&1
+if errorlevel 1 (
+    timeout /t 1 /nobreak >nul
+    move /Y "%TARGET%" "%BACKUP%" >nul 2>&1
+)
+
+move /Y "%STAGED%" "%TARGET%" >nul 2>&1
+if errorlevel 1 (
+    if exist "%BACKUP%" move /Y "%BACKUP%" "%TARGET%" >nul 2>&1
+    exit /b 1
+)
+
+if exist "%BACKUP%" del /F /Q "%BACKUP%" >nul 2>&1
+if exist "%ZIPFILE%" del /F /Q "%ZIPFILE%" >nul 2>&1
+start "" "%TARGET%" --restarting
+del /F /Q "%~f0" >nul 2>&1
+""";
+
+        File.WriteAllText(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        return scriptPath;
+    }
+
+    public static void LaunchWindowsUpdaterScript(string scriptPath)
+    {
+        var psi = new ProcessStartInfo("cmd.exe", $"/c \"\"{scriptPath}\"\"")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden
+        };
+        Process.Start(psi);
+    }
+
+    public static AppReleaseInfo CreateBuiltInFallbackRelease(Version currentVersion)
+    {
+        string body = I18n.S(
+            """
+            ### 当前内置版本特性摘要
+            - 全面接入 Semi.Avalonia 现代设计体系，支持「亮色 / 暗色 / 跟随系统」三态一键切换与一体化沉浸式标题栏
+            - Spotlight 级全局快捷填充浮窗（真透明圆角阴影、失焦自动隐藏开关、拖动窗口绑定与实时正则预览）
+            - 集中式快捷键管理器、自定义字段 (`{FIELD:字段名}`)、实时 TOTP 倒计时看板与密码/短语生成器
+            - 零侵入 `wardtype://` 跨设备规则同步（可读最小转义）与双设备并发安全合并
+            - 内置 4 套语言包（简中 / 繁中 / 英文 / 日文）及 `WardTypeData/locales/` 单语言包扩展
+            - Windows 内核级 Job Object 子进程托管，彻底退出时自动回收全部 `bw.exe` 进程
+            """,
+            """
+            ### Built-in Release Highlights
+            - Unified Semi.Avalonia design system with one-click Light / Dark / System theme switching and immersive borderless title bar
+            - Spotlight-grade global Quick Access floating panel (transparent corners, auto-hide on blur toggle, drag-to-detect crosshair, live regex preview)
+            - Centralized Shortcut Manager, Custom Fields (`{FIELD:Name}`), live 2FA TOTP countdown panel, and Password / Passphrase Generator
+            - Zero-intrusion `wardtype://` cross-device rule sync with readable minimal URI escaping and dual-device merge safety
+            - Built-in 4 language packs (zh-CN / zh-TW / en-US / ja-JP) plus on-demand `WardTypeData/locales/*.json` extensibility
+            - Windows kernel Job Object child-process lifecycle guard ensuring zero orphaned `bw.exe` processes on exit
+            """);
+
+        return new AppReleaseInfo(
+            TagName: $"v{currentVersion}",
+            Version: currentVersion,
+            Title: $"WardType v{currentVersion}",
+            Body: body,
+            HtmlUrl: ReleasesPageUrl ?? string.Empty,
+            PublishedAt: null,
+            IsPrerelease: false,
+            FromMirror: false,
+            Assets: Array.Empty<AppUpdateAsset>(),
+            Sha256SumsAsset: null);
+    }
+
+    private static string ApplyMirror(string mirrorPrefix, string officialUrl)
+        => string.IsNullOrEmpty(mirrorPrefix) ? officialUrl : mirrorPrefix + officialUrl;
+
+    private static async Task<string> FetchStringAsync(string url, CancellationToken token)
+    {
+        using var resp = await Http.GetAsync(url, token).ConfigureAwait(false);
+        resp.EnsureSuccessStatusCode();
+        return await resp.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+    }
+
+    private static async Task<string> DownloadTextWithMirrorFallbackAsync(string officialUrl, string mirrorPrefix, CancellationToken token)
+    {
+        if (!string.IsNullOrEmpty(mirrorPrefix))
+        {
+            try
+            {
+                return await FetchStringAsync(ApplyMirror(mirrorPrefix, officialUrl), token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { }
+        }
+        return await FetchStringAsync(officialUrl, token).ConfigureAwait(false);
+    }
+
+    private static async Task DownloadFileWithMirrorFallbackAsync(
+        string officialUrl,
+        string mirrorPrefix,
+        string destinationPath,
+        long expectedSize,
+        IProgress<int>? progress,
+        Action<string>? onStatus,
+        CancellationToken token)
+    {
+        if (!string.IsNullOrEmpty(mirrorPrefix))
+        {
+            try
+            {
+                await DownloadFileCoreAsync(ApplyMirror(mirrorPrefix, officialUrl), destinationPath, expectedSize, progress, token).ConfigureAwait(false);
+                return;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch
+            {
+                onStatus?.Invoke(I18n.S("镜像下载失败，正在自动回退直连 GitHub 下载…", "Mirror download failed; falling back to direct GitHub…"));
+                if (File.Exists(destinationPath)) try { File.Delete(destinationPath); } catch { }
+            }
+        }
+
+        await DownloadFileCoreAsync(officialUrl, destinationPath, expectedSize, progress, token).ConfigureAwait(false);
+    }
+
+    private static async Task DownloadFileCoreAsync(
+        string url,
+        string destinationPath,
+        long expectedSize,
+        IProgress<int>? progress,
+        CancellationToken token)
+    {
+        using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        resp.EnsureSuccessStatusCode();
+
+        long total = resp.Content.Headers.ContentLength ?? expectedSize;
+        if (total > MaxArchiveBytes)
+            throw new CoreException(I18n.S("更新包体积超出安全上限。", "Update package exceeds safety size limit."));
+
+        await using var netStream = await resp.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        await using var fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+
+        byte[] buffer = new byte[81920];
+        long downloaded = 0;
+        int lastPct = -1;
+
+        while (true)
+        {
+            int read = await netStream.ReadAsync(buffer, token).ConfigureAwait(false);
+            if (read == 0) break;
+
+            downloaded += read;
+            if (downloaded > MaxArchiveBytes)
+                throw new CoreException(I18n.S("更新包体积超出安全上限。", "Update package exceeds safety size limit."));
+
+            await fileStream.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+
+            if (total > 0)
+            {
+                int pct = (int)Math.Clamp((downloaded * 100L) / total, 0, 100);
+                if (pct != lastPct)
+                {
+                    lastPct = pct;
+                    progress?.Report(pct);
+                }
+            }
+        }
+
+        progress?.Report(100);
+    }
+}

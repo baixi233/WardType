@@ -17,6 +17,7 @@ using WardType.Core.Models;
 using WardType.Core.Platform;
 using WardType.Core.Rules;
 using WardType.Core.Security;
+using WardType.Core.Updates;
 using WardType.Core.Vault;
 
 namespace WardType.App.Services;
@@ -49,11 +50,13 @@ public sealed class AppController : IDisposable
     private bool _hotkeyAvailable;
     private long _vaultDataVersion;
     private string _lastStatusMessage = string.Empty;
+    private AppUpdateCheckResult? _latestUpdateCheck;
 
     public event Action? StateChanged;
     public event Action<string>? StatusMessageChanged;
     public event Action? VaultLocked;
     public event Action? VaultDataReloaded;
+    public event Action? UpdateCheckChanged;
     public event Action? QuickAccessRequested;
 
     public AppController(PlatformServices? customPlatform = null, IVault? customVault = null, Preferences? customPreferences = null)
@@ -106,6 +109,8 @@ public sealed class AppController : IDisposable
     public bool IsUnlocked => _vault.Unlocked;
     public long VaultDataVersion => _vaultDataVersion;
     public string LastStatusMessage => _lastStatusMessage;
+    public AppUpdateCheckResult? LatestUpdateCheck => _latestUpdateCheck;
+    public bool HasAvailableUpdate => _latestUpdateCheck?.HasUpdate == true;
     public VaultStatus AccountStatus => _accountStatus;
     public string? CliPath => _cliPath;
     public Version? CoreVersion => _coreVersion;
@@ -245,6 +250,67 @@ public sealed class AppController : IDisposable
         Preferences.Save();
         UiPalette.ApplyTheme(Preferences.ThemeMode);
         StateChanged?.Invoke();
+    }
+
+    public async Task<AppUpdateCheckResult?> CheckForAppUpdatesAsync(bool silent = false, CancellationToken externalToken = default)
+    {
+        if (_disposed) return null;
+        try
+        {
+            var result = await AppUpdateManager.CheckForUpdatesAsync(
+                AppUpdateManager.GetCurrentVersion(),
+                Preferences.GitHubMirror,
+                silent ? null : msg => Dispatcher.UIThread.Post(() => ReportStatus(msg)),
+                externalToken);
+
+            _latestUpdateCheck = result;
+            Preferences.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
+            try { Preferences.Save(); } catch { }
+
+            if (!silent)
+            {
+                if (result.HasUpdate && result.LatestRelease != null)
+                {
+                    ReportStatus(I18n.Format(
+                        "发现 WardType 新版本 v{0}（当前 v{1}）。",
+                        "New WardType update available: v{0} (current v{1}).",
+                        result.LatestRelease.Version,
+                        result.CurrentVersion));
+                }
+                else
+                {
+                    ReportStatus(I18n.Format(
+                        "WardType v{0} 已是最新版本。",
+                        "WardType v{0} is up to date.",
+                        result.CurrentVersion));
+                }
+            }
+
+            Dispatcher.UIThread.Post(() => UpdateCheckChanged?.Invoke());
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            if (!silent)
+                ReportStatus(I18n.Format("检查更新失败：{0}", "Update check failed: {0}", ex.Message));
+            return null;
+        }
+    }
+
+    public async Task TrySilentStartupUpdateCheckAsync()
+    {
+        if (_disposed || !Preferences.AutoCheckUpdates || !Preferences.IsRunningStandaloneExecutable)
+            return;
+
+        if (Preferences.LastUpdateCheckUtc.HasValue &&
+            (DateTimeOffset.UtcNow - Preferences.LastUpdateCheckUtc.Value) < TimeSpan.FromHours(24))
+            return;
+
+        await CheckForAppUpdatesAsync(silent: true);
     }
 
     public string BuildRedactedDiagnosticReport()

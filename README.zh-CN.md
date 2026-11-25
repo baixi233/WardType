@@ -50,9 +50,12 @@
 - **🛡️ 现代桌面框架兼容与输入安全防线**
   - 完美兼容 **Electron / Tauri / WPF / Qt / Avalonia** 等单窗口句柄（Single-HWND）渲染应用的 `Tab` 焦点跳转；支持可调单字符输入间隔防丢字。
   - 输入前等待修饰键释放并二次复核窗口焦点；**输入期间一旦检测到用户点击鼠标、按 `Esc` 或物理按键干预，立即中止填充**；自动识别管理员权限（UIPI 隔离）窗口，支持安全复制或按需一键提权重启。
-- **🧰 内置实时 2FA 看板、密码/短语生成器、深浅主题与核心管理器**
-  - 主界面内置 30 秒实时倒计时的 RFC 6238 TOTP / Steam Guard 动态验证码看板、独立**密码与随机短语 (Passphrase) 生成器**、**跟随系统 / 浅色 / 深色** 主题切换、Windows 开机静默托盘自启、单实例二次点击唤醒与脱敏诊断报告导出。
+- **🧰 内置实时 2FA 看板、密码/短语生成器、Semi.Avalonia 主题与核心管理器**
+  - 全应用基于 **Semi.Avalonia** 统一视觉体系，支持顶部快捷切换 **跟随系统 / 浅色 / 深色** 主题，内置 30 秒实时倒计时的 RFC 6238 TOTP / Steam Guard 动态验证码看板、独立**密码与随机短语 (Passphrase) 生成器**、Windows 开机静默托盘自启、单实例二次点击唤醒与脱敏诊断报告导出。
   - 应用内支持配置 GitHub HTTPS 加速前缀（失败自动回退直连），一键下载、切换官方 `bw` 核心，强制校验压缩包字节大小、SHA-256 摘要及 Windows `Bitwarden Inc.` Authenticode 数字签名。
+- **⬆️ 内置软件自更新与多版本更新日志（关于与更新）**
+  - 直接查询公开 GitHub Releases（支持可选启动静默检查，每 24 小时最多一次、零遥测，发现新版仅在侧栏展示轻提示徽章），与「核心管理」共用同一份全局 GitHub HTTPS 加速前缀（归属「偏好设置」，并在核心管理与关于页支持原地一键配置，失败自动回退直连）。
+  - 安装前强制核验文件字节大小与 SHA-256 摘要（支持 `SHA256SUMS.txt` 与 GitHub 官方 digest）；Windows 端自动备份旧版执行原子替换并重启（失败自动回滚），macOS 端自动在 Finder 中打开已校验的 `.dmg`/`.zip` 安装包，并内置多版本格式化 Markdown 更新日志浏览器。
 - **🌐 可扩展单语言包国际化 (`WardTypeData/locales/*.json`)**
   - 默认自动跟随当前系统语言（`auto`），内置 **简体中文 (`zh-CN`)**、**繁體中文 (`zh-TW`)**、**English (`en-US`)** 与 **日本語 (`ja-JP`)** 四套常用单语言包，可在偏好设置中即时热切换（主窗口、弹窗与系统托盘菜单无需重启立即刷新）。
   - 默认 4 套语言纯内嵌于 `WardType.exe`，启动时不自动创建 `WardTypeData/locales/` 目录；有需要时可按需放入外部 `.json` 语言包（如 `de-DE.json`、`fr-FR.json`、`ko-KR.json`，也支持局部或完整覆写内置 4 种语言）到 `WardTypeData/locales/` 并点击「刷新语言包」即刻生效。
@@ -67,6 +70,9 @@
 | Spotlight 全局快捷填充面板 | 拖动窗口探测与规则实时预览器 |
 | :---: | :---: |
 | ![快捷填充面板](docs/images/quick-access.png) | ![规则编辑器](docs/images/rule-editor.png) |
+
+### 关于、SHA-256 自更新与多版本更新日志
+![关于与更新](docs/images/about-updates.png)
 
 ---
 

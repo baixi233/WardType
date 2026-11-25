@@ -27,7 +27,7 @@ namespace WardType.App.Views;
 /// 2. Official Bitwarden CLI Core Manager (GitHub release feed, HTTPS mirror routing, SHA-256 &amp; Authenticode check)
 /// 3. Preferences &amp; Security (single-language pack i18n switcher, interactive hotkey recorder, Quick PIN / Windows Hello enrollment, Auto-Type tuning)
 /// </summary>
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     private readonly AppController _controller;
     private readonly DispatcherTimer _totpTimer;
@@ -51,18 +51,22 @@ public sealed class MainWindow : Window
     private readonly TextBlock _navShortcutsLabel;
     private readonly Button _navSettingsBtn;
     private readonly TextBlock _navSettingsLabel;
+    private readonly Button _navAboutBtn;
+    private readonly TextBlock _navAboutLabel;
+    private readonly Label _navAboutBadge;
     private readonly Button _navGeneratorBtn;
     private readonly TextBlock _navGeneratorLabel;
     private readonly TextBlock _railBottomTitle;
     private readonly TextBlock _railHotkeyLabel;
     private readonly TextBlock _railChangeHotkeyLabel;
-    private int _activePageIndex; // 0=Vault, 1=Core, 2=Shortcuts, 3=Settings
+    private int _activePageIndex; // 0=Vault, 1=Core, 2=Shortcuts, 3=Settings, 4=About
 
     // Pages & Integrated Title Bar
     private readonly Grid _vaultPage;
     private readonly ScrollViewer _corePage;
     private readonly ScrollViewer _shortcutsPage;
     private readonly ScrollViewer _settingsPage;
+    private readonly ScrollViewer _aboutPage;
     private readonly TextBlock _topBarBreadcrumb;
     private readonly RadioButton _themeLightRadio;
     private readonly RadioButton _themeDarkRadio;
@@ -104,12 +108,12 @@ public sealed class MainWindow : Window
     // Core Page Controls
     private TextBlock _coreActiveLabel = null!;
     private TextBlock _corePathLabel = null!;
+    private TextBlock? _coreMirrorStatusText;
     private ComboBox _installedCoresCombo = null!;
     private Button _switchCoreBtn = null!;
     private ComboBox _remoteReleasesCombo = null!;
     private Button _fetchReleasesBtn = null!;
     private Button _installReleaseBtn = null!;
-    private TextBox _mirrorUrlBox = null!;
     private ProgressBar _coreProgressBar = null!;
     private Button _cancelCoreTransferBtn = null!;
     private CancellationTokenSource? _coreTransferCts;
@@ -144,6 +148,7 @@ public sealed class MainWindow : Window
     private ToggleSwitch _autoSubmitCheck = null!;
     private ToggleSwitch _copyTotpAfterFillCheck = null!;
     private TextBox _serverUrlBox = null!;
+    private TextBox _mirrorUrlBox = null!;
     private Button _logoutAccountBtn = null!;
 
     public MainWindow(AppController controller)
@@ -181,6 +186,9 @@ public sealed class MainWindow : Window
             out _navShortcutsLabel,
             out _navSettingsBtn,
             out _navSettingsLabel,
+            out _navAboutBtn,
+            out _navAboutLabel,
+            out _navAboutBadge,
             out _navGeneratorBtn,
             out _navGeneratorLabel,
             out _railBottomTitle,
@@ -216,6 +224,7 @@ public sealed class MainWindow : Window
         _corePage = BuildCoreManagerPage();
         _shortcutsPage = BuildShortcutsPage();
         _settingsPage = BuildSettingsPage();
+        _aboutPage = BuildAboutPage();
 
         _footerStatusText = new TextBlock
         {
@@ -397,7 +406,7 @@ public sealed class MainWindow : Window
             RowDefinitions = new RowDefinitions("Auto,*,Auto")
         };
         Grid.SetRow(topChromeBar, 0);
-        var pagesHost = new Panel { Children = { _vaultPage, _corePage, _shortcutsPage, _settingsPage } };
+        var pagesHost = new Panel { Children = { _vaultPage, _corePage, _shortcutsPage, _settingsPage, _aboutPage } };
         Grid.SetRow(pagesHost, 1);
         Grid.SetRow(footerBar, 2);
         rightWorkspace.Children.Add(topChromeBar);
@@ -434,6 +443,7 @@ public sealed class MainWindow : Window
                 _loadingStatusSubtitle.Text = msg;
         };
         _controller.VaultLocked += OnVaultLocked;
+        _controller.UpdateCheckChanged += RefreshAboutPage;
         _controller.QuickAccessRequested += ShowOrActivateQuickAccess;
         I18n.LanguageChanged += OnLanguageChanged;
 
@@ -455,6 +465,7 @@ public sealed class MainWindow : Window
             RefreshShortcutsPage();
             RefreshSettingsControls();
             await _controller.InitializeStatusAsync();
+            _ = _controller.TrySilentStartupUpdateCheckAsync();
         };
 
         Closing += (_, e) =>
@@ -475,6 +486,8 @@ public sealed class MainWindow : Window
     public void RequestRealExit()
     {
         _allowRealClose = true;
+        _appUpdateCts?.Cancel();
+        _controller.UpdateCheckChanged -= RefreshAboutPage;
         I18n.LanguageChanged -= OnLanguageChanged;
         _totpTimer.Stop();
         _activeQuickAccess?.Close();
@@ -542,6 +555,9 @@ public sealed class MainWindow : Window
         out TextBlock navShortcutsLabel,
         out Button navSettings,
         out TextBlock navSettingsLabel,
+        out Button navAbout,
+        out TextBlock navAboutLabel,
+        out Label navAboutBadge,
         out Button navGenerator,
         out TextBlock navGeneratorLabel,
         out TextBlock bottomTitle,
@@ -679,6 +695,9 @@ public sealed class MainWindow : Window
         navCore = CreateRailNavButton(I18n.S("核心管理", "Core CLI"), UiIcons.Cpu, () => SwitchPage(1), out navCoreLabel);
         navShortcuts = CreateRailNavButton(I18n.S("快捷键", "Shortcuts"), UiIcons.Keyboard, () => SwitchPage(2), out navShortcutsLabel);
         navSettings = CreateRailNavButton(I18n.S("偏好设置", "Settings"), UiIcons.Settings, () => SwitchPage(3), out navSettingsLabel);
+        navAboutBadge = UiControls.SemiTag("New", "Green", 10);
+        navAboutBadge.IsVisible = false;
+        navAbout = CreateRailNavButton(I18n.S("关于与更新", "About & Updates"), UiIcons.Info, () => SwitchPage(4), out navAboutLabel, navAboutBadge);
         navGenerator = CreateRailNavButton(I18n.S("密码生成器", "Password Generator"), UiIcons.Sparkles, async () => await OpenPasswordGeneratorAsync(), out navGeneratorLabel);
 
         bottomTitle = new TextBlock { Text = I18n.S("全局快捷填充", "Global Auto-Type"), FontSize = 11, Foreground = UiPalette.RailTextMuted };
@@ -732,7 +751,7 @@ public sealed class MainWindow : Window
         };
         Grid.SetRow(brandRow, 0);
         Grid.SetRow(statusCard, 1);
-        var navStack = new StackPanel { Spacing = 4, Children = { navVault, navCore, navShortcuts, navSettings, new Border { Height = 1, Background = UiPalette.RailBorder, Margin = new Thickness(6, 6) }, navGenerator } };
+        var navStack = new StackPanel { Spacing = 4, Children = { navVault, navCore, navShortcuts, navSettings, navAbout, new Border { Height = 1, Background = UiPalette.RailBorder, Margin = new Thickness(6, 6) }, navGenerator } };
         Grid.SetRow(navStack, 2);
         Grid.SetRow(bottomCard, 3);
         railGrid.Children.Add(brandRow);
@@ -795,7 +814,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private static Button CreateRailNavButton(string text, string iconData, Action onClick, out TextBlock labelControl)
+    private static Button CreateRailNavButton(string text, string iconData, Action onClick, out TextBlock labelControl, Control? trailingBadge = null)
     {
         var icon = UiIcons.Create(iconData, 16);
         labelControl = new TextBlock
@@ -806,19 +825,35 @@ public sealed class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        var btn = new Button
+        Control content;
+        if (trailingBadge != null)
         {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(12, 9),
-            Cursor = new Cursor(StandardCursorType.Hand),
-            Content = new StackPanel
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,10,*,Auto") };
+            grid.Children.Add(icon);
+            Grid.SetColumn(labelControl, 2);
+            grid.Children.Add(labelControl);
+            Grid.SetColumn(trailingBadge, 3);
+            grid.Children.Add(trailingBadge);
+            content = grid;
+        }
+        else
+        {
+            content = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 10,
                 Children = { icon, labelControl }
-            }
+            };
+        }
+
+        var btn = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 9),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = content
         };
         UiControls.WithSemiTheme(btn, "BorderlessButton");
         btn.Classes.Add("Tertiary");
@@ -848,6 +883,8 @@ public sealed class MainWindow : Window
 
         var segmentedTrack = UiControls.WithSemiTheme(new Border
         {
+            Margin = new Thickness(0, 0, 8, 4),
+            VerticalAlignment = VerticalAlignment.Center,
             Child = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -855,16 +892,16 @@ public sealed class MainWindow : Window
             }
         }, "RadioButtonGroupBorder");
 
-        var filterRow = new Grid
+        _folderFilterCombo.HorizontalAlignment = HorizontalAlignment.Left;
+        _folderFilterCombo.VerticalAlignment = VerticalAlignment.Center;
+        _folderFilterCombo.Margin = new Thickness(0, 0, 0, 4);
+
+        var filterRow = new WrapPanel
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,8,*"),
-            VerticalAlignment = VerticalAlignment.Center
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { segmentedTrack, _folderFilterCombo }
         };
-        Grid.SetColumn(segmentedTrack, 0);
-        Grid.SetColumn(_folderFilterCombo, 2);
-        _folderFilterCombo.HorizontalAlignment = HorizontalAlignment.Stretch;
-        filterRow.Children.Add(segmentedTrack);
-        filterRow.Children.Add(_folderFilterCombo);
 
         _entriesListBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LoginSummary>(BuildMasterListRow);
 
@@ -914,7 +951,7 @@ public sealed class MainWindow : Window
 
         var split = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("328,*")
+            ColumnDefinitions = new ColumnDefinitions("356,*")
         };
         Grid.SetColumn(masterPane, 0);
         Grid.SetColumn(_inspectorHost, 1);
@@ -1888,40 +1925,8 @@ public sealed class MainWindow : Window
         });
         Grid.SetColumn((Control)((Grid)((StackPanel)installedCard.Child!).Children[0]).Children[1], 1);
 
-        // GitHub Download & Mirror Card
-        _mirrorUrlBox = new TextBox
-        {
-            Text = _controller.Preferences.GitHubMirror,
-            Watermark = I18n.S(
-                "例如 https://proxy.example.com/ （留空则直连 GitHub，查询失败自动回退直连）",
-                "e.g. https://proxy.example.com/ (leave blank for direct GitHub; auto-falls back on error)"),
-            Height = 36,
-            CornerRadius = new CornerRadius(8)
-        };
-        var saveMirrorBtn = UiControls.ActionButton(I18n.S("保存前缀", "Save Mirror"));
-        saveMirrorBtn.Click += (_, _) =>
-        {
-            try
-            {
-                string norm = CoreManager.NormalizeMirror(_mirrorUrlBox.Text);
-                _controller.Preferences.GitHubMirror = norm;
-                _controller.Preferences.Save();
-                _mirrorUrlBox.Text = norm;
-                _footerStatusText.Text = string.IsNullOrEmpty(norm)
-                    ? I18n.S("已设为直连 GitHub。", "Configured for direct GitHub connection.")
-                    : I18n.Format("已保存加速前缀：{0}", "Saved mirror prefix: {0}", norm);
-            }
-            catch (CoreException ex)
-            {
-                _footerStatusText.Text = ex.Message;
-            }
-        };
-
-        var mirrorGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
-        Grid.SetColumn(_mirrorUrlBox, 0);
-        Grid.SetColumn(saveMirrorBtn, 2);
-        mirrorGrid.Children.Add(_mirrorUrlBox);
-        mirrorGrid.Children.Add(saveMirrorBtn);
+        // GitHub Download & Mirror Channel Strip (managed globally in Settings or via quick modal)
+        var coreMirrorStrip = BuildGitHubMirrorChannelStrip(out _coreMirrorStatusText);
 
         _remoteReleasesCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 36 };
         _fetchReleasesBtn = UiControls.ActionButton(I18n.S("获取版本列表", "Fetch Releases"), UiIcons.Refresh);
@@ -1963,8 +1968,7 @@ public sealed class MainWindow : Window
                     Foreground = UiPalette.InkMuted,
                     TextWrapping = TextWrapping.Wrap
                 },
-                UiControls.SectionLabel(I18n.S("GitHub HTTPS 加速前缀（可选）", "GitHub HTTPS Mirror Prefix (Optional)")),
-                mirrorGrid,
+                coreMirrorStrip,
                 UiControls.SectionLabel(I18n.S("可下载的官方 CLI 稳定版本", "Available Official Stable CLI Releases")),
                 releaseRow,
                 progressRow
@@ -2021,16 +2025,14 @@ public sealed class MainWindow : Window
             _installedCoresCombo.SelectedIndex = idx >= 0 ? idx : 0;
         }
         _installReleaseBtn.IsEnabled = _remoteReleasesCombo.SelectedItem is CoreRelease;
+        RefreshGitHubMirrorDisplays();
     }
 
     private async Task FetchRemoteReleasesAsync()
     {
         await _controller.RunExclusiveAsync(async token =>
         {
-            string mirror = CoreManager.NormalizeMirror(_mirrorUrlBox.Text);
-            _controller.Preferences.GitHubMirror = mirror;
-            _controller.Preferences.Save();
-            _mirrorUrlBox.Text = mirror;
+            string mirror = CoreManager.NormalizeMirror(_controller.Preferences.GitHubMirror);
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
             _coreTransferCts = cts;
@@ -2069,9 +2071,7 @@ public sealed class MainWindow : Window
 
         await _controller.RunExclusiveAsync(async token =>
         {
-            string mirror = CoreManager.NormalizeMirror(_mirrorUrlBox.Text);
-            _controller.Preferences.GitHubMirror = mirror;
-            _controller.Preferences.Save();
+            string mirror = CoreManager.NormalizeMirror(_controller.Preferences.GitHubMirror);
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
             _coreTransferCts = cts;
@@ -2907,6 +2907,15 @@ public sealed class MainWindow : Window
         _autoSubmitCheck = new ToggleSwitch();
         _copyTotpAfterFillCheck = new ToggleSwitch();
         _serverUrlBox = new TextBox { Watermark = "https://vault.bitwarden.com", Height = 36, CornerRadius = new CornerRadius(8) };
+        _mirrorUrlBox = new TextBox
+        {
+            Watermark = I18n.S(
+                "例如 https://proxy.example.com/ （留空则直连 GitHub，查询失败自动回退直连）",
+                "e.g. https://proxy.example.com/ (leave blank for direct GitHub; auto-falls back on error)"),
+            Height = 36,
+            CornerRadius = new CornerRadius(8)
+        };
+        _mirrorUrlBox.Classes.Add("clearButton");
 
         var elevateSelfBtn = UiControls.ActionButton(
             StartupAndElevationService.IsRunningAsAdministrator
@@ -2983,12 +2992,46 @@ public sealed class MainWindow : Window
             Children = { elevateSelfBtn, macAccessibilityBtn, copyDiagBtn }
         };
 
+        var saveMirrorBtn = UiControls.ActionButton(I18n.S("保存", "Save"));
+        void SaveMirrorInline()
+        {
+            try
+            {
+                string norm = CoreManager.NormalizeMirror(_mirrorUrlBox.Text);
+                _controller.Preferences.GitHubMirror = norm;
+                _controller.Preferences.Save();
+                RefreshGitHubMirrorDisplays();
+                _footerStatusText.Text = string.IsNullOrEmpty(norm)
+                    ? I18n.S("已设为直连 GitHub。", "Configured for direct GitHub connection.")
+                    : I18n.Format("已保存全局加速前缀：{0}", "Saved global mirror prefix: {0}", norm);
+            }
+            catch (CoreException ex)
+            {
+                _footerStatusText.Text = ex.Message;
+            }
+        }
+        saveMirrorBtn.Click += (_, _) => SaveMirrorInline();
+        _mirrorUrlBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                SaveMirrorInline();
+                e.Handled = true;
+            }
+        };
+
+        var mirrorRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
+        Grid.SetColumn(_mirrorUrlBox, 0);
+        Grid.SetColumn(saveMirrorBtn, 2);
+        mirrorRow.Children.Add(_mirrorUrlBox);
+        mirrorRow.Children.Add(saveMirrorBtn);
+
         var behaviorCard = UiControls.Card(new StackPanel
         {
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = I18n.S("Auto-Type 行为与服务器", "Auto-Type Behavior & Server"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                new TextBlock { Text = I18n.S("Auto-Type 行为、服务器与网络", "Auto-Type Behavior, Server & Network"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 timingGrid,
                 new Border { Height = 1, Background = UiPalette.BorderSubtle },
                 UiControls.SettingToggleRow(
@@ -3010,6 +3053,14 @@ public sealed class MainWindow : Window
                     {
                         UiControls.SectionLabel(I18n.S("Bitwarden 服务器地址（官方云 US / EU 或自建 Vaultwarden HTTPS 地址）", "Bitwarden Server URL (Official US / EU Cloud or self-hosted Vaultwarden HTTPS URL)")),
                         _serverUrlBox
+                    }
+                },
+                new StackPanel
+                {
+                    Children =
+                    {
+                        UiControls.SectionLabel(I18n.S("GitHub HTTPS 加速前缀（可选，全局应用于核心下载与软件更新）", "GitHub HTTPS Mirror Prefix (Optional, shared by Core CLI & App Updates)")),
+                        mirrorRow
                     }
                 },
                 utilityRow,
@@ -3139,7 +3190,9 @@ public sealed class MainWindow : Window
         _autoSubmitCheck.IsChecked = p.AutoSubmitEnter;
         _copyTotpAfterFillCheck.IsChecked = p.CopyTotpAfterAutofill;
         _serverUrlBox.Text = p.Server;
+        _mirrorUrlBox.Text = p.GitHubMirror;
         _logoutAccountBtn.IsEnabled = _controller.AccountStatus == VaultStatus.SignedIn && !_controller.IsBusy;
+        RefreshGitHubMirrorDisplays();
     }
 
     private async Task SaveSettingsPageAsync()
@@ -3155,6 +3208,17 @@ public sealed class MainWindow : Window
             return;
         }
 
+        string normalizedMirror;
+        try
+        {
+            normalizedMirror = CoreManager.NormalizeMirror(_mirrorUrlBox.Text);
+        }
+        catch (CoreException ex)
+        {
+            _footerStatusText.Text = ex.Message;
+            return;
+        }
+
         var p = _controller.Preferences;
         bool serverChanged = !string.Equals(p.Server, serverCandidate, StringComparison.OrdinalIgnoreCase);
 
@@ -3165,6 +3229,7 @@ public sealed class MainWindow : Window
         }
 
         p.Server = serverCandidate;
+        p.GitHubMirror = normalizedMirror;
         p.AutoLockMinutes = _autoLockCombo.SelectedIndex switch
         {
             0 => 1,
@@ -3188,6 +3253,7 @@ public sealed class MainWindow : Window
         p.AutoSubmitEnter = _autoSubmitCheck.IsChecked == true;
         p.CopyTotpAfterAutofill = _copyTotpAfterFillCheck.IsChecked == true;
         p.Save();
+        RefreshGitHubMirrorDisplays();
 
         _controller.RebuildVaultForSettings();
         if (serverChanged && !string.IsNullOrEmpty(_controller.CliPath))
@@ -3196,6 +3262,168 @@ public sealed class MainWindow : Window
         }
 
         _footerStatusText.Text = I18n.S("偏好设置已保存并立即生效。", "Settings saved and applied immediately.");
+    }
+
+    private Border BuildGitHubMirrorChannelStrip(out TextBlock statusText)
+    {
+        statusText = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = UiPalette.InkSecondary,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap
+        };
+
+        var configBtn = UiControls.ActionButton(
+            I18n.S("配置加速…", "Configure Mirror…"),
+            padding: new Thickness(10, 5));
+        configBtn.Click += async (_, _) => await OpenGitHubMirrorDialogAsync();
+
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,12,Auto")
+        };
+        Grid.SetColumn(statusText, 0);
+        Grid.SetColumn(configBtn, 2);
+        grid.Children.Add(statusText);
+        grid.Children.Add(configBtn);
+
+        return new Border
+        {
+            Background = UiPalette.SubtleSurfaceBg,
+            BorderBrush = UiPalette.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 8),
+            Child = grid
+        };
+    }
+
+    private void RefreshGitHubMirrorDisplays()
+    {
+        string mirror = _controller.Preferences.GitHubMirror ?? string.Empty;
+        string display = string.IsNullOrEmpty(mirror)
+            ? I18n.S("GitHub 通道：直连 GitHub（网络受限时可点击右侧配置加速前缀）", "GitHub Route: Direct GitHub (click Configure Mirror if needed)")
+            : I18n.Format("GitHub 通道：{0}（失败自动回退直连）", "GitHub Route: {0} (auto-falls back to direct)", mirror);
+
+        if (_coreMirrorStatusText != null)
+            _coreMirrorStatusText.Text = display;
+        if (_aboutMirrorStatusText != null)
+            _aboutMirrorStatusText.Text = display;
+        if (_mirrorUrlBox != null && !string.Equals(_mirrorUrlBox.Text, mirror, StringComparison.Ordinal))
+            _mirrorUrlBox.Text = mirror;
+    }
+
+    private async Task OpenGitHubMirrorDialogAsync()
+    {
+        var inputBox = new TextBox
+        {
+            Text = _controller.Preferences.GitHubMirror,
+            Watermark = I18n.S(
+                "例如 https://proxy.example.com/ （留空则直连 GitHub）",
+                "e.g. https://proxy.example.com/ (leave blank for direct GitHub)"),
+            Height = 36,
+            CornerRadius = new CornerRadius(8)
+        };
+        inputBox.Classes.Add("clearButton");
+
+        var errorText = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = UiPalette.DangerText,
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = false
+        };
+
+        var resetDirectBtn = UiControls.ActionButton(I18n.S("恢复直连", "Use Direct"));
+        UiControls.WithSemiTheme(resetDirectBtn, "BorderlessButton");
+        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
+        var saveBtn = UiControls.ActionButton(I18n.S("保存", "Save"), primary: true);
+
+        var footerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,8,Auto") };
+        Grid.SetColumn(resetDirectBtn, 0);
+        Grid.SetColumn(cancelBtn, 2);
+        Grid.SetColumn(saveBtn, 4);
+        footerGrid.Children.Add(resetDirectBtn);
+        footerGrid.Children.Add(cancelBtn);
+        footerGrid.Children.Add(saveBtn);
+
+        var dlg = new Window
+        {
+            Title = I18n.S("配置 GitHub HTTPS 加速前缀", "Configure GitHub HTTPS Mirror"),
+            Icon = UiPalette.CreateBrandWindowIcon(),
+            Width = 500,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = UiPalette.CanvasBg,
+            Content = new Border
+            {
+                Padding = new Thickness(22, 18),
+                Child = new StackPanel
+                {
+                    Spacing = 12,
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = I18n.S("配置 GitHub HTTPS 加速前缀", "Configure GitHub HTTPS Mirror"),
+                            FontSize = 16,
+                            FontWeight = FontWeight.Bold,
+                            Foreground = UiPalette.InkPrimary
+                        },
+                        new TextBlock
+                        {
+                            Text = I18n.S(
+                                "全局同步应用于「核心管理」与「关于与更新」（等同于偏好设置中的同名配置）。留空则直连 GitHub；若加速节点超时或不可用，系统会自动回退直连。",
+                                "Shared globally by both Core CLI and About & Updates (synced with Settings). Leave blank for direct GitHub; failed mirror requests automatically fall back to direct."),
+                            FontSize = 12,
+                            Foreground = UiPalette.InkMuted,
+                            TextWrapping = TextWrapping.Wrap
+                        },
+                        inputBox,
+                        errorText,
+                        footerGrid
+                    }
+                }
+            }
+        };
+
+        void ApplyAndClose(string? rawValue)
+        {
+            try
+            {
+                string norm = CoreManager.NormalizeMirror(rawValue);
+                _controller.Preferences.GitHubMirror = norm;
+                _controller.Preferences.Save();
+                RefreshGitHubMirrorDisplays();
+                _footerStatusText.Text = string.IsNullOrEmpty(norm)
+                    ? I18n.S("已设为直连 GitHub。", "Configured for direct GitHub connection.")
+                    : I18n.Format("已保存全局加速前缀：{0}", "Saved global mirror prefix: {0}", norm);
+                dlg.Close();
+            }
+            catch (CoreException ex)
+            {
+                errorText.Text = ex.Message;
+                errorText.IsVisible = true;
+            }
+        }
+
+        resetDirectBtn.Click += (_, _) => ApplyAndClose(string.Empty);
+        cancelBtn.Click += (_, _) => dlg.Close();
+        saveBtn.Click += (_, _) => ApplyAndClose(inputBox.Text);
+        dlg.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { dlg.Close(); e.Handled = true; }
+            else if (e.Key == Key.Enter) { ApplyAndClose(inputBox.Text); e.Handled = true; }
+        };
+        dlg.Opened += (_, _) =>
+        {
+            inputBox.Focus();
+            inputBox.SelectAll();
+        };
+
+        await dlg.ShowDialog(this);
     }
 
     private void OnLanguageChanged()
@@ -3210,6 +3438,7 @@ public sealed class MainWindow : Window
         _navCoreLabel.Text = I18n.S("核心管理", "Core CLI");
         _navShortcutsLabel.Text = I18n.S("快捷键", "Shortcuts");
         _navSettingsLabel.Text = I18n.S("偏好设置", "Settings");
+        _navAboutLabel.Text = I18n.S("关于与更新", "About & Updates");
         _navGeneratorLabel.Text = I18n.S("密码生成器", "Password Generator");
         _railBottomTitle.Text = I18n.S("全局快捷填充", "Global Auto-Type");
         _railChangeHotkeyLabel.Text = I18n.S("修改快捷键 →", "Change shortcut →");
@@ -3220,6 +3449,7 @@ public sealed class MainWindow : Window
             1 => I18n.S("核心管理", "Core CLI"),
             2 => I18n.S("快捷键管理", "Shortcut Manager"),
             3 => I18n.S("偏好设置", "Settings"),
+            4 => I18n.S("关于与更新", "About & Updates"),
             _ => I18n.S("保管库", "Vault")
         };
         _vaultMasterHeaderTitle.Text = I18n.S("登录条目", "Logins");
@@ -3239,10 +3469,11 @@ public sealed class MainWindow : Window
         // Force master ListBox item templates to re-render badges
         _entriesListBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LoginSummary>(BuildMasterListRow);
 
-        // 3. Re-populate Core Manager, Shortcuts & Settings pages
+        // 3. Re-populate Core Manager, Shortcuts, Settings & About pages
         PopulateCoreManagerPage(_corePage);
         PopulateShortcutsPage(_shortcutsPage);
         PopulateSettingsPage(_settingsPage);
+        PopulateAboutPage(_aboutPage);
 
         // 4. Refresh live state across all panes
         OnControllerStateChanged();
@@ -3372,6 +3603,7 @@ public sealed class MainWindow : Window
         _corePage.IsVisible = index == 1;
         _shortcutsPage.IsVisible = index == 2;
         _settingsPage.IsVisible = index == 3;
+        _aboutPage.IsVisible = index == 4;
 
         static void SetRailNavActive(Button btn, TextBlock label, bool active)
         {
@@ -3392,18 +3624,21 @@ public sealed class MainWindow : Window
         SetRailNavActive(_navCoreBtn, _navCoreLabel, index == 1);
         SetRailNavActive(_navShortcutsBtn, _navShortcutsLabel, index == 2);
         SetRailNavActive(_navSettingsBtn, _navSettingsLabel, index == 3);
+        SetRailNavActive(_navAboutBtn, _navAboutLabel, index == 4);
 
         _topBarBreadcrumb.Text = index switch
         {
             1 => I18n.S("核心管理", "Core CLI"),
             2 => I18n.S("快捷键管理", "Shortcut Manager"),
             3 => I18n.S("偏好设置", "Settings"),
+            4 => I18n.S("关于与更新", "About & Updates"),
             _ => I18n.S("保管库", "Vault")
         };
 
         if (index == 1) RefreshCoreLists();
         if (index == 2) RefreshShortcutsPage();
         if (index == 3) RefreshSettingsControls();
+        if (index == 4) RefreshAboutPage();
     }
 
     private async Task PrimaryAccountOrUnlockActionAsync()

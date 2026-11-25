@@ -17,3 +17,4 @@
 
 ## 4. 构建与验证
 - 源码或界面修改后，使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64 -OutputDirectory bin` 运行全套单元测试（含无头 UI 渲染测试）并生成最新可执行文件。
+- 打包前若检测到 `bin\WardType.exe` 仍在运行，直接先终止该 `WardType.exe` 进程及其附带的 `bin\WardTypeData\` 下 `bw.exe` 进程，随后直接覆盖打包，无需等待用户手动退出。

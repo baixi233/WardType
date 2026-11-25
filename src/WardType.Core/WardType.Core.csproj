@@ -9,5 +9,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="WardType.Tests" />
+    <AssemblyMetadata Include="UpdateRepository" Value="$(WardTypeUpdateRepository)" />
   </ItemGroup>
 </Project>

@@ -1016,6 +1016,65 @@ public static class I18n
             "サーバーとアカウント接続情報を暗号化して保存（ロック解除時は引き続きマスターパスワードまたは PIN が必要）");
         Seed("尚未登录 Bitwarden 账号", "Not Signed In to Bitwarden", "Bitwarden アカウントに未ログイン");
         Seed("输入密码…", "Enter secret…", "パスワードを入力…");
+
+        // About, Self-Update & Changelog
+        Seed("关于与更新", "About & Updates", "バージョン情報と更新");
+        Seed("检查更新", "Check for Updates", "更新を確認");
+        Seed("GitHub 仓库", "GitHub Repo", "GitHub リポジトリ");
+        Seed("反馈问题", "Report Issue", "問題を報告");
+        Seed("打开数据目录", "Open Data Folder", "データフォルダを開く");
+        Seed("独立版", "Standalone", "スタンドアロン版");
+        Seed("便携版", "Portable", "ポータブル版");
+        Seed("桌面应用", "Desktop App", "デスクトップアプリ");
+        Seed("面向 Bitwarden 与 Vaultwarden 的轻量桌面客户端与 Auto-Type 快捷填充工具（零遥测、端到端加密同步）。",
+            "Lightweight, zero-telemetry desktop client and Auto-Type companion for Bitwarden and Vaultwarden.",
+            "Bitwarden / Vaultwarden 向けの軽量・ゼロテレメトリなデスクトップクライアント＆ 自動入力ツール。");
+        Seed("启动时静默检查更新", "Check for Updates Silently on Startup", "起動時にバックグラウンドで更新を確認");
+        Seed("每 24 小时最多查询一次公开 GitHub Releases（复用加速前缀、零遥测，发现新版仅在侧栏轻提示）",
+            "Checks public GitHub Releases at most once every 24h (reuses mirror prefix, zero telemetry; sidebar badge only)",
+            "24 時間に最大 1 回公開 GitHub Releases を確認します（ミラー設定を共用・ゼロテレメトリ・サイドバー通知のみ）");
+        Seed("便携数据目录：{0}", "Portable Data Directory: {0}", "ポータブルデータフォルダ: {0}");
+        Seed("软件更新（SHA-256 完整性校验）", "Software Update (SHA-256 Verified)", "ソフトウェア更新（SHA-256 検証付き）");
+        Seed("支持通过全局 GitHub 加速前缀加速查询与下载（失败自动回退直连）。安装前强制核验文件大小与 SHA-256 摘要，Windows 自动备份旧版本并安全替换重启。",
+            "Supports the global GitHub mirror prefix for faster checks and downloads (auto-falls back to direct). Enforces file size and SHA-256 verification before Windows atomic self-replacement or macOS DMG opening.",
+            "グローバル GitHub ミラー設定で高速に確認・ダウンロード可能（失敗時は直接接続へ切替）。SHA-256 とサイズを検証後、Windows は安全に自動置換・再起動します。");
+        Seed("Auto-Type 行为、服务器与网络", "Auto-Type Behavior, Server & Network", "自動入力の動作・サーバー・ネットワーク");
+        Seed("GitHub HTTPS 加速前缀（可选，全局应用于核心下载与软件更新）",
+            "GitHub HTTPS Mirror Prefix (Optional, shared by Core CLI & App Updates)",
+            "GitHub HTTPS ミラー接頭辞（任意・コア管理とアプリ更新で共用）");
+        Seed("配置加速…", "Configure Mirror…", "ミラー設定…");
+        Seed("GitHub 通道：直连 GitHub（网络受限时可点击右侧配置加速前缀）",
+            "GitHub Route: Direct GitHub (click Configure Mirror if needed)",
+            "GitHub 経路: 直接接続（必要に応じて右側からミラー設定可能）");
+        Seed("GitHub 通道：{0}（失败自动回退直连）",
+            "GitHub Route: {0} (auto-falls back to direct)",
+            "GitHub 経路: {0}（失敗時は直接接続へ自動切替）");
+        Seed("配置 GitHub HTTPS 加速前缀", "Configure GitHub HTTPS Mirror", "GitHub HTTPS ミラー接頭辞を設定");
+        Seed("例如 https://proxy.example.com/ （留空则直连 GitHub）",
+            "e.g. https://proxy.example.com/ (leave blank for direct GitHub)",
+            "例: https://proxy.example.com/ （空欄で GitHub 直接接続）");
+        Seed("全局同步应用于「核心管理」与「关于与更新」（等同于偏好设置中的同名配置）。留空则直连 GitHub；若加速节点超时或不可用，系统会自动回退直连。",
+            "Shared globally by both Core CLI and About & Updates (synced with Settings). Leave blank for direct GitHub; failed mirror requests automatically fall back to direct.",
+            "コア管理とアプリ更新でグローバル共用されます（設定画面と連動）。空欄で直接接続し、ミラー障害時は自動で直接接続へ切り替わります。");
+        Seed("恢复直连", "Use Direct", "直接接続に戻す");
+        Seed("已保存全局加速前缀：{0}", "Saved global mirror prefix: {0}", "グローバルミラー接頭辞を保存しました: {0}");
+        Seed("下载并自动更新", "Download & Update", "ダウンロードして自動更新");
+        Seed("下载并打开安装包", "Download Installer", "インストーラーをダウンロード");
+        Seed("打开发布页", "Open Release Page", "リリースページを開く");
+        Seed("更新日志 (Changelog)", "Release Notes & Changelog", "更新履歴 (Changelog)");
+        Seed("查看当前版本信息、检查并安全安装 WardType 新版本，以及浏览各版本更新日志。",
+            "Inspect build details, verify and install WardType updates securely, and browse release notes.",
+            "現在のバージョン確認、WardType の安全な更新、および各バージョンの更新履歴を閲覧できます。");
+        Seed("当前版本：WardType v{0}", "Current Version: WardType v{0}", "現在のバージョン: WardType v{0}");
+        Seed("发现新版本：WardType v{0}（当前 v{1}）", "Update Available: WardType v{0} (current v{1})", "新しいバージョンが利用可能: WardType v{0}（現在 v{1}）");
+        Seed("当前已是最新版本（v{0}）", "You're Up to Date (v{0})", "最新バージョンです（v{0}）");
+        Seed("点击上方「检查更新」以查询 GitHub Releases 最新版本与完整更新日志。",
+            "Click 'Check for Updates' above to query GitHub Releases and fetch full changelogs.",
+            "上の「更新を確認」をクリックすると GitHub Releases から最新版と更新履歴を取得します。");
+        Seed("发布于 {0:yyyy-MM-dd}  ·  {1}", "Published {0:yyyy-MM-dd}  ·  {1}", "公開日 {0:yyyy-MM-dd}  ·  {1}");
+        Seed("内置版本摘要  ·  {0}", "Built-in Summary  ·  {0}", "内蔵リリース概要  ·  {0}");
+        Seed("已开启启动时静默检查更新（每 24 小时最多一次）。", "Enabled silent startup update checks (at most once per 24h).", "起動時の自動更新確認を有効にしました（24 時間に最大 1 回）。");
+        Seed("已关闭自动检查更新，仅在手动点击时检查。", "Disabled automatic update checks (manual check only).", "自動更新確認を無効にしました（手動確認のみ）。");
     }
 
     private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>

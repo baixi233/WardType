@@ -41,6 +41,8 @@ public sealed class UiHeadlessRenderTests
         prefs.Save(tempSettings);
         Assert.False(Preferences.Load(tempSettings).HideQuickAccessOnBlur);
         prefs.HideQuickAccessOnBlur = true;
+        prefs.Language = WardType.Core.Localization.I18n.ZhCnCode;
+        prefs.ThemeMode = "light";
         prefs.Save(tempSettings);
         var fakeVault = new InMemoryVault();
         await fakeVault.UnlockAsync("demo", CancellationToken.None);
@@ -62,6 +64,8 @@ public sealed class UiHeadlessRenderTests
         var mainWin = new MainWindow(controller);
         mainWin.Show();
         Dispatcher.UIThread.RunJobs();
+        controller.ReportStatus("保管库已解锁（共 2 条登录记录）。");
+        Dispatcher.UIThread.RunJobs();
 
         var frame = mainWin.CaptureRenderedFrame();
         Assert.NotNull(frame);
@@ -71,7 +75,17 @@ public sealed class UiHeadlessRenderTests
         if (!string.IsNullOrEmpty(previewDir))
         {
             Directory.CreateDirectory(previewDir);
+            string zhDir = Path.Combine(previewDir, "zh");
+            Directory.CreateDirectory(zhDir);
             frame.Save(Path.Combine(previewDir, "preview-main-vault.png"));
+            frame.Save(Path.Combine(zhDir, "main-vault.png"));
+
+            // Render About & Updates page (zh-CN)
+            mainWin.SwitchPage(4);
+            Dispatcher.UIThread.RunJobs();
+            var aboutZh = mainWin.CaptureRenderedFrame();
+            Assert.NotNull(aboutZh);
+            aboutZh!.Save(Path.Combine(zhDir, "about-updates.png"));
 
             // Also render Settings page in ja-JP to visually verify long Japanese labels do not overflow
             WardType.Core.Localization.I18n.Configure(WardType.Core.Localization.I18n.JaJpCode, forceNotify: true);
@@ -79,6 +93,14 @@ public sealed class UiHeadlessRenderTests
             Dispatcher.UIThread.RunJobs();
             mainWin.CaptureRenderedFrame()?.Save(Path.Combine(previewDir, "preview-settings-ja.png"));
             WardType.Core.Localization.I18n.Configure(WardType.Core.Localization.I18n.ZhCnCode, forceNotify: true);
+            mainWin.SwitchPage(0);
+            Dispatcher.UIThread.RunJobs();
+        }
+        else
+        {
+            mainWin.SwitchPage(4);
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(mainWin.CaptureRenderedFrame());
             mainWin.SwitchPage(0);
             Dispatcher.UIThread.RunJobs();
         }
@@ -97,7 +119,10 @@ public sealed class UiHeadlessRenderTests
         var ruleFrame = ruleDlg.CaptureRenderedFrame();
         Assert.NotNull(ruleFrame);
         if (!string.IsNullOrEmpty(previewDir))
+        {
             ruleFrame!.Save(Path.Combine(previewDir, "preview-rule-editor.png"));
+            ruleFrame.Save(Path.Combine(previewDir, "zh", "rule-editor.png"));
+        }
         ruleDlg.Close();
 
         // Render QuickAccessWindow with ranked candidates
@@ -112,8 +137,66 @@ public sealed class UiHeadlessRenderTests
         var quickFrame = quickWin.CaptureRenderedFrame();
         Assert.NotNull(quickFrame);
         if (!string.IsNullOrEmpty(previewDir))
+        {
             quickFrame!.Save(Path.Combine(previewDir, "preview-quick-access.png"));
+            quickFrame.Save(Path.Combine(previewDir, "zh", "quick-access.png"));
+        }
         quickWin.Close();
+
+        // Render pure English (en-US) screenshot suite for English README.md
+        if (!string.IsNullOrEmpty(previewDir))
+        {
+            string enDir = Path.Combine(previewDir, "en");
+            Directory.CreateDirectory(enDir);
+            string enSettings = Path.Combine(Path.GetTempPath(), "vt-ui-prefs-en-" + Guid.NewGuid().ToString("N") + ".json");
+            var enPrefs = Preferences.Load(enSettings);
+            enPrefs.Language = WardType.Core.Localization.I18n.EnUsCode;
+            enPrefs.ThemeMode = "light";
+            enPrefs.Save(enSettings);
+            var enVault = new InMemoryVault(englishSample: true);
+            await enVault.UnlockAsync("demo", CancellationToken.None);
+            using var enController = new AppController(PlatformServices.CreateDefault(), enVault, enPrefs);
+            await enController.UnlockWithMasterPasswordAsync("demo");
+
+            var enMain = new MainWindow(enController);
+            enMain.Show();
+            Dispatcher.UIThread.RunJobs();
+            enController.ReportStatus("Vault unlocked (2 logins).");
+            Dispatcher.UIThread.RunJobs();
+            enMain.CaptureRenderedFrame()?.Save(Path.Combine(enDir, "main-vault.png"));
+
+            enMain.SwitchPage(4);
+            Dispatcher.UIThread.RunJobs();
+            enMain.CaptureRenderedFrame()?.Save(Path.Combine(enDir, "about-updates.png"));
+
+            var enCtx = new WindowContext
+            {
+                Platform = DesktopPlatform.Windows,
+                ExecutablePath = @"C:\Program Files\Slack\Slack.exe",
+                ExecutableName = "Slack.exe",
+                WindowTitle = "Slack - Workspace Sign In"
+            };
+            var enRuleDlg = new RuleEditorDialog(enController, enCtx);
+            enRuleDlg.Show();
+            Dispatcher.UIThread.RunJobs();
+            enRuleDlg.CaptureRenderedFrame()?.Save(Path.Combine(enDir, "rule-editor.png"));
+            enRuleDlg.Close();
+
+            var enQuick = new QuickAccessWindow(enController, new CapturedWindowTarget
+            {
+                WindowHandle = 2001,
+                FocusHandle = 2002,
+                Context = enCtx
+            });
+            enQuick.Show();
+            Dispatcher.UIThread.RunJobs();
+            enQuick.CaptureRenderedFrame()?.Save(Path.Combine(enDir, "quick-access.png"));
+            enQuick.Close();
+
+            enMain.RequestRealExit();
+            if (File.Exists(enSettings)) File.Delete(enSettings);
+            WardType.Core.Localization.I18n.Configure(WardType.Core.Localization.I18n.ZhCnCode, forceNotify: true);
+        }
 
         // Verify official Semi.Avalonia ControlThemes & semantic tokens resolve in both Light & Dark
         var app = Application.Current!;
@@ -175,10 +258,40 @@ public sealed class UiHeadlessRenderTests
         private bool _unlocked;
         private readonly List<LoginDetails> _items = new();
 
-        public InMemoryVault()
+        public InMemoryVault(bool englishSample = false)
         {
+            if (englishSample)
+            {
+                DesktopUriRule.TryParse("wardtype://win/Slack.exe?field=exe", out var er1);
+                DesktopUriRule.TryParse("wardtype://win/^Slack.*Sign In?field=title&match=regex", out var er2);
+                _items.Add(new LoginDetails
+                {
+                    Id = "1",
+                    Name = "Slack Enterprise",
+                    Username = "product@company.com",
+                    Password = "SuperSecretPassword!2026",
+                    Totp = "JBSWY3DPEHPK3PXP",
+                    Favorite = true,
+                    FolderId = "f1",
+                    FolderName = "Work Apps",
+                    WebsiteUris = new List<VaultUriEntry> { new("https://company.slack.com", 0) },
+                    DesktopRules = new List<DesktopUriRule> { er1!, er2! },
+                    CustomFields = new List<CustomFieldEntry> { new("TenantCode", "US-001", 0), new("PinCode", "8899", 1) },
+                    Notes = "Primary corporate workspace account"
+                });
+                _items.Add(new LoginDetails
+                {
+                    Id = "2",
+                    Name = "Steam Desktop",
+                    Username = "gamer_pro",
+                    Password = "SteamPass#99",
+                    Totp = "steam://JBSWY3DPEHPK3PXP"
+                });
+                return;
+            }
+
             DesktopUriRule.TryParse("wardtype://win/WeChat.exe?field=exe", out var r1);
-            DesktopUriRule.TryParse("wardtype://win/%5E%E5%BE%AE%E4%BF%A1.%2A?field=title&match=regex", out var r2);
+            DesktopUriRule.TryParse("wardtype://win/^微信.*?field=title&match=regex", out var r2);
             _items.Add(new LoginDetails
             {
                 Id = "1",

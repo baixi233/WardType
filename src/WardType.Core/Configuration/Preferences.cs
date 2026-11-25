@@ -38,6 +38,8 @@ public sealed class Preferences
     public int AutoLockMinutes { get; set; } = 15;
     public int AutoSyncMinutes { get; set; } = 15;
     public int ClipboardClearSeconds { get; set; } = 30;
+    public bool AutoCheckUpdates { get; set; } = true;
+    public DateTimeOffset? LastUpdateCheckUtc { get; set; }
 
     public uint HotkeyModifiersRaw { get; set; } = (uint)(HotkeyModifiers.Control | HotkeyModifiers.Alt);
     public uint HotkeyVirtualKey { get; set; } = 0x20; // VK_SPACE
@@ -121,6 +123,8 @@ public sealed class Preferences
     public static string CoreDirectory => Path.Combine(DataDirectory, "core");
 
     public static string LocalesDirectory => Path.Combine(DataDirectory, "locales");
+
+    public static string UpdatesDirectory => Path.Combine(DataDirectory, "updates");
 
     public static string SettingsFilePath => Path.Combine(DataDirectory, "settings.json");
 
