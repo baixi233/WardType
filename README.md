@@ -77,11 +77,11 @@ WardType attaches one or more desktop rule URIs to existing Bitwarden login entr
 ### 1. URI Grammar
 
 ```text
-wardtype://<platform>/<percent-encoded-value>[?field=<field>&match=regex&seq=<custom-sequence>]
+wardtype://<platform>/<value>[?field=<field>&match=regex&seq=<custom-sequence>]
 ```
 
 - **Platform (`<platform>`)**: `win` (Windows), `mac` (macOS), `linux` (Linux). Only rules matching the active OS are evaluated at runtime.
-- **Encoding**: Pattern values are standard percent-encoded UTF-8 (`%20`, `%3F`, `%2F`, `%5E`, and Unicode characters round-trip losslessly from raw slices without path normalization corruption).
+- **Readable Minimal Escaping**: Uses human-readable IRI-style minimal escaping so Unicode titles (such as CJK), regex patterns, and `{USERNAME}...` sequences stay directly readable and editable in Bitwarden / Vaultwarden Web Vault; only structural URI delimiters (`%`, `/`, `?`, `#`, `&`) and edge/control whitespace are percent-encoded, while remaining 100% compatible with fully percent-encoded URIs.
 - **Field (`field`)**:
   - Windows: `exe` (executable filename, case-insensitive) and `title` (window title).
   - macOS: `bundle` (Bundle ID), `app` (application display name), and `title` (window title).
@@ -95,9 +95,9 @@ wardtype://<platform>/<percent-encoded-value>[?field=<field>&match=regex&seq=<cu
 | `https://example.com/login` | Standard website URI preserved for Bitwarden browser extensions |
 | `wardtype://win/example-client.exe?field=exe` | Exact match on Windows executable filename |
 | `wardtype://mac/com.example.client?field=bundle` | Exact match on macOS Bundle ID |
-| `wardtype://win/%E8%B4%A2%E5%8A%A1%E7%B3%BB%E7%BB%9F%E7%99%BB%E5%BD%95?field=title` | Exact match on Windows window title |
-| `wardtype://win/%5EFinance.%2A?field=title&match=regex` | Regex match on Windows titles starting with `Finance` |
-| `wardtype://win/steam.exe?field=exe&seq=%7BUSERNAME%7D%7BTAB%7D%7BPASSWORD%7D%7BENTER%7D` | Matches `steam.exe` and submits with `Enter` after typing password |
+| `wardtype://win/财务系统登录?field=title` | Exact match on Windows window title (UTF-8 readable directly in Web Vault) |
+| `wardtype://win/^Finance.*?field=title&match=regex` | Regex match on Windows titles starting with `Finance` |
+| `wardtype://win/steam.exe?field=exe&seq={USERNAME}{TAB}{PASSWORD}{ENTER}` | Matches `steam.exe` and submits with `Enter` after typing password |
 
 ### 2. Candidate Ranking & Browser Isolation
 

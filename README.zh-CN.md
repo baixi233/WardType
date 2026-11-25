@@ -77,11 +77,11 @@ WardType 支持在现有 Bitwarden 登录条目中添加一条或多条桌面规
 ### 1. URI 语法格式
 
 ```text
-wardtype://<平台>/<百分号编码值>[?field=<字段>&match=regex&seq=<自定义按键序列>]
+wardtype://<平台>/<匹配值>[?field=<字段>&match=regex&seq=<自定义按键序列>]
 ```
 
 - **平台标识 (`<平台>`)**：`win`（Windows）、`mac`（macOS）、`linux`（Linux）。运行时仅评估当前操作系统对应的平台规则。
-- **编码规范**：路径中的匹配值按标准 URI 百分号编码保存（空格、`?`、`/` `%2F`、`^` `%5E` 及中文字符均可无损往返，解析器基于原始切片解码以避免路径归一化破坏 `%2F`）。
+- **可读最小转义规范**：采用可读 IRI 最小转义编码，中文窗口标题、常见正则符号与 `{USERNAME}...` 序列直接以明文保存，在 Bitwarden / Vaultwarden 网页端也能一眼看懂并直接手改；仅对会破坏 URI 结构的极少数分隔符（`%`、`/`、`?`、`#`、`&`）及首尾/控制空白执行百分号转义，同时 100% 向后兼容全百分号编码 URI。
 - **字段参数 (`field`)**：
   - Windows 支持：`exe`（应用可执行文件名，不区分大小写）和 `title`（窗口标题）。
   - macOS 支持：`bundle`（Bundle ID）、`app`（应用显示名称）和 `title`（窗口标题）。
@@ -95,9 +95,9 @@ wardtype://<平台>/<百分号编码值>[?field=<字段>&match=regex&seq=<自定
 | `https://example.com/login` | 标准网站 URI，保留供 Bitwarden 浏览器扩展按网址填充 |
 | `wardtype://win/example-client.exe?field=exe` | Windows 精确比对目标应用的 EXE 文件名 |
 | `wardtype://mac/com.example.client?field=bundle` | macOS 精确比对目标应用的 Bundle ID |
-| `wardtype://win/%E8%B4%A2%E5%8A%A1%E7%B3%BB%E7%BB%9F%E7%99%BB%E5%BD%95?field=title` | Windows 精确比对窗口标题 `财务系统登录` |
-| `wardtype://win/%5EFinance.%2A?field=title&match=regex` | Windows 正则匹配以 `Finance` 开头的窗口标题 |
-| `wardtype://win/steam.exe?field=exe&seq=%7BUSERNAME%7D%7BTAB%7D%7BPASSWORD%7D%7BENTER%7D` | 匹配 `steam.exe` 并在填充密码后自动发送回车提交 |
+| `wardtype://win/财务系统登录?field=title` | Windows 精确比对窗口标题 `财务系统登录`（网页端直接可读） |
+| `wardtype://win/^Finance.*?field=title&match=regex` | Windows 正则匹配以 `Finance` 开头的窗口标题 |
+| `wardtype://win/steam.exe?field=exe&seq={USERNAME}{TAB}{PASSWORD}{ENTER}` | 匹配 `steam.exe` 并在填充密码后自动发送回车提交 |
 
 ### 2. 候选排序与浏览器隔离策略
 

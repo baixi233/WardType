@@ -129,7 +129,7 @@ public sealed record DesktopUriRule
         sb.Append(SchemePrefix);
         sb.Append(platform.ToSchemeHost());
         sb.Append('/');
-        sb.Append(Uri.EscapeDataString(value));
+        sb.Append(EscapePathSegmentReadable(value));
 
         var queryParts = new List<string>(3);
         if (field != DesktopRuleField.Unspecified)
@@ -137,7 +137,7 @@ public sealed record DesktopUriRule
         if (matchKind == RuleMatchKind.Regex)
             queryParts.Add("match=regex");
         if (!string.IsNullOrWhiteSpace(customSequence))
-            queryParts.Add("seq=" + Uri.EscapeDataString(customSequence.Trim()));
+            queryParts.Add("seq=" + EscapeQueryValueReadable(customSequence.Trim()));
 
         if (queryParts.Count > 0)
         {
@@ -146,6 +146,68 @@ public sealed record DesktopUriRule
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Human-readable IRI minimal escaping for path values:
+    /// preserves Unicode (e.g. CJK titles) and common regex/title symbols in plaintext for easy reading/editing
+    /// in Bitwarden/Vaultwarden Web Vault, while strictly percent-encoding URI structural delimiters
+    /// ('%', '/', '?', '#'), control characters, and leading/trailing whitespace.
+    /// </summary>
+    private static string EscapePathSegmentReadable(string value)
+    {
+        var sb = new StringBuilder(value.Length + 8);
+        for (int i = 0; i < value.Length; i++)
+        {
+            char ch = value[i];
+            bool isEdgeWhitespace = (i == 0 || i == value.Length - 1) && char.IsWhiteSpace(ch);
+            bool mustEscape = ch is '%' or '/' or '?' or '#' ||
+                              ch < 0x20 || ch == 0x7F ||
+                              (char.IsWhiteSpace(ch) && ch != ' ') ||
+                              isEdgeWhitespace;
+
+            if (mustEscape)
+                AppendPercentEncodedChar(sb, ch);
+            else
+                sb.Append(ch);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Human-readable minimal escaping for query parameter values (e.g. custom Auto-Type sequences):
+    /// keeps tokens like '{USERNAME}{TAB}{FIELD:企业编码}{ENTER}' readable while encoding '%', '&amp;', '#',
+    /// control characters, and edge whitespace.
+    /// </summary>
+    private static string EscapeQueryValueReadable(string value)
+    {
+        var sb = new StringBuilder(value.Length + 8);
+        for (int i = 0; i < value.Length; i++)
+        {
+            char ch = value[i];
+            bool isEdgeWhitespace = (i == 0 || i == value.Length - 1) && char.IsWhiteSpace(ch);
+            bool mustEscape = ch is '%' or '&' or '#' ||
+                              ch < 0x20 || ch == 0x7F ||
+                              (char.IsWhiteSpace(ch) && ch != ' ') ||
+                              isEdgeWhitespace;
+
+            if (mustEscape)
+                AppendPercentEncodedChar(sb, ch);
+            else
+                sb.Append(ch);
+        }
+        return sb.ToString();
+    }
+
+    private static void AppendPercentEncodedChar(StringBuilder sb, char ch)
+    {
+        Span<byte> utf8 = stackalloc byte[4];
+        int count = Encoding.UTF8.GetBytes(new ReadOnlySpan<char>(ref ch), utf8);
+        for (int b = 0; b < count; b++)
+        {
+            sb.Append('%');
+            sb.Append(utf8[b].ToString("X2"));
+        }
     }
 
     /// <summary>
