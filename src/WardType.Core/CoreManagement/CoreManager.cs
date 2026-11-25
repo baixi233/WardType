@@ -132,10 +132,12 @@ public static class CoreManager
             catch (CoreException ex)
             {
                 if (mirrorError == null)
-                    throw new CoreException(I18n.S($"GitHub 直连失败：{ex.Message}", $"Direct GitHub query failed: {ex.Message}"));
-                throw new CoreException(I18n.S(
-                    $"加速查询失败（{mirrorError.Message}）；回退直连也失败（{ex.Message}）。",
-                    $"Mirror failed ({mirrorError.Message}); fallback direct connection also failed ({ex.Message})."));
+                    throw new CoreException(I18n.Format("GitHub 直连失败：{0}", "Direct GitHub query failed: {0}", ex.Message));
+                throw new CoreException(I18n.Format(
+                    "加速查询失败（{0}）；回退直连也失败（{1}）。",
+                    "Mirror failed ({0}); fallback direct connection also failed ({1}).",
+                    mirrorError.Message,
+                    ex.Message));
             }
         }
         finally
@@ -157,11 +159,11 @@ public static class CoreManager
         }
         catch (JsonException)
         {
-            throw new CoreException("返回内容不是有效的 GitHub Release JSON。");
+            throw new CoreException(I18n.S("返回内容不是有效的 GitHub Release JSON。", "Response is not valid GitHub Release JSON."));
         }
 
         if (array == null)
-            throw new CoreException("无法读取 GitHub 版本列表。");
+            throw new CoreException(I18n.S("无法读取 GitHub 版本列表。", "Could not read GitHub release list."));
 
         var spec = GetPlatformPackageSpec();
         string osToken = osTokenOverride ?? spec.OsToken;
@@ -219,7 +221,7 @@ public static class CoreManager
 
                 string digestRaw = asset["digest"]?.GetValue<string>() ?? string.Empty;
                 var digestMatch = AssetDigest.Match(digestRaw);
-                long size = asset["size"]?.GetValue<long>() ?? 0;
+                long size = asset["size"] is JsonValue sizeVal && sizeVal.TryGetValue<long>(out long parsedSize) ? parsedSize : 0;
                 if (!digestMatch.Success || size <= 0 || size > MaxArchiveBytes)
                     continue;
 
@@ -246,7 +248,7 @@ public static class CoreManager
             uri.Query.Length != 0 ||
             uri.Fragment.Length != 0)
         {
-            throw new CoreException("请输入有效的 HTTPS 加速前缀，例如 https://proxy.example.com/ 。");
+            throw new CoreException(I18n.S("请输入有效的 HTTPS 加速前缀，例如 https://proxy.example.com/ 。", "Please enter a valid HTTPS mirror prefix, e.g. https://proxy.example.com/."));
         }
         return uri.AbsoluteUri.TrimEnd('/') + "/";
     }
@@ -276,9 +278,20 @@ public static class CoreManager
             deadline.CancelAfter(TimeSpan.FromMinutes(12));
 
             Uri targetUri = BuildMirrorUri(mirror, release.Download);
-            await DownloadArchiveAsync(client, targetUri, archivePath, release.Size, progress, deadline.Token);
+            bool downloadedFromMirror = !string.IsNullOrWhiteSpace(mirror);
+            try
+            {
+                await DownloadArchiveAsync(client, targetUri, archivePath, release.Size, progress, deadline.Token);
+            }
+            catch (Exception) when (downloadedFromMirror && !deadline.IsCancellationRequested)
+            {
+                // Mirror download failed: fall back cleanly to official GitHub release asset
+                try { if (File.Exists(archivePath)) File.Delete(archivePath); } catch { }
+                downloadedFromMirror = false;
+                await DownloadArchiveAsync(client, release.Download, archivePath, release.Size, progress, deadline.Token);
+            }
 
-            bool usedMirror = release.FromMirror || !string.IsNullOrWhiteSpace(mirror);
+            bool usedMirror = release.FromMirror || downloadedFromMirror;
             return await Task.Run(
                 () => ExtractAndVerifyArchive(archivePath, release, usedMirror, coreDirectory, signatureVerifier, deadline.Token),
                 deadline.Token);
@@ -307,7 +320,7 @@ public static class CoreManager
         }
 
         if (!string.Equals(computedHex, release.Digest, StringComparison.Ordinal))
-            throw new CoreException("核心压缩包 SHA-256 校验不匹配，已拒绝安装。");
+            throw new CoreException(I18n.S("核心压缩包 SHA-256 校验不匹配，已拒绝安装。", "CLI archive SHA-256 mismatch; installation refused."));
 
         string exeName = GetPlatformPackageSpec().ExecutableName;
         string location = Path.Combine(coreDirectory, $"v{release.Version}-oss-{computedHex.Substring(0, 12)}");
@@ -323,7 +336,7 @@ public static class CoreManager
                 .ToList();
 
             if (matches.Count != 1 || matches[0].Length <= 0 || matches[0].Length > MaxExecutableBytes)
-                throw new CoreException($"压缩包内未找到有效的 {exeName} 可执行文件。");
+                throw new CoreException(I18n.Format("压缩包内未找到有效的 {0} 可执行文件。", "Valid {0} executable was not found in the archive.", exeName));
 
             using var entryStream = matches[0].Open();
             using var outStream = new FileStream(stagedExe, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -382,7 +395,7 @@ public static class CoreManager
                 {
                     var next = resp.Headers.Location;
                     if (next == null || !Uri.TryCreate(current, next, out var resolved) || !IsSafeHttps(resolved))
-                        throw new CoreException("版本接口返回了不安全的跳转地址。");
+                        throw new CoreException(I18n.S("版本接口返回了不安全的跳转地址。", "Release API returned an unsafe redirect URL."));
                     current = resolved;
                     continue;
                 }
@@ -393,22 +406,22 @@ public static class CoreManager
                 string json = await resp.Content.ReadAsStringAsync(deadline.Token);
                 var parsed = ParseReleases(json);
                 if (parsed.Count == 0)
-                    throw new CoreException("未找到附带 SHA-256 摘要的当前平台稳定版 CLI。");
+                    throw new CoreException(I18n.S("未找到附带 SHA-256 摘要的当前平台稳定版 CLI。", "No stable CLI release with SHA-256 digest was found for this platform."));
 
                 return parsed.Select(r => r with { FromMirror = mirrored }).ToList();
             }
 
-            throw new CoreException("版本查询重定向次数过多。");
+            throw new CoreException(I18n.S("版本查询重定向次数过多。", "Too many redirects while querying releases."));
         }
         catch (OperationCanceledException)
         {
             token.ThrowIfCancellationRequested();
-            throw new CoreException("请求超时");
+            throw new CoreException(I18n.S("请求超时", "Request timed out"));
         }
         catch (HttpRequestException)
         {
             token.ThrowIfCancellationRequested();
-            throw new CoreException(deadline.IsCancellationRequested ? "请求超时" : "网络连接失败");
+            throw new CoreException(deadline.IsCancellationRequested ? I18n.S("请求超时", "Request timed out") : I18n.S("网络连接失败", "Network connection failed"));
         }
     }
 
@@ -433,7 +446,7 @@ public static class CoreManager
                     var next = candidate.Headers.Location;
                     candidate.Dispose();
                     if (next == null || !Uri.TryCreate(current, next, out var resolved) || !IsSafeHttps(resolved))
-                        throw new CoreException("下载地址返回了无效的 HTTPS 跳转。");
+                        throw new CoreException(I18n.S("下载地址返回了无效的 HTTPS 跳转。", "Download URL returned an invalid HTTPS redirect."));
                     current = resolved;
                     continue;
                 }
@@ -441,7 +454,7 @@ public static class CoreManager
                 if (!candidate.IsSuccessStatusCode)
                 {
                     candidate.Dispose();
-                    throw new CoreException($"下载服务器返回 HTTP {code}。");
+                    throw new CoreException(I18n.Format("下载服务器返回 HTTP {0}。", "Download server returned HTTP {0}.", code));
                 }
 
                 response = candidate;
@@ -449,7 +462,7 @@ public static class CoreManager
             }
 
             if (response == null)
-                throw new CoreException("下载地址跳转次数过多。");
+                throw new CoreException(I18n.S("下载地址跳转次数过多。", "Too many redirects while downloading archive."));
 
             await using var netStream = await response.Content.ReadAsStreamAsync(token);
             await using var fileStream = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
@@ -463,7 +476,7 @@ public static class CoreManager
             {
                 totalRead += read;
                 if (totalRead > expectedSize)
-                    throw new CoreException("下载体积超出 GitHub 发布声明大小，已中止。");
+                    throw new CoreException(I18n.S("下载体积超出 GitHub 发布声明大小，已中止。", "Downloaded size exceeded the published GitHub asset size; aborted."));
 
                 await fileStream.WriteAsync(buffer.AsMemory(0, read), token);
                 int pct = (int)(totalRead * 100L / expectedSize);
@@ -475,7 +488,7 @@ public static class CoreManager
             }
 
             if (totalRead != expectedSize)
-                throw new CoreException("文件下载不完整，字节数与发布元数据不一致。");
+                throw new CoreException(I18n.S("文件下载不完整，字节数与发布元数据不一致。", "Incomplete download: byte count does not match release metadata."));
         }
         finally
         {
@@ -492,7 +505,8 @@ public static class CoreManager
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         };
         var client = new HttpClient(handler);
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("WardType/1.0.0");
+        var ver = Updates.AppUpdateManager.GetCurrentVersion();
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"WardType/{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}");
         return client;
     }
 

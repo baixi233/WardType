@@ -96,6 +96,7 @@ dotnet publish "${REPO_ROOT}/src/WardType.App/WardType.App.csproj" \
   -c "${CONFIGURATION}" \
   -r "${RUNTIME}" \
   --self-contained "${SELF_CONTAINED}" \
+  -p:Version="${CLEAN_VERSION}" \
   -p:PublishSingleFile=true \
   -p:IncludeNativeLibrariesForSelfExtract=true \
   -p:DebugType=embedded \

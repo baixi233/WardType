@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using WardType.Core.Localization;
 
 namespace WardType.Core.Security;
 
@@ -29,8 +30,8 @@ public sealed class SavedAccountCredentials
 
     public string DisplayIdentity =>
         Mode == AccountLoginMode.ApiKey
-            ? (string.IsNullOrWhiteSpace(ClientId) ? "API Key 凭据" : ClientId)
-            : (string.IsNullOrWhiteSpace(Email) ? "账号密码凭据" : Email);
+            ? (string.IsNullOrWhiteSpace(ClientId) ? I18n.S("API Key 凭据", "API Key Credentials") : ClientId)
+            : (string.IsNullOrWhiteSpace(Email) ? I18n.S("账号密码凭据", "Account Credentials") : Email);
 }
 
 /// <summary>
@@ -55,11 +56,11 @@ public sealed class SavedCredentialStore
     {
         ArgumentNullException.ThrowIfNull(credentials);
         if (string.IsNullOrWhiteSpace(credentials.Server))
-            throw new ArgumentException("服务器地址不能为空。", nameof(credentials));
+            throw new ArgumentException(I18n.S("服务器地址不能为空。", "Server URL cannot be empty."), nameof(credentials));
         if (credentials.Mode == AccountLoginMode.ApiKey && string.IsNullOrWhiteSpace(credentials.ClientId))
-            throw new ArgumentException("Client ID 不能为空。", nameof(credentials));
+            throw new ArgumentException(I18n.S("Client ID 不能为空。", "Client ID cannot be empty."), nameof(credentials));
         if (credentials.Mode == AccountLoginMode.Password && string.IsNullOrWhiteSpace(credentials.Email))
-            throw new ArgumentException("账号邮箱不能为空。", nameof(credentials));
+            throw new ArgumentException(I18n.S("账号邮箱不能为空。", "Email address cannot be empty."), nameof(credentials));
 
         byte[] dek = RandomNumberGenerator.GetBytes(32);
         byte[] nonce = RandomNumberGenerator.GetBytes(12);

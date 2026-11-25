@@ -17,6 +17,7 @@ param(
     [string]$Configuration = 'Release',
     [ValidateSet('win-x64', 'win-arm64')]
     [string]$Runtime = 'win-x64',
+    [string]$Version = '',
     [switch]$SelfContained,
     [switch]$SkipTests
 )
@@ -53,26 +54,29 @@ New-Item -ItemType Directory -Path $output -Force | Out-Null
 $targetExe = Join-Path $output 'WardType.exe'
 $running = Get-Process -Name 'WardType' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $targetExe }
 if ($running) {
-    Write-Warning "WardType.exe (PID: $($running.Id -join ', ')) is currently running. Please exit WardType from the system tray and re-run build.ps1 to replace $targetExe."
-    exit 0
+    Write-Error "WardType.exe (PID: $($running.Id -join ', ')) is currently running. Please exit WardType from the system tray and re-run build.ps1 to replace $targetExe."
+    exit 1
 }
-
-$selfContainedFlag = if ($SelfContained) { 'true' } else { 'false' }
-& $dotnet publish $appProject -c $Configuration -r $Runtime --self-contained $selfContainedFlag `
-    -p:PublishSingleFile=true `
-    -p:IncludeNativeLibrariesForSelfExtract=true `
-    -p:DebugType=embedded `
-    -o $output --nologo
-if ($LASTEXITCODE -ne 0) { throw "WardType publish ($Runtime) failed." }
 
 $propsPath = Join-Path $PSScriptRoot 'Directory.Build.props'
 $appVersion = '1.0.0'
-if (Test-Path -LiteralPath $propsPath) {
+if (-not [string]::IsNullOrWhiteSpace($Version)) {
+    $appVersion = $Version.Trim().TrimStart('v', 'V')
+} elseif (Test-Path -LiteralPath $propsPath) {
     $propsText = Get-Content -LiteralPath $propsPath -Raw
     if ($propsText -match '<Version>([^<]+)</Version>') {
         $appVersion = $Matches[1].Trim()
     }
 }
+
+$selfContainedFlag = if ($SelfContained) { 'true' } else { 'false' }
+& $dotnet publish $appProject -c $Configuration -r $Runtime --self-contained $selfContainedFlag `
+    -p:Version=$appVersion `
+    -p:PublishSingleFile=true `
+    -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:DebugType=embedded `
+    -o $output --nologo
+if ($LASTEXITCODE -ne 0) { throw "WardType publish ($Runtime) failed." }
 
 $variant = if ($SelfContained) { "$Runtime-standalone" } else { $Runtime }
 $zipPath = Join-Path $output "WardType-$appVersion-$variant.zip"

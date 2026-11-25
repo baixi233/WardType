@@ -5,25 +5,33 @@
 ## 开发环境要求
 
 - **.NET 10.0 SDK**（`10.0.100` 或更新的 10.0 版本）
-- 支持的操作系统：[.NET 10 支持的 Windows 版本](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)（x64，完整平台特性已就绪）、macOS 15 Sequoia+ / Linux x64（核心库与共享 UI 可直接编译运行）
+- 支持的操作系统：
+  - **[.NET 10 支持的 Windows 版本](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)**（`win-x64`），ARM64 构建使用 Windows 11 ARM64（`win-arm64`）
+  - **macOS 15 Sequoia+ (`osx-arm64` & `osx-x64`)**：完整原生平台特性与 `.app`/`.dmg` 打包流水线已就绪
+  - **Linux (`x64` & `arm64`)**：核心库与共享 UI 已可在 CI 下编译运行，原生 X11 平台层规划于 Phase 3
 
 ## 工程结构说明
 
-- `src/WardType.Core`：**零 UI 依赖的核心类库**。包含 `IVault` 抽象、`BitwardenCliVault`（Bitwarden CLI 进程管理与回退）、`DesktopUriRule` 协议编解码器、`CandidateRanker` 排序引擎、`AutoTypeSequence` 序列编译器、`TotpGenerator`、`PasswordGenerator`、`QuickUnlockStore` 以及 `CoreManager`。
-- `src/WardType.App`：**Avalonia 11 桌面客户端与系统集成层**。
-  - `Platform/`：按操作系统隔离窗口探测、全局快捷键、输入注入、锁屏监控与数字签名核验实现（如 `Platform/Windows/`）。
-  - `Services/`：应用级状态协调与剪贴板定时自动清理守护。
-  - `Views/` & `UI/`：主从式保管库界面、Spotlight 快捷填充面板、拖动窗口规则编辑器与通用视觉组件。
-- `tests/WardType.Tests`：**xUnit 单元测试与 Avalonia Headless Skia 界面渲染测试**。
+- `src/WardType.Core`：**零 UI 依赖的核心类库**。包含 `IVault` 抽象、`BitwardenCliVault`（Bitwarden CLI 进程管理与回退）、`DesktopUriRule` 协议编解码器、`CandidateRanker` 排序引擎、`AutoTypeSequence` 序列编译器、`TotpGenerator`、`PasswordGenerator`、`QuickUnlockStore`、`SavedCredentialStore`、`ShortcutRegistry`、`CoreManager` 以及 `AppUpdateManager`（SHA-256 自更新与 Changelog 解析）。
+- `src/WardType.App`：**Avalonia 11 + Semi.Avalonia 桌面客户端与系统集成层**。
+  - `Platform/`：按操作系统隔离窗口探测、全局快捷键、输入注入、锁屏监控、数字签名核验（`Platform/Windows/`、`Platform/MacOS/`）与剪贴板定时自动清理守护（`Platform/ClipboardGuard.cs`）。
+  - `Services/`：应用级状态协调（`AppController`）、快捷键与自动更新调度。
+  - `Views/` & `UI/`：主从式保管库界面、Spotlight 快捷填充面板、拖动窗口规则编辑器、关于与更新页及统一 Semi.Avalonia 组件工具集（`UiKit.cs`）。
+- `tests/WardType.Tests`：**xUnit 单元测试、双设备并发同步测试、自更新安全校验测试与 Avalonia Headless Skia 界面渲染测试**。
 
 ## 本地构建与测试
 
 ```powershell
-# 运行全套单元测试 + 无头 UI 渲染测试，并生成单文件可执行程序 bin/WardType.exe
+# Windows：运行全套单元测试 + 无头 UI 渲染测试，并生成单文件可执行程序 bin/WardType.exe
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 # 仅执行测试
 dotnet test WardType.sln -c Release
+```
+
+```bash
+# macOS：测试并打包 WardType.app / .dmg / .zip
+./packaging/macos/build-macos.sh
 ```
 
 ## 代码与安全规范

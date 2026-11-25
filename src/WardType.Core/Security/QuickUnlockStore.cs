@@ -40,7 +40,9 @@ public sealed class QuickUnlockStore
 
         byte[] salt = RandomNumberGenerator.GetBytes(16);
         byte[] nonce = RandomNumberGenerator.GetBytes(12);
-        byte[] key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(pin), salt, Pbkdf2Iterations, HashAlgorithmName.SHA256, 32);
+        byte[] pinBytes = Encoding.UTF8.GetBytes(pin);
+        byte[] key = Rfc2898DeriveBytes.Pbkdf2(pinBytes, salt, Pbkdf2Iterations, HashAlgorithmName.SHA256, 32);
+        CryptographicOperations.ZeroMemory(pinBytes);
         byte[] plaintext = Encoding.UTF8.GetBytes(sessionKey);
         byte[] cipher = new byte[plaintext.Length];
         byte[] tag = new byte[16];
@@ -76,11 +78,28 @@ public sealed class QuickUnlockStore
         var record = ReadProtectedJson<PinEnvelope>(_pinFilePath)
             ?? throw new InvalidOperationException(I18n.S("快捷 PIN 数据已损坏，请使用主密码重新解锁。", "Quick PIN data is corrupted. Please unlock with your master password."));
 
-        byte[] salt = Convert.FromBase64String(record.Salt);
-        byte[] nonce = Convert.FromBase64String(record.Nonce);
-        byte[] cipher = Convert.FromBase64String(record.Cipher);
-        byte[] tag = Convert.FromBase64String(record.Tag);
-        byte[] key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(pin), salt, Pbkdf2Iterations, HashAlgorithmName.SHA256, 32);
+        byte[] salt;
+        byte[] nonce;
+        byte[] cipher;
+        byte[] tag;
+        try
+        {
+            salt = Convert.FromBase64String(record.Salt);
+            nonce = Convert.FromBase64String(record.Nonce);
+            cipher = Convert.FromBase64String(record.Cipher);
+            tag = Convert.FromBase64String(record.Tag);
+            if (salt.Length == 0 || nonce.Length != 12 || tag.Length != 16)
+                throw new FormatException("Invalid PIN envelope parameters.");
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        {
+            ClearPin();
+            throw new InvalidOperationException(I18n.S("快捷 PIN 数据已损坏，请使用主密码重新解锁。", "Quick PIN data is corrupted. Please unlock with your master password."));
+        }
+
+        byte[] pinBytes = Encoding.UTF8.GetBytes(pin);
+        byte[] key = Rfc2898DeriveBytes.Pbkdf2(pinBytes, salt, Pbkdf2Iterations, HashAlgorithmName.SHA256, 32);
+        CryptographicOperations.ZeroMemory(pinBytes);
         byte[] plain = new byte[cipher.Length];
 
         try
@@ -106,7 +125,7 @@ public sealed class QuickUnlockStore
             }
             WriteProtectedJson(_pinFilePath, record);
             int left = MaxPinFailures - record.Failures;
-            throw new InvalidOperationException(I18n.S($"PIN 不正确（还可重试 {left} 次）。", $"Incorrect PIN ({left} attempt(s) remaining)."));
+            throw new InvalidOperationException(I18n.Format("PIN 不正确（还可重试 {0} 次）。", "Incorrect PIN ({0} attempt(s) remaining).", left));
         }
         finally
         {

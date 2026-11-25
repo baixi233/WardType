@@ -81,9 +81,21 @@ public static class AppUpdateManager
         {
             Timeout = TimeSpan.FromMinutes(8)
         };
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("WardType", "1.0"));
+        var ver = GetCurrentVersion();
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("WardType", $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}"));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
+    }
+
+    public static bool IsSafeAssetFileName(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return false;
+        if (fileName.Contains("..", StringComparison.Ordinal) ||
+            fileName.Contains('/') ||
+            fileName.Contains('\\') ||
+            fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return false;
+        return string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal);
     }
 
     public static Version GetCurrentVersion()
@@ -188,7 +200,7 @@ public static class AppUpdateManager
                     if (aNode is not JsonObject aObj) continue;
                     string name = aObj["name"]?.GetValue<string>() ?? string.Empty;
                     string url = aObj["browser_download_url"]?.GetValue<string>() ?? string.Empty;
-                    if (string.IsNullOrWhiteSpace(name) || !repository.AllowsDownload(url)) continue;
+                    if (!IsSafeAssetFileName(name) || !repository.AllowsDownload(url)) continue;
 
                     long size = 0;
                     if (aObj["size"] is JsonValue sv && sv.TryGetValue<long>(out long sz))
@@ -349,8 +361,10 @@ public static class AppUpdateManager
         CancellationToken token, GitHubReleaseRepository? repository = null)
     {
         repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
+        if (!IsSafeAssetFileName(asset.FileName))
+            throw new CoreException(I18n.S("更新包文件名非法，已取消下载。", "Invalid update asset filename; download refused."));
         if (!repository.AllowsDownload(asset.DownloadUrl))
-            throw new CoreException("Update download URL is outside the configured GitHub Releases repository.");
+            throw new CoreException(I18n.S("更新包下载地址不在官方 GitHub Release 白名单内，已拒绝下载。", "Update download URL is outside the official GitHub Releases allowlist; download refused."));
         if (asset.SizeBytes > MaxArchiveBytes)
             throw new CoreException(I18n.S("更新包体积超出安全上限，已取消下载。", "Update package exceeds safety size limit."));
 
@@ -360,7 +374,7 @@ public static class AppUpdateManager
 
         // Resolve expected SHA-256 digest (prefer GitHub API digest; fall back to SHA256SUMS.txt)
         string? expectedSha256 = asset.Sha256Digest;
-        if (string.IsNullOrEmpty(expectedSha256) && release.Sha256SumsAsset != null)
+        if (string.IsNullOrEmpty(expectedSha256) && release.Sha256SumsAsset != null && repository.AllowsDownload(release.Sha256SumsAsset.DownloadUrl))
         {
             onStatus?.Invoke(I18n.S("正在获取发布校验文件 SHA256SUMS.txt…", "Fetching SHA256SUMS.txt…"));
             string sumsText = await DownloadTextWithMirrorFallbackAsync(
@@ -466,17 +480,23 @@ public static class AppUpdateManager
         string scriptPath = Path.Combine(updatesDirectory, "apply-update.cmd");
         string backupExe = currentExePath + ".bak";
 
+        static string EscapeBatch(string path) => path.Replace("%", "%%", StringComparison.Ordinal);
+
         string script = $"""
 @echo off
+chcp 65001 >nul
 setlocal
-set "TARGET={currentExePath}"
-set "STAGED={stagedExe}"
-set "BACKUP={backupExe}"
-set "ZIPFILE={verifiedZipPath}"
+set "TARGET={EscapeBatch(currentExePath)}"
+set "STAGED={EscapeBatch(stagedExe)}"
+set "BACKUP={EscapeBatch(backupExe)}"
+set "ZIPFILE={EscapeBatch(verifiedZipPath)}"
+set /a WAIT_COUNT=0
 
 :wait_loop
 tasklist /FI "PID eq {currentPid}" 2>nul | find /I "{currentPid}" >nul
 if not errorlevel 1 (
+    set /a WAIT_COUNT+=1
+    if %WAIT_COUNT% GEQ 60 exit /b 1
     timeout /t 1 /nobreak >nul
     goto wait_loop
 )

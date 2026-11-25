@@ -59,7 +59,7 @@ public sealed record VaultFolder(string Id, string Name);
 /// <summary>
 /// Represents a user-defined custom field stored on a Bitwarden cipher item.
 /// </summary>
-public sealed record CustomFieldEntry(string Name, string Value, int Type = 0);
+public sealed record CustomFieldEntry(string Name, string Value, int Type = 0, int? LinkedId = null);
 
 /// <summary>
 /// Lightweight, password-scrubbed login metadata cached in memory while the vault is unlocked

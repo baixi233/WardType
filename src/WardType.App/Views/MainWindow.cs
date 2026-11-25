@@ -437,12 +437,7 @@ public sealed partial class MainWindow : Window
 
         // Wire events
         _controller.StateChanged += OnControllerStateChanged;
-        _controller.StatusMessageChanged += msg =>
-        {
-            _footerStatusText.Text = msg;
-            if (_loadingStatusSubtitle != null)
-                _loadingStatusSubtitle.Text = msg;
-        };
+        _controller.StatusMessageChanged += OnControllerStatusMessage;
         _controller.VaultLocked += OnVaultLocked;
         _controller.UpdateCheckChanged += RefreshAboutPage;
         _controller.QuickAccessRequested += ShowOrActivateQuickAccess;
@@ -484,10 +479,22 @@ public sealed partial class MainWindow : Window
         OnControllerStateChanged();
     }
 
+    private void OnControllerStatusMessage(string msg)
+    {
+        _footerStatusText.Text = msg;
+        if (_loadingStatusSubtitle != null)
+            _loadingStatusSubtitle.Text = msg;
+    }
+
     public void RequestRealExit()
     {
         _allowRealClose = true;
         _appUpdateCts?.Cancel();
+        _coreTransferCts?.Cancel();
+        _controller.StateChanged -= OnControllerStateChanged;
+        _controller.VaultLocked -= OnVaultLocked;
+        _controller.QuickAccessRequested -= ShowOrActivateQuickAccess;
+        _controller.StatusMessageChanged -= OnControllerStatusMessage;
         _controller.UpdateCheckChanged -= RefreshAboutPage;
         I18n.LanguageChanged -= OnLanguageChanged;
         _totpTimer.Stop();
@@ -653,7 +660,7 @@ public sealed partial class MainWindow : Window
                 Spacing = 4,
                 Children =
                 {
-                    UiIcons.Create(UiIcons.Shield, 11, new SolidColorBrush(Color.Parse("#FBBF24"))),
+                    UiIcons.Create(UiIcons.Shield, 11, UiPalette.AmberText),
                     privilegeBadgeLabel
                 }
             }
@@ -1216,7 +1223,20 @@ public sealed partial class MainWindow : Window
         {
             _inspectorPasswordVisible = !_inspectorPasswordVisible;
             pwdValueLabel.Text = _inspectorPasswordVisible ? d.Password : "••••••••••••••••";
-            togglePwdBtn.Content = new TextBlock { Text = _inspectorPasswordVisible ? I18n.S("隐藏", "Hide") : I18n.S("显示", "Show"), Foreground = UiPalette.InkPrimary };
+            togglePwdBtn.Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Children =
+                {
+                    UiIcons.Create(UiIcons.Eye, 14),
+                    new TextBlock
+                    {
+                        Text = _inspectorPasswordVisible ? I18n.S("隐藏", "Hide") : I18n.S("显示", "Show"),
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                }
+            };
         };
         var copyPwdBtn = UiControls.ActionButton(I18n.S("安全复制", "Copy Securely"), UiIcons.Copy, padding: new Thickness(10, 5));
         copyPwdBtn.IsEnabled = !string.IsNullOrEmpty(d.Password);
@@ -1503,7 +1523,20 @@ public sealed partial class MainWindow : Window
                     {
                         fieldRevealed = !fieldRevealed;
                         valText.Text = fieldRevealed ? cf.Value : "••••••••••••";
-                        revFieldBtn.Content = new TextBlock { Text = fieldRevealed ? I18n.S("隐藏", "Hide") : I18n.S("显示", "Show"), Foreground = UiPalette.InkPrimary };
+                        revFieldBtn.Content = new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 6,
+                            Children =
+                            {
+                                UiIcons.Create(UiIcons.Eye, 14),
+                                new TextBlock
+                                {
+                                    Text = fieldRevealed ? I18n.S("隐藏", "Hide") : I18n.S("显示", "Show"),
+                                    VerticalAlignment = VerticalAlignment.Center
+                                }
+                            }
+                        };
                     };
                     fieldsStack.Children.Add(BuildCustomFieldRow(cf.Name, valText, revFieldBtn, copyFieldBtn));
                 }
@@ -1556,7 +1589,8 @@ public sealed partial class MainWindow : Window
 
         var inspectorStack = new StackPanel
         {
-            Spacing = 16
+            Spacing = 16,
+            Margin = new Thickness(24, 20, 24, 28)
         };
         foreach (var c in cardsChildren)
             inspectorStack.Children.Add(c);
@@ -1566,7 +1600,6 @@ public sealed partial class MainWindow : Window
         _inspectorHost.Children.Add(new ScrollViewer
         {
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            Padding = new Thickness(24, 20),
             Content = inspectorStack
         });
     }
@@ -1612,6 +1645,11 @@ public sealed partial class MainWindow : Window
             if (TryGetPlatformHandle()?.Handle is { } h && h != nint.Zero) ignored.Add(h);
             var hit = _controller.Platform.WindowPlatform.InspectWindowAtCursor(ignored);
             await OpenRuleEditorForEntryAsync(entryId, hit?.Context);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+
+        dragBtn.AddHandler(PointerCaptureLostEvent, (_, _) =>
+        {
+            _isDraggingQuickRuleProbe = false;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
@@ -1882,8 +1920,7 @@ public sealed partial class MainWindow : Window
     {
         var viewer = new ScrollViewer
         {
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            Padding = new Thickness(28, 22)
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
         };
         PopulateCoreManagerPage(viewer);
         return viewer;
@@ -2010,6 +2047,7 @@ public sealed partial class MainWindow : Window
         {
             MaxWidth = 840,
             HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(28, 22, 28, 28),
             Spacing = 18,
             Children =
             {
@@ -2148,8 +2186,7 @@ public sealed partial class MainWindow : Window
     {
         var viewer = new ScrollViewer
         {
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            Padding = new Thickness(28, 22)
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
         };
         PopulateShortcutsPage(viewer);
         return viewer;
@@ -2346,8 +2383,9 @@ public sealed partial class MainWindow : Window
 
         viewer.Content = new StackPanel
         {
-            MaxWidth = 780,
-            HorizontalAlignment = HorizontalAlignment.Left,
+            MaxWidth = 840,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(28, 22, 28, 28),
             Spacing = 18,
             Children =
             {
@@ -2566,8 +2604,7 @@ public sealed partial class MainWindow : Window
     {
         var viewer = new ScrollViewer
         {
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            Padding = new Thickness(28, 22)
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
         };
         PopulateSettingsPage(viewer);
         return viewer;
@@ -2923,8 +2960,8 @@ public sealed partial class MainWindow : Window
         });
 
         // 3. Auto-Type & Server Card
-        _tabDelayInput = new NumericUpDown { Minimum = 50, Maximum = 3000, Increment = 20, Width = 150, FormatString = "0" };
-        _charIntervalInput = new NumericUpDown { Minimum = 0, Maximum = 50, Increment = 1, Width = 150, FormatString = "0" };
+        _tabDelayInput = new NumericUpDown { Minimum = 50, Maximum = 3000, Increment = 20, Width = 150, HorizontalAlignment = HorizontalAlignment.Left, FormatString = "0" };
+        _charIntervalInput = new NumericUpDown { Minimum = 0, Maximum = 50, Increment = 1, Width = 150, HorizontalAlignment = HorizontalAlignment.Left, FormatString = "0" };
         _hideQuickAccessOnBlurCheck = new ToggleSwitch();
         _hideQuickAccessOnBlurCheck.IsCheckedChanged += (_, _) =>
         {
@@ -2936,7 +2973,21 @@ public sealed partial class MainWindow : Window
                 : I18n.S("已关闭：快捷填充面板失焦后保持显示（按 Esc 关闭）。", "Disabled: Quick Access stays visible until dismissed with Esc.");
         };
         _autoSubmitCheck = new ToggleSwitch();
+        _autoSubmitCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (_suppressThemeSelectionEvent) return;
+            _controller.Preferences.AutoSubmitEnter = _autoSubmitCheck.IsChecked == true;
+            _controller.Preferences.Save();
+            _footerStatusText.Text = I18n.S("偏好设置已保存并立即生效。", "Settings saved and applied immediately.");
+        };
         _copyTotpAfterFillCheck = new ToggleSwitch();
+        _copyTotpAfterFillCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (_suppressThemeSelectionEvent) return;
+            _controller.Preferences.CopyTotpAfterAutofill = _copyTotpAfterFillCheck.IsChecked == true;
+            _controller.Preferences.Save();
+            _footerStatusText.Text = I18n.S("偏好设置已保存并立即生效。", "Settings saved and applied immediately.");
+        };
         _serverUrlBox = new TextBox { Watermark = "https://vault.bitwarden.com", Height = 36, CornerRadius = new CornerRadius(8) };
         _mirrorUrlBox = new TextBox
         {
@@ -3109,6 +3160,7 @@ public sealed partial class MainWindow : Window
         {
             MaxWidth = 840,
             HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(28, 22, 28, 28),
             Spacing = 18,
             Children =
             {
@@ -3209,6 +3261,8 @@ public sealed partial class MainWindow : Window
             };
             _autoStartCheck.IsChecked = StartupAndElevationService.IsAutoStartEnabled();
             _hideQuickAccessOnBlurCheck.IsChecked = p.HideQuickAccessOnBlur;
+            _autoSubmitCheck.IsChecked = p.AutoSubmitEnter;
+            _copyTotpAfterFillCheck.IsChecked = p.CopyTotpAfterAutofill;
         }
         finally
         {
@@ -3218,8 +3272,6 @@ public sealed partial class MainWindow : Window
         _clipboardTtlInput.Value = p.ClipboardClearSeconds;
         _tabDelayInput.Value = p.Delay;
         _charIntervalInput.Value = p.KeyPressIntervalMs;
-        _autoSubmitCheck.IsChecked = p.AutoSubmitEnter;
-        _copyTotpAfterFillCheck.IsChecked = p.CopyTotpAfterAutofill;
         _serverUrlBox.Text = p.Server;
         _mirrorUrlBox.Text = p.GitHubMirror;
         _logoutAccountBtn.IsEnabled = _controller.AccountStatus == VaultStatus.SignedIn && !_controller.IsBusy;
@@ -3383,42 +3435,32 @@ public sealed partial class MainWindow : Window
         {
             Title = I18n.S("配置 GitHub HTTPS 加速前缀", "Configure GitHub HTTPS Mirror"),
             Icon = UiPalette.CreateBrandWindowIcon(),
-            Width = 500,
+            Width = 520,
             SizeToContent = SizeToContent.Height,
             CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = UiPalette.CanvasBg,
-            Content = new Border
-            {
-                Padding = new Thickness(22, 18),
-                Child = new StackPanel
-                {
-                    Spacing = 12,
-                    Children =
-                    {
-                        new TextBlock
-                        {
-                            Text = I18n.S("配置 GitHub HTTPS 加速前缀", "Configure GitHub HTTPS Mirror"),
-                            FontSize = 16,
-                            FontWeight = FontWeight.Bold,
-                            Foreground = UiPalette.InkPrimary
-                        },
-                        new TextBlock
-                        {
-                            Text = I18n.S(
-                                "全局同步应用于「核心管理」与「关于与更新」（等同于偏好设置中的同名配置）。留空则直连 GitHub；若加速节点超时或不可用，系统会自动回退直连。",
-                                "Shared globally by both Core CLI and About & Updates (synced with Settings). Leave blank for direct GitHub; failed mirror requests automatically fall back to direct."),
-                            FontSize = 12,
-                            Foreground = UiPalette.InkMuted,
-                            TextWrapping = TextWrapping.Wrap
-                        },
-                        inputBox,
-                        errorText,
-                        footerGrid
-                    }
-                }
-            }
+            Background = UiPalette.CanvasBg
         };
+
+        var mirrorBody = UiControls.Card(new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                inputBox,
+                errorText
+            }
+        });
+
+        dlg.Content = UiControls.WrapImmersiveDialogChrome(
+            dlg,
+            I18n.S("配置 GitHub HTTPS 加速前缀", "Configure GitHub HTTPS Mirror"),
+            I18n.S(
+                "全局同步应用于「核心管理」与「关于与更新」（等同于偏好设置中的同名配置）。留空则直连 GitHub；若加速节点超时或不可用，系统会自动回退直连。",
+                "Shared globally by both Core CLI and About & Updates (synced with Settings). Leave blank for direct GitHub; failed mirror requests automatically fall back to direct."),
+            body: mirrorBody,
+            footer: footerGrid,
+            onClose: () => dlg.Close());
 
         void ApplyAndClose(string? rawValue)
         {
@@ -3454,7 +3496,16 @@ public sealed partial class MainWindow : Window
             inputBox.SelectAll();
         };
 
-        await dlg.ShowDialog(this);
+        _activeSensitiveDialog = dlg;
+        try
+        {
+            await dlg.ShowDialog(this);
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeSensitiveDialog, dlg))
+                _activeSensitiveDialog = null;
+        }
     }
 
     private void OnLanguageChanged()

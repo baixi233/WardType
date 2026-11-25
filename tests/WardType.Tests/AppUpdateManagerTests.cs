@@ -148,10 +148,63 @@ public sealed class AppUpdateManagerTests
 
             // Wrong size fails
             Assert.Throws<CoreException>(() => AppUpdateManager.VerifyDownloadedArchive(zipPath, bytes.Length + 10, sha));
+
+            // On Windows, verify self-update batch script uses UTF-8 codepage, escapes %, and caps wait loop
+            if (OperatingSystem.IsWindows())
+            {
+                string unicodeDir = Path.Combine(tempDir, "测试%100");
+                Directory.CreateDirectory(unicodeDir);
+                string fakeExe = Path.Combine(unicodeDir, "WardType.exe");
+                File.WriteAllBytes(fakeExe, Encoding.ASCII.GetBytes("MZ-old"));
+                string scriptPath = AppUpdateManager.StageWindowsSelfUpdateScript(zipPath, fakeExe, 999999, tempDir);
+                string scriptText = File.ReadAllText(scriptPath, Encoding.UTF8);
+                Assert.Contains("chcp 65001 >nul", scriptText);
+                Assert.Contains("测试%%100", scriptText);
+                Assert.Contains("WAIT_COUNT", scriptText);
+            }
         }
         finally
         {
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public void ParseReleasesJson_Rejects_Untrusted_Urls_And_PathTraversal_Filenames()
+    {
+        const string hostileJson = """
+        [
+          {
+            "tag_name": "v2.5.0",
+            "name": "Malicious Mirror Injection",
+            "html_url": "file:///C:/Windows/System32/calc.exe",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {
+                "name": "..\\..\\evil-win-x64-portable.zip",
+                "browser_download_url": "https://github.com/test-owner/wardtype-builds/releases/download/v2.5.0/evil.zip",
+                "size": 100
+              },
+              {
+                "name": "WardType-v2.5.0-win-x64-portable.zip",
+                "browser_download_url": "https://evil.attacker.com/WardType-v2.5.0-win-x64-portable.zip",
+                "size": 100
+              },
+              {
+                "name": "WardType-v2.5.0-win-x64-standalone.zip",
+                "browser_download_url": "https://github.com/test-owner/wardtype-builds/releases/download/v2.5.0/WardType-v2.5.0-win-x64-standalone.zip",
+                "size": 200
+              }
+            ]
+          }
+        ]
+        """;
+
+        var releases = AppUpdateManager.ParseReleasesJson(hostileJson, fromMirror: true, Repository);
+        Assert.Single(releases);
+        Assert.Equal(Repository.ReleasesPageUrl, releases[0].HtmlUrl);
+        Assert.Single(releases[0].Assets);
+        Assert.Equal("WardType-v2.5.0-win-x64-standalone.zip", releases[0].Assets[0].FileName);
     }
 }

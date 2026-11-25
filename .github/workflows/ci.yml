@@ -59,19 +59,21 @@ jobs:
       - name: Publish Portable & Standalone Packages (win-x64 & win-arm64) + Checksums
         shell: pwsh
         run: |
-          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v1.0.0' }
+          $fallbackVer = '1.0.0'
+          if ((Get-Content Directory.Build.props -Raw) -match '<Version>([^<]+)</Version>') { $fallbackVer = $Matches[1].Trim() }
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "v$fallbackVer" }
           New-Item -ItemType Directory -Path artifacts -Force | Out-Null
 
           foreach ($rid in @('win-x64', 'win-arm64')) {
             # 1. Portable (requires .NET 10 Runtime)
             $portDir = "artifacts/stage-$rid-portable"
-            ./build.ps1 -Runtime $rid -OutputDirectory $portDir -SkipTests
+            ./build.ps1 -Runtime $rid -Version $tag -OutputDirectory $portDir -SkipTests
             $portZip = Get-ChildItem -Path $portDir -Filter "WardType-*-$rid.zip" | Select-Object -First 1
             Copy-Item $portZip.FullName "artifacts/WardType-$tag-$rid-portable.zip" -Force
 
             # 2. Standalone Self-Contained (zero .NET runtime prerequisite)
             $standDir = "artifacts/stage-$rid-standalone"
-            ./build.ps1 -Runtime $rid -SelfContained -OutputDirectory $standDir -SkipTests
+            ./build.ps1 -Runtime $rid -Version $tag -SelfContained -OutputDirectory $standDir -SkipTests
             $standZip = Get-ChildItem -Path $standDir -Filter "WardType-*-$rid-standalone.zip" | Select-Object -First 1
             Copy-Item $standZip.FullName "artifacts/WardType-$tag-$rid-standalone.zip" -Force
           }
@@ -112,9 +114,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME:-v1.0.0}"
+          FALLBACK_VER="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -n 1 | tr -d '[:space:]')"
+          FALLBACK_VER="${FALLBACK_VER:-1.0.0}"
+          TAG="${GITHUB_REF_NAME:-v${FALLBACK_VER}}"
           if [[ "${GITHUB_REF_TYPE:-}" != "tag" ]]; then
-            TAG="v1.0.0"
+            TAG="v${FALLBACK_VER}"
           fi
 
           chmod +x packaging/macos/build-macos.sh
@@ -159,6 +163,11 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download Windows & macOS release artifacts
         uses: actions/download-artifact@v4
         with:
@@ -174,9 +183,18 @@ jobs:
           rm -f SHA256SUMS-windows.txt SHA256SUMS-macos.txt
           cat SHA256SUMS.txt
 
+      - name: Generate Release Notes from Conventional Commits
+        shell: bash
+        run: |
+          python3 .github/scripts/generate_changelog.py \
+            --tag "${GITHUB_REF_NAME}" \
+            --output release-notes.md
+          cat release-notes.md
+
       - name: Create GitHub Release on Tag
         uses: softprops/action-gh-release@v2
         with:
+          body_path: release-notes.md
           generate_release_notes: true
           files: |
             release-assets/*.zip

@@ -123,6 +123,13 @@ public sealed class RuleEditorDialog : Window
         _dragPad.PointerPressed += OnDragProbePressed;
         _dragPad.PointerMoved += OnDragProbeMoved;
         _dragPad.PointerReleased += OnDragProbeReleased;
+        _dragPad.PointerCaptureLost += (_, _) =>
+        {
+            if (!_isDraggingProbe) return;
+            _isDraggingProbe = false;
+            _dragPad.BorderBrush = UiPalette.AccentSoftBorder;
+            _dragHintText.Text = I18n.S("按住此处不放，拖动鼠标到目标应用窗口上松开", "Press & hold here, drag cursor onto target app window, and release");
+        };
 
         _warningText = new TextBlock
         {
@@ -406,6 +413,7 @@ public sealed class RuleEditorDialog : Window
         if (!_isDraggingProbe) return;
         _isDraggingProbe = false;
         e.Pointer.Capture(null);
+        _dragPad.BorderBrush = UiPalette.AccentSoftBorder;
         _dragHintText.Text = I18n.S("按住此处不放，拖动鼠标到目标应用窗口上松开", "Press & hold here, drag cursor onto target app window, and release");
 
         var inspected = _controller.Platform.WindowPlatform.InspectWindowAtCursor(_ignoredWindowHandles);
@@ -429,9 +437,10 @@ public sealed class RuleEditorDialog : Window
 
         if (inspected.Context.IsBrowser)
         {
-            _warningText.Text = I18n.S(
-                $"检测到浏览器进程（{appPart}）。网页登录建议继续使用 Bitwarden 浏览器扩展按网址填充；WardType 不会按浏览器应用身份泛化匹配，已自动切换为「窗口标题」。",
-                $"Detected browser ({appPart}). Use the Bitwarden browser extension for websites; switched target field to Window Title.");
+            _warningText.Text = I18n.Format(
+                "检测到浏览器进程（{0}）。网页登录建议继续使用 Bitwarden 浏览器扩展按网址填充；WardType 不会按浏览器应用身份泛化匹配，已自动切换为「窗口标题」。",
+                "Detected browser ({0}). Use the Bitwarden browser extension for websites; switched target field to Window Title.",
+                appPart);
             _warningBanner.IsVisible = true;
             SelectFieldOption(DesktopRuleField.Title);
         }
@@ -597,7 +606,7 @@ public sealed class RuleEditorDialog : Window
         if (matchKind == RuleMatchKind.Regex && !DesktopUriRule.IsValidRegex(pattern, out var regexErr))
         {
             SetMatchBadge(I18n.S("正则无效", "Invalid Regex"), UiPalette.DangerBg, UiPalette.DangerBorder, UiPalette.DangerText);
-            _validationErrorText.Text = I18n.S($"正则表达式语法错误：{regexErr}", $"Invalid regex syntax: {regexErr}");
+            _validationErrorText.Text = I18n.Format("正则表达式语法错误：{0}", "Invalid regex syntax: {0}", regexErr ?? string.Empty);
             _validationErrorText.IsVisible = true;
             _generatedUriBox.Text = string.Empty;
             _saveButton.IsEnabled = false;

@@ -8,10 +8,10 @@
 
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Avalonia UI](https://img.shields.io/badge/Avalonia_UI-11.2-8B5CF6)](https://avaloniaui.net/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20(Planned)-0EA5E9)](#cross-platform-roadmap)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20(Planned)-0EA5E9)](#️-cross-platform-roadmap)
 [![Source License: Personal Use](https://img.shields.io/badge/Source%20License-Personal%20Use-10B981.svg)](LICENSE)
 
-[Key Features](#-key-features) · [Screenshots](#-screenshots) · [Desktop Rule Protocol (`wardtype://`)](#-desktop-rule--sync-protocol-wardtype) · [Architecture & Security](#️-architecture--security) · [System Requirements](#-system-requirements--architecture-support) · [Quick Start](#-quick-start) · [Build from Source](#️-build--test-from-source)
+[Key Features](#-key-features) · [Screenshots](#-screenshots) · [Desktop Rule Protocol (`wardtype://`)](#-desktop-rule--sync-protocol-wardtype) · [Architecture & Security](#-architecture--security) · [System Requirements](#-system-requirements--architecture-support) · [Quick Start](#-quick-start) · [Build from Source](#-build--test-from-source)
 
 </div>
 
@@ -45,8 +45,8 @@
   - Filter logins by **All / ★ Favorites / With Rules** or Bitwarden **Folders**, with optional silent background auto-sync every 15/30/60 minutes while unlocked.
 - **🚀 Bitwarden CLI Integration**
   - WardType uses the official Bitwarden CLI to access the vault and locks the session when requested.
-- **🔐 Built-in Cross-Platform Quick PIN & Encrypted Credential Unlock**
-  - Supports built-in Quick PIN (`PBKDF2-SHA256` 210,000 iterations + `AES-256-GCM`, automatically wiped after 3 failed attempts) alongside Master Password and optional encrypted local saved credentials—consistent across platforms without OS biometric lock-in, supporting inline unlock inside Quick Access without losing target window focus.
+- **🔐 Built-in Cross-Platform Quick PIN & Strict Unlock Policy**
+  - Supports built-in Quick PIN (`PBKDF2-SHA256` 210,000 iterations + `AES-256-GCM`, ASCII alphanumeric only, automatically wiped after 3 failed attempts) alongside Master Password unlock—consistent across platforms without OS biometric lock-in, supporting inline unlock inside Quick Access without losing target window focus. Local saved credentials remember server and account identity only and never persist your Master Password for silent unlock bypass.
 - **🛡️ Modern Desktop Framework Compatibility & Input Safety Guards**
   - Fully compatible with single-HWND frameworks (**Electron / Tauri / WPF / Qt / Avalonia**) for `Tab` focus transitions, with configurable per-character pacing to prevent dropped keystrokes.
   - Waits for modifier key release and re-verifies foreground window and focus before typing; **immediately aborts on any physical mouse click, `Esc`, or user keystroke**; detects Administrator (UIPI-isolated) windows and offers ephemeral copy or one-click elevated restart.
@@ -118,8 +118,8 @@ wardtype://<platform>/<value>[?field=<field>&match=regex&seq=<custom-sequence>]
 
 ```mermaid
 flowchart LR
-    subgraph UI["Shared UI Layer (Avalonia 11)"]
-        Main["Main Window (Vault / Core CLI / Settings)"]
+    subgraph UI["Shared UI Layer (Avalonia 11 + Semi.Avalonia)"]
+        Main["Main Window (Vault / Core CLI / Shortcuts / Settings / About)"]
         Picker["Quick Access Floating Panel"]
         RuleEd["Drag-to-Detect Rule Editor"]
     end
@@ -128,7 +128,7 @@ flowchart LR
         Vault["IVault / BitwardenCliVault"]
         Engine["DesktopUriRule & CandidateRanker"]
         Crypto["TotpGenerator / QuickUnlockStore"]
-        CoreMgr["CoreManager (Hash & Signature Verification)"]
+        CoreMgr["CoreManager & AppUpdateManager (SHA-256 & Signatures)"]
     end
 
     subgraph OS["OS Integration Layer"]
@@ -146,7 +146,7 @@ flowchart LR
 - **Zero Master Password Disk Persistence by Default**: Master passwords are passed exclusively to the local official Bitwarden CLI via scrubbed environment variables to obtain an in-memory session token; locking, OS lock screen, sleep, or inactivity timeout clear the local CLI session.
 - **Focus Re-Verification & Abort Guard**: Follows a strict **Capture → Search → Confirm → Re-Verify & Type** loop, verifying HWND/PID/TID/focus before typing and aborting immediately upon physical mouse or keyboard intervention.
 - **Supply-Chain Verification**: Validates archive byte length, SHA-256 digest, OS publisher code signatures (Windows `Bitwarden Inc.` Authenticode & macOS `codesign` Developer ID when fetched via mirrors), and binary `--version` output before activating a downloaded CLI.
-- **Unified Portable `WardTypeData/` Directory**: All runtime data (`WardTypeData/settings.json`, `WardTypeData/credentials.bin`, `WardTypeData/quick-pin.bin`, `WardTypeData/core/*/bw[.exe]`, `WardTypeData/vault/data.json`, and optional `WardTypeData/locales/`) resides cleanly inside a single `WardTypeData/` folder—alongside `WardType.exe` on Windows/portable builds, or in `~/Library/Application Support/WardType/WardTypeData` when launched from a signed macOS `WardType.app` bundle—using relative CLI paths so backing up or migrating only requires copying `WardTypeData/`.
+- **Unified Portable `WardTypeData/` Directory**: All runtime data (`WardTypeData/settings.json`, `WardTypeData/credentials.bin`, `WardTypeData/quick-pin.bin`, `WardTypeData/core/*/bw[.exe]`, `WardTypeData/vault/data.json`, `WardTypeData/updates/`, and optional `WardTypeData/locales/`) resides cleanly inside a single `WardTypeData/` folder—alongside `WardType.exe` on Windows/portable builds, or in `~/Library/Application Support/WardType/WardTypeData` when launched from a signed macOS `WardType.app` bundle—using relative CLI paths so backing up or migrating only requires copying `WardTypeData/`.
 
 ---
 

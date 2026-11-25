@@ -323,7 +323,7 @@ public sealed class AccountLoginDialog : Window
 
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape)
+            if (e.Key == Key.Escape && _connectBtn.IsEnabled)
             {
                 e.Handled = true;
                 Close(false);

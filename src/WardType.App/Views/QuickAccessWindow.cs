@@ -423,7 +423,7 @@ public sealed class QuickAccessWindow : Window
         _candidatesList.DoubleTapped += async (_, _) =>
         {
             if (SelectedCandidate != null)
-                await TriggerSelectedFillAsync((FillPreset)_presetCombo.SelectedIndex);
+                await TriggerSelectedFillAsync((FillPreset)Math.Clamp(_presetCombo.SelectedIndex, 0, 4));
         };
 
         AddHandler(KeyDownEvent, OnPreviewKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
@@ -750,10 +750,13 @@ public sealed class QuickAccessWindow : Window
 
     private async Task InlineSecretUnlockAsync()
     {
+        if (_submittingOrModal) return;
         string secret = _unlockSecretBox.Text ?? string.Empty;
         if (string.IsNullOrEmpty(secret)) return;
 
         _submittingOrModal = true;
+        _unlockSecretBox.IsEnabled = false;
+        _unlockSubmitBtn.IsEnabled = false;
         try
         {
             bool ok = _unlockUsingPin
@@ -774,6 +777,8 @@ public sealed class QuickAccessWindow : Window
         }
         finally
         {
+            _unlockSecretBox.IsEnabled = true;
+            _unlockSubmitBtn.IsEnabled = true;
             _submittingOrModal = false;
         }
     }
@@ -831,14 +836,20 @@ public sealed class QuickAccessWindow : Window
             return;
         }
 
+        if (Clipboard == null)
+        {
+            _statusText.Text = I18n.S("当前环境无法访问系统剪贴板。", "System clipboard is unavailable.");
+            return;
+        }
+
         await _controller.ClipboardGuard.CopyEphemeralAsync(
             Clipboard,
             value,
             _controller.Preferences.ClipboardClearSeconds);
 
         _statusText.Text = copyPassword
-            ? I18n.S($"已复制密码（{_controller.Preferences.ClipboardClearSeconds} 秒后自动清空剪贴板）。", $"Password copied (auto-clears in {_controller.Preferences.ClipboardClearSeconds}s).")
-            : I18n.S($"已复制用户名（{_controller.Preferences.ClipboardClearSeconds} 秒后自动清空剪贴板）。", $"Username copied (auto-clears in {_controller.Preferences.ClipboardClearSeconds}s).");
+            ? I18n.Format("已复制密码（{0} 秒后自动清空剪贴板）。", "Password copied (auto-clears in {0}s).", _controller.Preferences.ClipboardClearSeconds)
+            : I18n.Format("已复制用户名（{0} 秒后自动清空剪贴板）。", "Username copied (auto-clears in {0}s).", _controller.Preferences.ClipboardClearSeconds);
     }
 
     private async Task OpenBindRuleEditorAsync()
@@ -862,9 +873,10 @@ public sealed class QuickAccessWindow : Window
                     new[] { createdRule },
                     Array.Empty<string>());
                 RefreshCandidateList();
-                _statusText.Text = I18n.S(
-                    $"已为「{selected.Entry.Name}」绑定当前窗口规则并同步。",
-                    $"Window rule bound to '{selected.Entry.Name}' and synced.");
+                _statusText.Text = I18n.Format(
+                    "已为「{0}」绑定当前窗口规则并同步。",
+                    "Window rule bound to '{0}' and synced.",
+                    selected.Entry.Name);
             }
         }
         finally

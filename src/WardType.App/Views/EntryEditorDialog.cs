@@ -209,13 +209,13 @@ public sealed class EntryEditorDialog : Window
         passwordRow.Children.Add(_passwordBox);
         passwordRow.Children.Add(genToggleBtn);
 
-        _totpBox = new TextBox
+        _totpBox = UiControls.DisableImeAndBlockNonAscii(new TextBox
         {
             Text = _workingCopy.Totp,
             Watermark = I18n.S("Base32 密钥或 otpauth://totp/...（留空则无动态验证码）", "Base32 secret or otpauth://totp/... (optional)"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        };
+        });
         _totpBox.Classes.Add("clearButton");
 
         _rulesListPanel = new StackPanel { Spacing = 6 };
@@ -231,6 +231,7 @@ public sealed class EntryEditorDialog : Window
             if (created != null && !_workingCopy.DesktopRules.Any(r => r.CanonicalUri == created.CanonicalUri))
             {
                 _workingCopy.DesktopRules.Add(created);
+                MarkDirty();
                 RebuildRulesList();
             }
         };
@@ -238,14 +239,17 @@ public sealed class EntryEditorDialog : Window
         _websitesListPanel = new StackPanel { Spacing = 6 };
         _newWebsiteBox = new TextBox { Watermark = "https://example.com/login", Height = 34, CornerRadius = new CornerRadius(8) };
         var addWebBtn = UiControls.ActionButton(I18n.S("添加网址", "Add URI"), UiIcons.Plus, padding: new Thickness(12, 5));
-        addWebBtn.Click += (_, _) =>
+        void AddWebsiteFromInput()
         {
             string raw = (_newWebsiteBox.Text ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(raw)) return;
             _workingCopy.WebsiteUris.Add(new VaultUriEntry(raw, Match: null));
             _newWebsiteBox.Text = string.Empty;
+            MarkDirty();
             RebuildWebsitesList();
-        };
+        }
+        addWebBtn.Click += (_, _) => AddWebsiteFromInput();
+        _newWebsiteBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) { AddWebsiteFromInput(); e.Handled = true; } };
         var addWebGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
         Grid.SetColumn(_newWebsiteBox, 0);
         Grid.SetColumn(addWebBtn, 2);
@@ -267,8 +271,14 @@ public sealed class EntryEditorDialog : Window
         _newFieldNameBox = new TextBox { Watermark = I18n.S("字段名（如：企业编码 / 二级密码）", "Field Name (e.g. TenantID / PIN)"), Height = 34, CornerRadius = new CornerRadius(8) };
         _newFieldValueBox = new TextBox { Watermark = I18n.S("字段值", "Field Value"), Height = 34, CornerRadius = new CornerRadius(8) };
         _newFieldHiddenCheck = new CheckBox { Content = I18n.S("隐藏字段", "Hidden"), VerticalAlignment = VerticalAlignment.Center };
+        _newFieldHiddenCheck.IsCheckedChanged += (_, _) =>
+        {
+            bool hidden = _newFieldHiddenCheck.IsChecked == true;
+            _newFieldValueBox.PasswordChar = hidden ? '●' : '\0';
+            InputMethod.SetIsInputMethodEnabled(_newFieldValueBox, !hidden);
+        };
         var addFieldBtn = UiControls.ActionButton(I18n.S("添加自定义字段", "Add Custom Field"), UiIcons.Plus, padding: new Thickness(12, 5));
-        addFieldBtn.Click += (_, _) =>
+        void AddCustomFieldFromInput()
         {
             string fn = (_newFieldNameBox.Text ?? string.Empty).Trim();
             string fv = _newFieldValueBox.Text ?? string.Empty;
@@ -277,8 +287,11 @@ public sealed class EntryEditorDialog : Window
             _newFieldNameBox.Text = string.Empty;
             _newFieldValueBox.Text = string.Empty;
             _newFieldHiddenCheck.IsChecked = false;
+            MarkDirty();
             RebuildCustomFieldsList();
-        };
+        }
+        addFieldBtn.Click += (_, _) => AddCustomFieldFromInput();
+        _newFieldValueBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) { AddCustomFieldFromInput(); e.Handled = true; } };
         var addFieldGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("0.9*,8,*,8,Auto,8,Auto") };
         Grid.SetColumn(_newFieldNameBox, 0);
         Grid.SetColumn(_newFieldValueBox, 2);
@@ -412,11 +425,11 @@ public sealed class EntryEditorDialog : Window
             }
         };
 
+        scrollContent.Margin = new Thickness(0, 0, 6, 8);
         var scroller = new ScrollViewer
         {
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            Content = scrollContent,
-            Padding = new Thickness(0, 0, 6, 0)
+            Content = scrollContent
         };
 
         var bottomBar = new StackPanel
@@ -442,12 +455,8 @@ public sealed class EntryEditorDialog : Window
             body: scroller,
             footer: bottomBar,
             onClose: () => Close(null));
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(null); };
+        KeyDown += (_, e) => { if (e.Key == Key.Escape && _saveBtn.IsEnabled) Close(null); };
 
-        void MarkDirty()
-        {
-            if (!_isApplyingExternalReload) _hasLocalEdits = true;
-        }
         _nameBox.TextChanged += (_, _) => MarkDirty();
         _folderCombo.SelectionChanged += (_, _) => MarkDirty();
         _favoriteCheck.IsCheckedChanged += (_, _) => MarkDirty();
@@ -461,6 +470,11 @@ public sealed class EntryEditorDialog : Window
             _controller.VaultDataReloaded += OnVaultDataReloaded;
             Closed += (_, _) => _controller.VaultDataReloaded -= OnVaultDataReloaded;
         }
+    }
+
+    private void MarkDirty()
+    {
+        if (!_isApplyingExternalReload) _hasLocalEdits = true;
     }
 
     private async void OnVaultDataReloaded()
@@ -607,6 +621,7 @@ public sealed class EntryEditorDialog : Window
                         {
                             _workingCopy.DesktopRules.Insert(idx, edited);
                         }
+                        MarkDirty();
                         RebuildRulesList();
                     }
                 }
@@ -616,6 +631,7 @@ public sealed class EntryEditorDialog : Window
             removeBtn.Click += (_, _) =>
             {
                 _workingCopy.DesktopRules.Remove(rule);
+                MarkDirty();
                 RebuildRulesList();
             };
 
@@ -669,6 +685,7 @@ public sealed class EntryEditorDialog : Window
             del.Click += (_, _) =>
             {
                 _workingCopy.WebsiteUris.Remove(web);
+                MarkDirty();
                 RebuildWebsitesList();
             };
             Grid.SetColumn(del, 2);
@@ -710,6 +727,7 @@ public sealed class EntryEditorDialog : Window
             del.Click += (_, _) =>
             {
                 _workingCopy.CustomFields.Remove(cf);
+                MarkDirty();
                 RebuildCustomFieldsList();
             };
             Grid.SetColumn(del, 4);

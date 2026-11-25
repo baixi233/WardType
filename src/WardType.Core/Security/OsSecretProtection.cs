@@ -88,18 +88,30 @@ internal static class OsSecretProtection
     {
         Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
         string tmp = targetPath + ".tmp";
-        File.WriteAllBytes(tmp, data);
-
         if (!OperatingSystem.IsWindows())
         {
             try
             {
-                File.SetUnixFileMode(tmp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                var options = new FileStreamOptions
+                {
+                    Mode = FileMode.Create,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                    UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+                };
+                using var fs = new FileStream(tmp, options);
+                fs.Write(data, 0, data.Length);
+                fs.Flush(flushToDisk: true);
             }
             catch
             {
-                // Best-effort on filesystems without POSIX mode support.
+                File.WriteAllBytes(tmp, data);
+                try { File.SetUnixFileMode(tmp, UnixFileMode.UserRead | UnixFileMode.UserWrite); } catch { }
             }
+        }
+        else
+        {
+            File.WriteAllBytes(tmp, data);
         }
 
         File.Move(tmp, targetPath, overwrite: true);

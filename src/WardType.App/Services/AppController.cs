@@ -145,7 +145,7 @@ public sealed class AppController : IDisposable
         Preferences.HotkeyLabel = Preferences.FormatHotkey(modifiers, virtualKey);
         Preferences.Save();
         _hotkeyAvailable = true;
-        ReportStatus(I18n.S($"全局快捷键已更新为 {Preferences.HotkeyLabel}。", $"Global shortcut updated to {Preferences.HotkeyLabel}."));
+        ReportStatus(I18n.Format("全局快捷键已更新为 {0}。", "Global shortcut updated to {0}.", Preferences.HotkeyLabel));
         StateChanged?.Invoke();
         return true;
     }
@@ -463,29 +463,7 @@ public sealed class AppController : IDisposable
                 SavedCredentials.Clear();
 
             ok = true;
-            ReportStatus(I18n.S($"账号已连接并解锁（共 {_entries.Count} 条登录记录）。", $"Account connected and unlocked ({_entries.Count} logins)."));
-        });
-        return ok;
-    }
-
-    public async Task<bool> UnlockWithSavedCredentialsAsync()
-    {
-        bool ok = false;
-        await RunExclusiveAsync(async token =>
-        {
-            var saved = SavedCredentials.TryLoad()
-                ?? throw new VaultException(I18n.S("本机保存的加密凭据无法读取或已失效，请重新填写账号连接表单。", "Saved local credentials could not be read or expired. Please reconnect your account."));
-
-            ReportStatus(I18n.S("正在使用本机加密凭据解锁保管库…", "Unlocking vault with saved local credentials…"));
-            var currentStatus = await _vault.StatusAsync(token);
-            await AuthenticateOrUnlockWithSavedCoreAsync(
-                saved,
-                totpCode: null,
-                forceFreshLogin: currentStatus == VaultStatus.SignedOut,
-                token);
-
-            ok = true;
-            ReportStatus(I18n.S($"保管库已解锁（共 {_entries.Count} 条登录记录）。", $"Vault unlocked ({_entries.Count} logins)."));
+            ReportStatus(I18n.Format("账号已连接并解锁（共 {0} 条登录记录）。", "Account connected and unlocked ({0} logins).", _entries.Count));
         });
         return ok;
     }
@@ -569,7 +547,7 @@ public sealed class AppController : IDisposable
             }
 
             ok = true;
-            ReportStatus(I18n.S($"保管库已解锁（共 {_entries.Count} 条登录记录）。", $"Vault unlocked ({_entries.Count} logins)."));
+            ReportStatus(I18n.Format("保管库已解锁（共 {0} 条登录记录）。", "Vault unlocked ({0} logins).", _entries.Count));
         });
         return ok;
     }
@@ -591,7 +569,17 @@ public sealed class AppController : IDisposable
 
             await _vault.UnlockWithSessionAsync(sessionKey, token);
             _accountStatus = VaultStatus.SignedIn;
-            await ReloadVaultEntriesCoreAsync(token);
+            try
+            {
+                await ReloadVaultEntriesCoreAsync(token);
+            }
+            catch
+            {
+                _vault.Lock();
+                _entries.Clear();
+                _folders.Clear();
+                throw;
+            }
             ok = true;
             ReportStatus(I18n.S("已通过快捷 PIN 解锁保管库。", "Vault unlocked with Quick PIN."));
         });
@@ -616,6 +604,7 @@ public sealed class AppController : IDisposable
         var prior = _vaultLifetime;
         _vaultLifetime = new CancellationTokenSource();
         try { prior.Cancel(); } catch { }
+        try { prior.Dispose(); } catch { }
 
         _vault.Lock();
         _entries.Clear();
@@ -650,7 +639,7 @@ public sealed class AppController : IDisposable
             ReportStatus(I18n.S("正在与服务器同步保管库…", "Syncing vault with server…"));
             await _vault.SyncAsync(token);
             await ReloadVaultEntriesCoreAsync(token);
-            ReportStatus(I18n.S($"同步完成（共 {_entries.Count} 条登录记录）。", $"Sync complete ({_entries.Count} logins)."));
+            ReportStatus(I18n.Format("同步完成（共 {0} 条登录记录）。", "Sync complete ({0} logins).", _entries.Count));
         });
     }
 
@@ -710,7 +699,9 @@ public sealed class AppController : IDisposable
         {
             await _vault.TrashAsync(entry.Id, token);
             _entries.RemoveAll(x => x.Id == entry.Id);
-            ReportStatus(I18n.S($"已将「{entry.Name}」移至回收站。", $"Moved '{entry.Name}' to trash."));
+            _vaultDataVersion++;
+            VaultDataReloaded?.Invoke();
+            ReportStatus(I18n.Format("已将「{0}」移至回收站。", "Moved '{0}' to trash.", entry.Name));
         });
     }
 
@@ -718,7 +709,7 @@ public sealed class AppController : IDisposable
     {
         string expectedName = BitwardenCliVault.CliExecutableName;
         if (!File.Exists(exePath) || !string.Equals(Path.GetFileName(exePath), expectedName, StringComparison.OrdinalIgnoreCase))
-            throw new CoreException(I18n.S($"请选择有效的 {expectedName} 文件。", $"Please select a valid {expectedName} file."));
+            throw new CoreException(I18n.Format("请选择有效的 {0} 文件。", "Please select a valid {0} file.", expectedName));
 
         var candidateVault = new BitwardenCliVault(exePath, Preferences.CliDataDirectory);
         Version actualVersion;
@@ -750,20 +741,32 @@ public sealed class AppController : IDisposable
             throw;
         }
 
+        var priorLifetime = _vaultLifetime;
+        _vaultLifetime = new CancellationTokenSource();
+        try { priorLifetime.Cancel(); } catch { }
+        try { priorLifetime.Dispose(); } catch { }
+
+        bool wasUnlocked = _vault.Unlocked;
         var oldVault = _vault;
         _entries.Clear();
+        _folders.Clear();
+        _vaultDataVersion++;
         _vault = candidateVault;
         oldVault.Dispose();
 
         _cliPath = exePath;
         _coreVersion = actualVersion;
         _accountStatus = nextStatus;
-        ReportStatus(I18n.S($"已启用 Bitwarden CLI v{actualVersion}。", $"Activated Bitwarden CLI v{actualVersion}."));
+        ReportStatus(I18n.Format("已启用 Bitwarden CLI v{0}。", "Activated Bitwarden CLI v{0}.", actualVersion));
+        if (wasUnlocked)
+            VaultLocked?.Invoke();
+        VaultDataReloaded?.Invoke();
         StateChanged?.Invoke();
     }
 
     public void RebuildVaultForSettings()
     {
+        if (_busy || _disposed) return;
         if (_vault is BitwardenCliVault && !_vault.Unlocked)
         {
             var old = _vault;
@@ -852,9 +855,8 @@ public sealed class AppController : IDisposable
                     {
                         await ClipboardGuard.CopyEphemeralAsync(clipboard, totp, Preferences.ClipboardClearSeconds);
                         ReportStatus(I18n.Format(
-                            "已复制动态验证码 {0} 到剪贴板（{1} 秒后清空）",
-                            "TOTP {0} copied to clipboard (clears in {1}s)",
-                            totp,
+                            "已完成自动填充，并安全复制动态验证码到剪贴板（{0} 秒后自动清空）。",
+                            "Auto-Type complete; live 2FA code copied securely (clears in {0}s).",
                             Preferences.ClipboardClearSeconds));
                         return;
                     }
@@ -865,7 +867,7 @@ public sealed class AppController : IDisposable
                 }
             }
 
-            ReportStatus(I18n.S($"已完成向「{target.DisplayApp}」的自动填充。", $"Completed Auto-Type into '{target.DisplayApp}'."));
+            ReportStatus(I18n.Format("已完成向「{0}」的自动填充。", "Completed Auto-Type into '{0}'.", target.DisplayApp));
         });
         return succeeded;
     }
@@ -915,7 +917,7 @@ public sealed class AppController : IDisposable
         catch (Exception ex)
         {
             if (!token.IsCancellationRequested)
-                ReportStatus(I18n.S($"操作未能完成：{ex.Message}", $"Operation failed: {ex.Message}"));
+                ReportStatus(I18n.Format("操作未能完成：{0}", "Operation failed: {0}", ex.Message));
         }
         finally
         {

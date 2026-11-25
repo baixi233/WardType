@@ -139,7 +139,7 @@ public sealed class UnlockDialog : Window
 
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape)
+            if (e.Key == Key.Escape && _submitBtn.IsEnabled)
             {
                 e.Handled = true;
                 Close(false);
@@ -284,6 +284,17 @@ public sealed class SetPinDialog : Window
 
         cancel.Click += (_, _) => Close(false);
         save.Click += (_, _) => TryCommit();
+        pin1.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                if (string.IsNullOrEmpty(pin2.Text))
+                    pin2.Focus();
+                else
+                    TryCommit();
+            }
+        };
         pin2.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; TryCommit(); } };
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(false); };
 

@@ -168,9 +168,10 @@ public sealed class BitwardenCliVault : IVault
             return;
         }
 
-        throw new VaultException(I18n.S(
-            $"请在终端设置 BITWARDENCLI_APPDATA_DIR=\"{_profileDirectory}\" 后运行 bw login，或使用界面表单登录。",
-            $"Run 'BITWARDENCLI_APPDATA_DIR=\"{_profileDirectory}\" bw login' in a terminal, or use the in-app login form."));
+        throw new VaultException(I18n.Format(
+            "请在终端设置 BITWARDENCLI_APPDATA_DIR=\"{0}\" 后运行 bw login，或使用界面表单登录。",
+            "Run 'BITWARDENCLI_APPDATA_DIR=\"{0}\" bw login' in a terminal, or use the in-app login form.",
+            _profileDirectory));
     }
 
     public async Task SignInAndUnlockWithPasswordAsync(
@@ -391,7 +392,7 @@ public sealed class BitwardenCliVault : IVault
 
         string code = (await RunCliAsync(new[] { "get", "totp", id }, token, sessionKey: key)).Trim();
         if (string.IsNullOrEmpty(code))
-            throw new VaultException("这个条目没有可用的动态验证码 (TOTP)。");
+            throw new VaultException(I18n.S("这个条目没有可用的动态验证码 (TOTP)。", "This item does not have a valid TOTP verification code."));
         return code;
     }
 
@@ -447,12 +448,15 @@ public sealed class BitwardenCliVault : IVault
             var fieldsArray = new JsonArray();
             foreach (var f in details.CustomFields)
             {
-                fieldsArray.Add(new JsonObject
+                var fieldObj = new JsonObject
                 {
                     ["name"] = f.Name,
                     ["value"] = f.Value,
                     ["type"] = f.Type
-                });
+                };
+                if (f.LinkedId.HasValue)
+                    fieldObj["linkedId"] = f.LinkedId.Value;
+                fieldsArray.Add(fieldObj);
             }
             item["fields"] = fieldsArray;
         }
@@ -640,7 +644,7 @@ public sealed class BitwardenCliVault : IVault
     private static LoginDetails MapItemToLoginDetails(JsonObject item)
     {
         var login = item["login"] as JsonObject
-            ?? throw new VaultException("这个条目不是登录类型记录。");
+            ?? throw new VaultException(I18n.S("这个条目不是登录类型记录。", "This item is not a login record."));
 
         var (websites, rules) = ExtractUris(login["uris"] as JsonArray);
         var fields = new List<CustomFieldEntry>();
@@ -649,10 +653,12 @@ public sealed class BitwardenCliVault : IVault
             foreach (var fNode in fieldsArr)
             {
                 if (fNode is not JsonObject fObj) continue;
+                int? linkedId = fObj["linkedId"] is JsonValue lv && lv.TryGetValue<int>(out int lid) ? lid : null;
                 fields.Add(new CustomFieldEntry(
                     GetString(fObj, "name"),
                     GetString(fObj, "value"),
-                    GetInt(fObj, "type")));
+                    GetInt(fObj, "type"),
+                    linkedId));
             }
         }
 
@@ -818,9 +824,14 @@ public sealed class BitwardenCliVault : IVault
                 throw new ConcurrencyConflictException(I18n.S("检测到版本冲突：远端条目已被其他设备更新，请先同步后再重试。", "Version conflict detected: remote item was updated by another device. Please sync and try again."));
             }
 
-            throw new VaultException(I18n.S(
-                $"Bitwarden CLI 操作失败（{args[0]}）：{(string.IsNullOrWhiteSpace(stderr) ? "请检查登录状态或网络连接。" : stderr.Trim())}",
-                $"Bitwarden CLI command failed ({args[0]}): {(string.IsNullOrWhiteSpace(stderr) ? "Please check your login status or network connection." : stderr.Trim())}"));
+            string detail = string.IsNullOrWhiteSpace(stderr)
+                ? I18n.S("请检查登录状态或网络连接。", "Please check your login status or network connection.")
+                : stderr.Trim();
+            throw new VaultException(I18n.Format(
+                "Bitwarden CLI 操作失败（{0}）：{1}",
+                "Bitwarden CLI command failed ({0}): {1}",
+                args[0],
+                detail));
         }
 
         return stdout;

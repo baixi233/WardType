@@ -87,7 +87,17 @@ public sealed class UiHeadlessRenderTests
             Assert.NotNull(aboutZh);
             aboutZh!.Save(Path.Combine(zhDir, "about-updates.png"));
 
-            // Also render Settings page in ja-JP to visually verify long Japanese labels do not overflow
+            // Also render Settings page (scrolled to bottom in zh-CN + top in ja-JP)
+            mainWin.SwitchPage(3);
+            Dispatcher.UIThread.RunJobs();
+            foreach (var sv in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(mainWin).OfType<ScrollViewer>())
+            {
+                if (sv.IsEffectivelyVisible)
+                    sv.ScrollToEnd();
+            }
+            Dispatcher.UIThread.RunJobs();
+            mainWin.CaptureRenderedFrame()?.Save(Path.Combine(previewDir, "preview-settings-bottom.png"));
+
             WardType.Core.Localization.I18n.Configure(WardType.Core.Localization.I18n.JaJpCode, forceNotify: true);
             mainWin.SwitchPage(3);
             Dispatcher.UIThread.RunJobs();

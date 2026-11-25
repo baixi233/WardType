@@ -234,16 +234,18 @@ public static class AutoTypeSequence
     private static void ValidatePrintableField(string value, string fieldName)
     {
         if (string.IsNullOrEmpty(value))
-            throw new AutoTypeException(I18n.S(
-                $"该条目的「{fieldName}」为空，请改用其他填充方式或先补充条目内容。",
-                $"The '{fieldName}' field is empty on this entry. Choose another fill mode or edit the entry first."));
+            throw new AutoTypeException(I18n.Format(
+                "该条目的「{0}」为空，请改用其他填充方式或先补充条目内容。",
+                "The '{0}' field is empty on this entry. Choose another fill mode or edit the entry first.",
+                fieldName));
 
         foreach (char ch in value)
         {
             if (char.IsControl(ch))
-                throw new AutoTypeException(I18n.S(
-                    $"「{fieldName}」包含控制字符，无法通过模拟键盘输入，请使用安全复制。",
-                    $"'{fieldName}' contains control characters that cannot be typed via keyboard simulation. Use Secure Copy instead."));
+                throw new AutoTypeException(I18n.Format(
+                    "「{0}」包含控制字符，无法通过模拟键盘输入，请使用安全复制。",
+                    "'{0}' contains control characters that cannot be typed via keyboard simulation. Use Secure Copy instead.",
+                    fieldName));
         }
     }
 
@@ -277,9 +279,10 @@ public static class AutoTypeSequence
             return false;
         }
 
-        error = I18n.S(
-            $"不支持的序列占位符 '{{{rawToken}}}'。支持 {{USERNAME}}、{{PASSWORD}}、{{TOTP}}、{{FIELD:字段名}}、{{TAB}}、{{SHIFT+TAB}}、{{ENTER}}、{{DELAY 200}}。",
-            $"Unsupported token '{{{rawToken}}}'. Supported: {{USERNAME}}, {{PASSWORD}}, {{TOTP}}, {{FIELD:Name}}, {{TAB}}, {{SHIFT+TAB}}, {{ENTER}}, {{DELAY 200}}.");
+        error = I18n.Format(
+            "不支持的序列占位符 '{{{0}}}'。支持 {{USERNAME}}、{{PASSWORD}}、{{TOTP}}、{{FIELD:字段名}}、{{TAB}}、{{SHIFT+TAB}}、{{ENTER}}、{{DELAY 200}}。",
+            "Unsupported token '{{{0}}}'. Supported: {{USERNAME}}, {{PASSWORD}}, {{TOTP}}, {{FIELD:Name}}, {{TAB}}, {{SHIFT+TAB}}, {{ENTER}}, {{DELAY 200}}.",
+            rawToken);
         return false;
     }
 }

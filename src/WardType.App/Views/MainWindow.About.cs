@@ -37,8 +37,7 @@ public sealed partial class MainWindow
     {
         var viewer = new ScrollViewer
         {
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            Padding = new Thickness(28, 22)
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
         };
         PopulateAboutPage(viewer);
         return viewer;
@@ -341,6 +340,7 @@ public sealed partial class MainWindow
         {
             MaxWidth = 840,
             HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(28, 22, 28, 28),
             Spacing = 18,
             Children =
             {
@@ -669,15 +669,24 @@ public sealed partial class MainWindow
 
     private void OpenExternalUrl(string? url)
     {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            _footerStatusText.Text = I18n.S("已阻止打开无效或非 HTTP(S) 链接。", "Blocked opening an invalid or non-HTTP(S) link.");
+            return;
+        }
+
         try
         {
             if (OperatingSystem.IsMacOS())
             {
-                Process.Start(new ProcessStartInfo("/usr/bin/open", $"\"{url}\"") { UseShellExecute = false });
+                var psi = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
+                psi.ArgumentList.Add(uri.AbsoluteUri);
+                Process.Start(psi);
             }
             else
             {
-                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
             }
         }
         catch (Exception ex)
@@ -693,7 +702,9 @@ public sealed partial class MainWindow
             Directory.CreateDirectory(directoryPath);
             if (OperatingSystem.IsMacOS())
             {
-                Process.Start(new ProcessStartInfo("/usr/bin/open", $"\"{directoryPath}\"") { UseShellExecute = false });
+                var psi = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
+                psi.ArgumentList.Add(directoryPath);
+                Process.Start(psi);
             }
             else
             {

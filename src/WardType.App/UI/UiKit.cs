@@ -583,6 +583,7 @@ public static class UiControls
         FontSize = 12,
         FontWeight = FontWeight.SemiBold,
         Foreground = UiPalette.InkSecondary,
+        TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(0, 0, 0, 5)
     };
 

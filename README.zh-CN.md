@@ -8,10 +8,10 @@
 
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![Avalonia UI](https://img.shields.io/badge/Avalonia_UI-11.2-8B5CF6)](https://avaloniaui.net/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20(Planned)-0EA5E9)](#跨平台路线图)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20(Planned)-0EA5E9)](#️-跨平台路线图)
 [![源码许可：仅限个人使用](https://img.shields.io/badge/Source%20License-Personal%20Use-10B981.svg)](LICENSE)
 
-[核心特性](#-核心特性) · [界面预览](#-界面预览) · [桌面规则协议 (`wardtype://`)](#-桌面规则与同步协议-wardtype) · [架构与安全](#️-系统架构与安全设计) · [系统要求](#-系统要求与架构支持) · [快速开始](#-快速开始) · [源码构建](#️-从源码构建与测试)
+[核心特性](#-核心特性) · [界面预览](#-界面预览) · [桌面规则协议 (`wardtype://`)](#-桌面规则与同步协议-wardtype) · [架构与安全](#-系统架构与安全设计) · [系统要求](#-系统要求与架构支持) · [快速开始](#-快速开始) · [源码构建](#-从源码构建与测试)
 
 </div>
 
@@ -45,8 +45,8 @@
   - 支持按 **全部 / ★ 收藏 / 已绑规则** 以及 Bitwarden **文件夹** 筛选条目，支持解锁后每隔 15/30/60 分钟无感后台定时自动同步。
 - **🚀 Bitwarden CLI 集成**
   - WardType 通过官方 Bitwarden CLI 访问保管库，并在锁定时关闭本地会话。
-- **🔐 跨平台内置快捷 PIN 与加密凭据解锁**
-  - 支持软件内置快捷 PIN（`PBKDF2-SHA256` 210,000 次迭代 + `AES-256-GCM` 加密，连续输错 3 次自动擦除）及主密码 / 本机加密保存凭据解锁；不依赖系统级生物识别 API，跨平台体验完全一致，唤起快捷填充面板时可直接内联解锁，不丢失原目标窗口焦点。
+- **🔐 跨平台内置快捷 PIN 与严格解锁保护**
+  - 支持软件内置快捷 PIN（`PBKDF2-SHA256` 210,000 次迭代 + `AES-256-GCM` 加密，仅限半角字母数字，连续输错 3 次自动擦除）与主密码解锁；不依赖系统级生物识别 API，跨平台体验完全一致，唤起快捷填充面板时可直接内联解锁，不丢失原目标窗口焦点。本机加密保存的账号信息仅记住服务器与账号标识，绝不持久化主密码绕过解锁验证。
 - **🛡️ 现代桌面框架兼容与输入安全防线**
   - 完美兼容 **Electron / Tauri / WPF / Qt / Avalonia** 等单窗口句柄（Single-HWND）渲染应用的 `Tab` 焦点跳转；支持可调单字符输入间隔防丢字。
   - 输入前等待修饰键释放并二次复核窗口焦点；**输入期间一旦检测到用户点击鼠标、按 `Esc` 或物理按键干预，立即中止填充**；自动识别管理员权限（UIPI 隔离）窗口，支持安全复制或按需一键提权重启。
@@ -118,8 +118,8 @@ wardtype://<平台>/<匹配值>[?field=<字段>&match=regex&seq=<自定义按键
 
 ```mermaid
 flowchart LR
-    subgraph UI["共享界面层 (Avalonia 11)"]
-        Main["主窗口 (保管库 / 核心管理 / 设置)"]
+    subgraph UI["共享界面层 (Avalonia 11 + Semi.Avalonia)"]
+        Main["主窗口 (保管库 / 核心管理 / 快捷键 / 设置 / 关于与更新)"]
         Picker["Quick Access 快捷填充面板"]
         RuleEd["拖动探测与规则预览器"]
     end
@@ -128,7 +128,7 @@ flowchart LR
         Vault["IVault / BitwardenCliVault"]
         Engine["DesktopUriRule & CandidateRanker"]
         Crypto["TotpGenerator / QuickUnlockStore"]
-        CoreMgr["CoreManager (版本与签名核验)"]
+        CoreMgr["CoreManager & AppUpdateManager (SHA-256 与签名核验)"]
     end
 
     subgraph OS["平台系统集成层"]
@@ -146,7 +146,7 @@ flowchart LR
 - **默认零主密码持久化**：主密码仅通过清洗后的环境变量传递给本地官方 Bitwarden CLI 换取内存解锁会话密钥，默认绝不写入磁盘；进程锁定、系统锁屏、睡眠挂起或闲置超时会清除本地 CLI 会话。
 - **填充焦点复核与中断保护**：快捷填充流程严格遵循 **「捕获 → 查找 → 确认 → 复核输入」** 四步闭环。切回原窗口后再次核验顶层窗口句柄、所属进程与线程及控件焦点；输入过程中实时监测物理鼠标按键与键盘修饰键/`Esc` 键，目标切换或人为干预时立即中止。
 - **供应链多重校验**：核心管理器从 GitHub Releases（或用户配置的 HTTPS 镜像加速站）获取 `bw` 发行包时，严格核验 ZIP 文件字节长度与 SHA-256 哈希；经镜像渠道取得元数据时，安装前额外调用系统原生代码签名校验（Windows Authenticode 与 macOS `codesign` 核验 `Bitwarden Inc.` 官方发布者），并在启用时复核二进制报告版本号。
-- **统一绿色便携 `WardTypeData/` 数据目录**：所有本地运行数据（`WardTypeData/settings.json`、`WardTypeData/credentials.bin`、`WardTypeData/quick-pin.bin`、`WardTypeData/core/*/bw[.exe]`、`WardTypeData/vault/data.json` 以及可选的 `WardTypeData/locales/`）统一收敛在单个 `WardTypeData/` 目录内（Windows/便携模式位于程序同级 `WardTypeData/`，macOS `.app` 应用包模式位于 `~/Library/Application Support/WardType/WardTypeData` 以保持签名包只读完整），且内部核心路径自动保存为相对路径——日后备份或迁移目录只需整体复制 `WardTypeData/` 文件夹即可。
+- **统一绿色便携 `WardTypeData/` 数据目录**：所有本地运行数据（`WardTypeData/settings.json`、`WardTypeData/credentials.bin`、`WardTypeData/quick-pin.bin`、`WardTypeData/core/*/bw[.exe]`、`WardTypeData/vault/data.json`、`WardTypeData/updates/` 以及可选的 `WardTypeData/locales/`）统一收敛在单个 `WardTypeData/` 目录内（Windows/便携模式位于程序同级 `WardTypeData/`，macOS `.app` 应用包模式位于 `~/Library/Application Support/WardType/WardTypeData` 以保持签名包只读完整），且内部核心路径自动保存为相对路径——日后备份或迁移目录只需整体复制 `WardTypeData/` 文件夹即可。
 
 ---
 
@@ -167,7 +167,7 @@ flowchart LR
 
 1. **运行程序**：下载对应架构的发行包运行 `WardType.exe`（轻量便携版需系统已安装 [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)，独立运行版开箱即用；支持 `WardType.exe --tray` 静默启动到系统托盘）。
 2. **准备核心**：打开左侧「**核心管理**」，点击「获取版本列表」并选择最新版本点「下载并启用」（可填入如 `https://proxy.example.com/` 的 HTTPS 加速前缀，查询失败会自动回退直连）；若本机已安装官方 CLI，也可直接点击「选择本地 bw.exe」。
-3. **连接与解锁**：点击左侧「**连接账号**」打开原生登录表单（支持切换官方云 US / EU 或自建 Vaultwarden，支持 **API Key + 主密码** 免邮件验证登录及 **邮箱 + 主密码 + 2FA** 登录，全程后台静默执行不弹黑框）；可勾选「加密保存凭据到本机」（绑定当前系统账户加密保存），实现下次启动自动连接与一键解锁，也可搭配软件内置快捷 PIN 保护。
+3. **连接与解锁**：点击左侧「**连接账号**」打开原生登录表单（支持切换官方云 US / EU 或自建 Vaultwarden，支持 **API Key + 主密码** 免邮件验证登录及 **邮箱 + 主密码 + 2FA** 登录，全程后台静默执行不弹黑框）；可勾选「加密记住服务器与账号连接信息到本机」（仅保存服务器与账号标识，解锁保管库仍需输入主密码或快捷 PIN）。
 4. **绑定与自动填充**：
    - 在主界面选中条目，按住「**按住拖到目标窗口**」拖向桌面软件松开即可完成规则绑定；
    - 将光标放入任意桌面软件的登录输入框，按下 **`Ctrl + Alt + Space`** 唤起快捷填充面板，按 **`Enter`** 即可自动完成输入。
