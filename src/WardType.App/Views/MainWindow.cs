@@ -39,6 +39,8 @@ public sealed class MainWindow : Window
     private readonly Border _vaultStateDot;
     private readonly TextBlock _railVaultTitle;
     private readonly TextBlock _railVaultSub;
+    private readonly Button _railPrivilegeBadgeBtn;
+    private readonly TextBlock _railPrivilegeBadgeLabel;
     private readonly Button _railVaultActionBtn;
     private readonly TextBlock _railVaultActionLabel;
     private readonly Button _navVaultBtn;
@@ -137,7 +139,7 @@ public sealed class MainWindow : Window
     {
         _controller = controller;
 
-        Title = "WardType";
+        UpdateWindowTitle();
         Icon = UiPalette.CreateBrandWindowIcon();
         Width = 1150;
         Height = 700;
@@ -151,6 +153,8 @@ public sealed class MainWindow : Window
             out _vaultStateDot,
             out _railVaultTitle,
             out _railVaultSub,
+            out _railPrivilegeBadgeBtn,
+            out _railPrivilegeBadgeLabel,
             out _railVaultActionBtn,
             out _railVaultActionLabel,
             out _navVaultBtn,
@@ -262,7 +266,8 @@ public sealed class MainWindow : Window
             {
                 _controller.AttachMainWindowHandle(hwnd);
             }
-            SwitchPage(0);
+            RefreshPrivilegeIndicator();
+        SwitchPage(0);
             RefreshCoreLists();
             RefreshShortcutsPage();
             RefreshSettingsControls();
@@ -278,6 +283,7 @@ public sealed class MainWindow : Window
             }
         };
 
+        RefreshPrivilegeIndicator();
         SwitchPage(0);
     }
 
@@ -339,6 +345,8 @@ public sealed class MainWindow : Window
         out Border stateDot,
         out TextBlock vaultTitle,
         out TextBlock vaultSub,
+        out Button privilegeBadgeBtn,
+        out TextBlock privilegeBadgeLabel,
         out Button vaultActionBtn,
         out TextBlock vaultActionLabel,
         out Button navVault,
@@ -418,6 +426,43 @@ public sealed class MainWindow : Window
         vaultActionBtn.Classes.Add("primary");
         vaultActionBtn.Click += async (_, _) => await PrimaryAccountOrUnlockActionAsync();
 
+        privilegeBadgeLabel = new TextBlock
+        {
+            FontSize = 10.5,
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        privilegeBadgeBtn = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(7, 2),
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            IsVisible = false,
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                Children =
+                {
+                    UiIcons.Create(UiIcons.Shield, 11, new SolidColorBrush(Color.Parse("#FBBF24"))),
+                    privilegeBadgeLabel
+                }
+            }
+        };
+        privilegeBadgeBtn.Click += (_, _) =>
+        {
+            if (OperatingSystem.IsMacOS() && !MacOsWindowPlatform.IsAccessibilityTrusted())
+            {
+                if (MacOsWindowPlatform.OpenAccessibilitySettings())
+                {
+                    _footerStatusText.Text = I18n.S(
+                        "已打开「系统设置 → 隐私与安全性 → 辅助功能」，勾选 WardType 后立即生效。",
+                        "Opened System Settings → Privacy & Security → Accessibility; enable WardType to activate Auto-Type.");
+                }
+            }
+        };
+
         var statusCard = new Border
         {
             Background = UiPalette.RailCardBg,
@@ -432,6 +477,7 @@ public sealed class MainWindow : Window
                 Children =
                 {
                     new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { stateDot, vaultTitle } },
+                    privilegeBadgeBtn,
                     vaultSub,
                     vaultActionBtn
                 }
@@ -2764,6 +2810,8 @@ public sealed class MainWindow : Window
 
     private void OnLanguageChanged()
     {
+        UpdateWindowTitle();
+
         // 1. Update Navigation Rail
         _navVaultLabel.Text = I18n.S("保管库", "Vault");
         _navCoreLabel.Text = I18n.S("核心管理", "Core CLI");
@@ -2864,7 +2912,8 @@ public sealed class MainWindow : Window
         if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.MainSearch), e))
         {
             e.Handled = true;
-            SwitchPage(0);
+            RefreshPrivilegeIndicator();
+        SwitchPage(0);
             if (_controller.IsUnlocked)
             {
                 _vaultSearchBox.Focus();
@@ -3156,8 +3205,52 @@ public sealed class MainWindow : Window
         RenderInspectorPane();
     }
 
+    private void UpdateWindowTitle()
+    {
+        Title = StartupAndElevationService.IsRunningAsAdministrator
+            ? I18n.S("WardType (管理员)", "WardType (Admin)")
+            : "WardType";
+    }
+
+    private void RefreshPrivilegeIndicator()
+    {
+        if (StartupAndElevationService.IsRunningAsAdministrator)
+        {
+            _railPrivilegeBadgeLabel.Text = I18n.S("管理员模式", "Administrator");
+            _railPrivilegeBadgeLabel.Foreground = new SolidColorBrush(Color.Parse("#FDE68A"));
+            _railPrivilegeBadgeBtn.Background = new SolidColorBrush(Color.Parse("#451A03"));
+            _railPrivilegeBadgeBtn.BorderBrush = new SolidColorBrush(Color.Parse("#B45309"));
+            _railPrivilegeBadgeBtn.Cursor = Cursor.Default;
+            _railPrivilegeBadgeBtn.IsVisible = true;
+            ToolTip.SetTip(_railPrivilegeBadgeBtn, I18n.S(
+                "当前以 Windows 管理员权限运行，可直接向管理员权限软件自动填充。",
+                "Running as Windows Administrator; Auto-Type into elevated windows is enabled."));
+            return;
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            bool trusted = MacOsWindowPlatform.IsAccessibilityTrusted();
+            _railPrivilegeBadgeLabel.Text = trusted
+                ? I18n.S("辅助功能已授权", "Accessibility Ready")
+                : I18n.S("点击授权辅助功能", "Grant Accessibility");
+            _railPrivilegeBadgeLabel.Foreground = new SolidColorBrush(Color.Parse(trusted ? "#86EFAC" : "#FCA5A5"));
+            _railPrivilegeBadgeBtn.Background = new SolidColorBrush(Color.Parse(trusted ? "#052E16" : "#450A0A"));
+            _railPrivilegeBadgeBtn.BorderBrush = new SolidColorBrush(Color.Parse(trusted ? "#166534" : "#991B1B"));
+            _railPrivilegeBadgeBtn.Cursor = trusted ? Cursor.Default : new Cursor(StandardCursorType.Hand);
+            _railPrivilegeBadgeBtn.IsVisible = true;
+            ToolTip.SetTip(_railPrivilegeBadgeBtn, trusted
+                ? I18n.S("已授予 macOS 辅助功能权限，可读取窗口标题并自动填充。", "macOS Accessibility permission is granted for window titles and Auto-Type.")
+                : I18n.S("点击打开「系统设置 → 隐私与安全性 → 辅助功能」授权 WardType。", "Click to open System Settings → Privacy & Security → Accessibility."));
+            return;
+        }
+
+        _railPrivilegeBadgeBtn.IsVisible = false;
+    }
+
     private void OnControllerStateChanged()
     {
+        RefreshPrivilegeIndicator();
         bool unlocked = _controller.IsUnlocked;
         bool signedIn = _controller.AccountStatus == VaultStatus.SignedIn;
         bool noCore = string.IsNullOrEmpty(_controller.CliPath);

@@ -153,7 +153,7 @@ flowchart LR
 | **Windows** | x86 (32-bit) / Win7 / Win8.1 | — | ❌ No WardType release for these platforms |
 | **macOS** | **Apple Silicon (`arm64`)** | **macOS 15 Sequoia+** | ✅ **Full Native Support** (Self-contained `WardType.app` `.dmg` & `.zip`; native NSWorkspace, Accessibility, CGEvent, Carbon Hotkey & `codesign`) |
 | **macOS** | **Intel (`x64`)** | **macOS 15 Sequoia+** | ✅ **Full Native Support** (Self-contained `WardType.app` `.dmg` & `.zip` built on GitHub Actions `macos-latest` with ad-hoc signing) |
-| **Linux** | `x64` / `arm64` | Modern distros (glibc 2.31+) | 🗓️ **Phase 3 Planned** (Core & UI continuously verified on `ubuntu-latest` CI) |
+| **Linux (X11)** | **x64 (`linux-x64`) & ARM64 (`linux-arm64`)** | Modern distros (glibc 2.35+ / Ubuntu 22.04+) | 🗓️ **Phase 3 Planned** (Native X11 window capture, Drag-to-Detect, XTest Auto-Type, `XGrabKey` hotkeys, D-Bus lock monitoring, plus Wayland `--quick-access` graceful fallback & `AppImage`/`.tar.gz` releases; Core & UI continuously verified on `ubuntu-latest` CI) |
 
 ---
 
@@ -234,7 +234,7 @@ dotnet test WardType.sln --configuration Release
 | :--- | :--- | :--- |
 | **Phase 1** | **Windows** | **Implemented** — Modern Avalonia Master-Detail shell (Light/Dark), Spotlight Quick Access, Drag-to-Detect window probing (including UWP unwrapping), `wardtype://` exact & regex sync, dual-device merge & conflict guard, custom fields (`{FIELD:Name}`), folders & auto-sync, standalone Password/Passphrase Generator, interactive hotkey recorder, built-in Quick PIN, single-language pack i18n (x64 & ARM64). |
 | **Phase 2** | **macOS** | **Implemented** — Native `NSWorkspace` / `NSRunningApplication` (Bundle ID, App Name, native app icon PNG & focus restoration), Accessibility API (`AXUIElement`) focused window title reading & one-click permission guidance, `CGWindowListCopyWindowInfo` Drag-to-Detect cursor probing, `CGEvent` Unicode Auto-Type with live physical-interruption abort guard, Carbon `RegisterEventHotKey` global shortcuts, `CGSession` screen-lock & sleep auto-lock, `codesign` CLI verification, and automated `.app` / `.dmg` / `.zip` releases for Apple Silicon (`macos-arm64`) & Intel (`macos-x64`). |
-| **Phase 3** | **Linux** | **Planned** — Delivers cross-platform vault browser & quick search first, followed by phased X11 / Wayland global hotkey, active window identification, and keystroke injection support. |
+| **Phase 3** | **Linux — X11 (`x64` & `arm64`)** | **Planned** — Full native X11 platform layer (`libX11` / `libXtst` window capture, Drag-to-Detect, Unicode-safe XTest injection with user-interruption guard, `XGrabKey` global shortcuts, D-Bus screen-lock/sleep monitoring), Wayland graceful fallback (`--quick-access` + ephemeral copy), and automated `AppImage` / `.tar.gz` builds for `linux-x64` & `linux-arm64`. |
 
 ---
 

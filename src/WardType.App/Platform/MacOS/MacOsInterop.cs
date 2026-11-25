@@ -311,6 +311,7 @@ internal static class MacOsInterop
     [DllImport(CarbonLib)] internal static extern int RemoveEventHandler(nint handlerRef);
     [DllImport(CarbonLib)] internal static extern int RegisterEventHotKey(uint inHotKeyCode, uint inHotKeyModifiers, EventHotKeyID inHotKeyID, nint inTarget, uint inOptions, out nint outRef);
     [DllImport(CarbonLib)] internal static extern int UnregisterEventHotKey(nint inHotKey);
+    [DllImport(CarbonLib)] [return: MarshalAs(UnmanagedType.I1)] internal static extern bool IsSecureEventInputEnabled();
 
     #endregion
 

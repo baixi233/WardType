@@ -974,6 +974,15 @@ public static class I18n
         Seed("立即同步保管库", "Sync Vault Now", "今すぐ保管庫を同期");
         Seed("立即锁定保管库", "Lock Vault Immediately", "今すぐ保管庫をロック");
         Seed("打开密码生成器", "Open Password Generator", "パスワード生成器を開く");
+
+        // Privilege & macOS Secure Input Indicators
+        Seed("WardType (管理员)", "WardType (Admin)", "WardType (管理者)");
+        Seed("管理员模式", "Administrator", "管理者モード");
+        Seed("辅助功能已授权", "Accessibility Ready", "アクセシビリティ有効");
+        Seed("点击授权辅助功能", "Grant Accessibility", "アクセシビリティを許可");
+        Seed("检测到当前处于 macOS 安全输入模式（Secure Input，常见于系统密码框或开启安全键盘输入的终端），系统已屏蔽模拟按键，请使用安全复制粘贴。",
+            "macOS Secure Event Input is active (e.g., system password prompt or Terminal Secure Keyboard Entry), which blocks simulated keystrokes. Use ephemeral Copy Password instead.",
+            "macOS のセキュア入力モード（Secure Input）が有効なためキー送信がブロックされています。安全コピーをご利用ください。");
     }
 
     private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>

@@ -59,6 +59,23 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
     }
 
     /// <summary>
+    /// Returns true when macOS Secure Event Input is currently enabled by the system or another app
+    /// (e.g. macOS password prompts, Keychain, sudo terminal, or Terminal "Secure Keyboard Entry").
+    /// </summary>
+    public static bool IsSecureInputActive()
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+        try
+        {
+            return MacOsInterop.IsSecureEventInputEnabled();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Opens macOS System Settings directly to Privacy &amp; Security -> Accessibility.
     /// </summary>
     public static bool OpenAccessibilitySettings()

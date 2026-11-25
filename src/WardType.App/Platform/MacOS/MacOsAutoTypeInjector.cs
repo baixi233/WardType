@@ -38,6 +38,13 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
                 "macOS Accessibility permission is required to simulate keystrokes. Enable WardType in System Settings → Privacy & Security → Accessibility, or use ephemeral Copy Password."));
         }
 
+        if (MacOsWindowPlatform.IsSecureInputActive())
+        {
+            throw new AutoTypeException(I18n.S(
+                "检测到当前处于 macOS 安全输入模式（Secure Input，常见于系统密码框或开启安全键盘输入的终端），系统已屏蔽模拟按键，请使用安全复制粘贴。",
+                "macOS Secure Event Input is active (e.g., system password prompt or Terminal Secure Keyboard Entry), which blocks simulated keystrokes. Use ephemeral Copy Password instead."));
+        }
+
         // 1. Wait up to 650ms for user to release hotkey modifiers and Return
         for (int i = 0; i < 32; i++)
         {
