@@ -240,7 +240,6 @@ public sealed class AppController : IDisposable
         Preferences.Language = I18n.NormalizeCode(languageCode);
         Preferences.Save();
         I18n.Configure(Preferences.Language, forceNotify: true);
-        ReportStatus(I18n.S("界面语言已切换。", "Interface language updated."));
         StateChanged?.Invoke();
     }
 

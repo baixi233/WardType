@@ -74,7 +74,11 @@ public sealed partial class MainWindow : Window
     private readonly RadioButton _themeSystemRadio;
     private bool _suppressQuickThemeEvent;
     private readonly PathIcon _winMaxIcon;
+    private readonly Border _footerStatusDot;
     private readonly TextBlock _footerStatusText;
+    private readonly DispatcherTimer _footerToastTimer;
+    private string _steadyFooterStatus = string.Empty;
+    private bool _isSavingServerUrl;
 
     // Vault Master-Detail Controls
     private TextBlock _vaultMasterHeaderTitle = null!;
@@ -229,13 +233,30 @@ public sealed partial class MainWindow : Window
         _settingsPage = BuildSettingsPage();
         _aboutPage = BuildAboutPage();
 
+        _steadyFooterStatus = I18n.S("就绪", "Ready");
+        _footerStatusDot = new Border
+        {
+            Width = 6,
+            Height = 6,
+            CornerRadius = new CornerRadius(3),
+            Background = UiPalette.Accent,
+            VerticalAlignment = VerticalAlignment.Center
+        };
         _footerStatusText = new TextBlock
         {
-            Text = I18n.S("就绪", "Ready"),
+            Text = _steadyFooterStatus,
             FontSize = 11.5,
             Foreground = UiPalette.InkSecondary,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        _footerToastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
+        _footerToastTimer.Tick += (_, _) =>
+        {
+            _footerToastTimer.Stop();
+            _footerStatusDot.Background = UiPalette.Accent;
+            _footerStatusText.Text = _steadyFooterStatus;
         };
 
         var footerBar = new Border
@@ -250,14 +271,7 @@ public sealed partial class MainWindow : Window
                 Spacing = 8,
                 Children =
                 {
-                    new Border
-                    {
-                        Width = 6,
-                        Height = 6,
-                        CornerRadius = new CornerRadius(3),
-                        Background = UiPalette.Accent,
-                        VerticalAlignment = VerticalAlignment.Center
-                    },
+                    _footerStatusDot,
                     _footerStatusText
                 }
             }
@@ -337,6 +351,13 @@ public sealed partial class MainWindow : Window
             if (_suppressQuickThemeEvent) return;
             _controller.ChangeTheme(mode);
             RefreshSettingsThemeCombo();
+            string modeLabel = mode switch
+            {
+                "light" => I18n.S("浅色模式 (Light)", "Light Mode"),
+                "dark" => I18n.S("深色模式 (Dark)", "Dark Mode"),
+                _ => I18n.S("跟随系统主题", "Follow System Theme")
+            };
+            ShowTransientFooterNotice(I18n.Format("已生效：界面主题已切换为「{0}」。", "Applied: Theme switched to '{0}'.", modeLabel));
         }
         _themeLightRadio.IsCheckedChanged += (_, _) => { if (_themeLightRadio.IsChecked == true) OnQuickThemeChecked("light"); };
         _themeDarkRadio.IsCheckedChanged += (_, _) => { if (_themeDarkRadio.IsChecked == true) OnQuickThemeChecked("dark"); };
@@ -483,9 +504,35 @@ public sealed partial class MainWindow : Window
 
     private void OnControllerStatusMessage(string msg)
     {
+        _steadyFooterStatus = msg;
+        _footerToastTimer.Stop();
+        _footerStatusDot.Background = UiPalette.Accent;
         _footerStatusText.Text = msg;
         if (_loadingStatusSubtitle != null)
             _loadingStatusSubtitle.Text = msg;
+    }
+
+    private void ShowTransientFooterNotice(string message, bool isError = false)
+    {
+        _footerToastTimer.Stop();
+        _footerStatusDot.Background = isError ? UiPalette.DangerText : UiPalette.EmeraldText;
+        _footerStatusText.Text = message;
+        _footerToastTimer.Start();
+    }
+
+    private string BuildSteadyFooterStatus()
+    {
+        if (_controller.IsUnlocked)
+            return I18n.Format("保管库已解锁（共 {0} 条登录记录）。", "Vault unlocked ({0} logins).", _controller.Entries.Count);
+        if (string.IsNullOrEmpty(_controller.CliPath))
+            return I18n.S("首次使用：请前往「核心管理」一键下载或选择本地 bw.exe。", "Welcome! Open 'Core CLI' to download or select bw.exe.");
+        if (_controller.AccountStatus == VaultStatus.SignedIn)
+        {
+            return _controller.QuickUnlock.HasPinConfigured
+                ? I18n.S("账号已连接，请输入快捷 PIN 或主密码解锁保管库。", "Account connected. Enter Quick PIN or Master Password to unlock.")
+                : I18n.S("账号已连接，请输入主密码解锁保管库。", "Account connected. Enter your Master Password to unlock.");
+        }
+        return I18n.S("核心就绪。请点击「连接账号」登录 Bitwarden / Vaultwarden。", "CLI ready. Click 'Connect Account' to sign in to Bitwarden / Vaultwarden.");
     }
 
     public void RequestRealExit()
@@ -500,6 +547,7 @@ public sealed partial class MainWindow : Window
         _controller.UpdateCheckChanged -= RefreshAboutPage;
         I18n.LanguageChanged -= OnLanguageChanged;
         _totpTimer.Stop();
+        _footerToastTimer.Stop();
         _activeQuickAccess?.Close();
         _activeSensitiveDialog?.Close();
         Close();
@@ -1202,7 +1250,7 @@ public sealed partial class MainWindow : Window
         copyUserBtn.Click += async (_, _) =>
         {
             if (Clipboard != null) await Clipboard.SetTextAsync(d.Username);
-            _footerStatusText.Text = I18n.S("已复制用户名。", "Username copied.");
+            ShowTransientFooterNotice(I18n.S("已复制用户名。", "Username copied."));
         };
         credRows.Children.Add(BuildFieldDisplayRow(
             I18n.S("用户名", "Username"),
@@ -1245,10 +1293,10 @@ public sealed partial class MainWindow : Window
         copyPwdBtn.Click += async (_, _) =>
         {
             await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, d.Password, _controller.Preferences.ClipboardClearSeconds);
-            _footerStatusText.Text = I18n.Format(
+            ShowTransientFooterNotice(I18n.Format(
                 "已复制密码（{0} 秒后自动清空剪贴板）。",
                 "Password copied (clipboard clears in {0}s).",
-                _controller.Preferences.ClipboardClearSeconds);
+                _controller.Preferences.ClipboardClearSeconds));
         };
         credRows.Children.Add(BuildCustomFieldRow(I18n.S("密码", "Password"), pwdValueLabel, togglePwdBtn, copyPwdBtn));
 
@@ -1290,7 +1338,7 @@ public sealed partial class MainWindow : Window
                     if (TotpGenerator.TryCompute(d.Totp, DateTimeOffset.UtcNow, out var snap) && snap != null)
                     {
                         await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, snap.Code, _controller.Preferences.ClipboardClearSeconds);
-                        _footerStatusText.Text = I18n.S("已复制动态验证码 (TOTP)。", "TOTP verification code copied.");
+                        ShowTransientFooterNotice(I18n.S("已复制动态验证码 (TOTP)。", "TOTP verification code copied."));
                     }
                 };
 
@@ -1515,7 +1563,7 @@ public sealed partial class MainWindow : Window
                 copyFieldBtn.Click += async (_, _) =>
                 {
                     await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, cf.Value, _controller.Preferences.ClipboardClearSeconds);
-                    _footerStatusText.Text = I18n.Format("已复制字段「{0}」。", "Copied field '{0}'.", cf.Name);
+                    ShowTransientFooterNotice(I18n.Format("已复制字段「{0}」。", "Copied field '{0}'.", cf.Name));
                 };
 
                 if (isHidden)
@@ -2633,7 +2681,12 @@ public sealed partial class MainWindow : Window
             if (_suppressLanguageSelectionEvent) return;
             if (_languageCombo.SelectedItem is LanguageOption selected)
             {
-                _controller.ChangeLanguage(selected.Code);
+                string chosenCode = selected.Code;
+                _controller.ChangeLanguage(chosenCode);
+                string displayLabel = I18n.GetSupportedOptions()
+                    .FirstOrDefault(o => string.Equals(o.Code, chosenCode, StringComparison.OrdinalIgnoreCase))
+                    ?.NativeLabel ?? selected.NativeLabel;
+                ShowTransientFooterNotice(I18n.Format("已生效：界面语言已切换为「{0}」。", "Applied: Interface language switched to '{0}'.", displayLabel));
             }
         };
 
@@ -2674,11 +2727,11 @@ public sealed partial class MainWindow : Window
                         UseShellExecute = true
                     });
                 }
-                _footerStatusText.Text = I18n.Format("已打开语言包目录：{0}", "Opened locales folder: {0}", dir);
+                ShowTransientFooterNotice(I18n.Format("已打开语言包目录：{0}", "Opened locales folder: {0}", dir));
             }
             catch (Exception ex)
             {
-                _footerStatusText.Text = I18n.Format("无法打开目录：{0}", "Unable to open folder: {0}", ex.Message);
+                ShowTransientFooterNotice(I18n.Format("无法打开目录：{0}", "Unable to open folder: {0}", ex.Message), isError: true);
             }
         };
 
@@ -2706,6 +2759,8 @@ public sealed partial class MainWindow : Window
             };
             _controller.ChangeTheme(mode);
             SyncQuickThemeRadios();
+            string label = _themeCombo.SelectedItem?.ToString() ?? mode;
+            ShowTransientFooterNotice(I18n.Format("已生效：界面主题已切换为「{0}」。", "Applied: Theme switched to '{0}'.", label));
         };
 
         _autoStartCheck = new ToggleSwitch
@@ -2718,16 +2773,16 @@ public sealed partial class MainWindow : Window
             bool desired = _autoStartCheck.IsChecked == true;
             if (StartupAndElevationService.SetAutoStartEnabled(desired))
             {
-                _footerStatusText.Text = desired
+                ShowTransientFooterNotice(desired
                     ? I18n.S("已开启 Windows 开机自启（最小化至系统托盘）。", "Enabled Windows startup (minimized to tray).")
-                    : I18n.S("已关闭 Windows 开机自启。", "Disabled Windows startup.");
+                    : I18n.S("已关闭 Windows 开机自启。", "Disabled Windows startup."));
             }
             else
             {
                 _suppressThemeSelectionEvent = true;
                 try { _autoStartCheck.IsChecked = !desired; }
                 finally { _suppressThemeSelectionEvent = false; }
-                _footerStatusText.Text = I18n.S("无法修改开机自启设置（请通过打包后的 WardType.exe 运行）。", "Could not update startup entry (run from packaged WardType.exe).");
+                ShowTransientFooterNotice(I18n.S("无法修改开机自启设置（请通过打包后的 WardType.exe 运行）。", "Could not update startup entry (run from packaged WardType.exe)."), isError: true);
             }
         };
 
@@ -2854,7 +2909,7 @@ public sealed partial class MainWindow : Window
         {
             if (!_controller.IsUnlocked)
             {
-                _footerStatusText.Text = I18n.S("请先解锁保管库，再设置本地快捷 PIN。", "Please unlock the vault before setting a Quick PIN.");
+                ShowTransientFooterNotice(I18n.S("请先解锁保管库，再设置本地快捷 PIN。", "Please unlock the vault before setting a Quick PIN."), isError: true);
                 return;
             }
             var dlg = new SetPinDialog();
@@ -2878,7 +2933,7 @@ public sealed partial class MainWindow : Window
         _clearPinBtn.Click += (_, _) =>
         {
             _controller.QuickUnlock.ClearPin();
-            _footerStatusText.Text = I18n.S("已清除本地快捷 PIN。", "Cleared local Quick PIN.");
+            ShowTransientFooterNotice(I18n.S("已清除本地快捷 PIN。", "Cleared local Quick PIN."));
             RefreshSettingsControls();
         };
 
@@ -2889,14 +2944,66 @@ public sealed partial class MainWindow : Window
         _autoLockCombo.Items.Add(I18n.S("30 分钟闲置后锁定", "After 30 minutes of inactivity"));
         _autoLockCombo.Items.Add(I18n.S("60 分钟闲置后锁定", "After 60 minutes of inactivity"));
         _autoLockCombo.Items.Add(I18n.S("仅在系统锁屏或睡眠时锁定", "Only on system lock or sleep"));
+        _autoLockCombo.SelectionChanged += (_, _) =>
+        {
+            if (_suppressThemeSelectionEvent || _autoLockCombo.SelectedIndex < 0) return;
+            int minutes = _autoLockCombo.SelectedIndex switch
+            {
+                0 => 1,
+                1 => 5,
+                2 => 15,
+                3 => 30,
+                4 => 60,
+                _ => 0
+            };
+            if (minutes == _controller.Preferences.AutoLockMinutes) return;
+            _controller.Preferences.AutoLockMinutes = minutes;
+            _controller.Preferences.Save();
+            string label = _autoLockCombo.SelectedItem?.ToString() ?? string.Empty;
+            ShowTransientFooterNotice(I18n.Format("已生效：自动锁定策略已设为「{0}」。", "Applied: Auto-lock policy set to '{0}'.", label));
+        };
 
         _autoSyncCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 };
         _autoSyncCombo.Items.Add(I18n.S("关闭自动同步（仅手动）", "Off (Manual Sync Only)"));
         _autoSyncCombo.Items.Add(I18n.S("每 15 分钟自动同步", "Every 15 minutes"));
         _autoSyncCombo.Items.Add(I18n.S("每 30 分钟自动同步", "Every 30 minutes"));
         _autoSyncCombo.Items.Add(I18n.S("每 60 分钟自动同步", "Every 60 minutes"));
+        _autoSyncCombo.SelectionChanged += (_, _) =>
+        {
+            if (_suppressThemeSelectionEvent || _autoSyncCombo.SelectedIndex < 0) return;
+            int minutes = _autoSyncCombo.SelectedIndex switch
+            {
+                0 => 0,
+                1 => 15,
+                2 => 30,
+                _ => 60
+            };
+            if (minutes == _controller.Preferences.AutoSyncMinutes) return;
+            _controller.Preferences.AutoSyncMinutes = minutes;
+            _controller.Preferences.Save();
+            string label = _autoSyncCombo.SelectedItem?.ToString() ?? string.Empty;
+            ShowTransientFooterNotice(I18n.Format("已生效：后台定时自动同步已设为「{0}」。", "Applied: Background auto-sync set to '{0}'.", label));
+        };
 
         _clipboardTtlInput = new NumericUpDown { Minimum = 5, Maximum = 300, Increment = 5, HorizontalAlignment = HorizontalAlignment.Stretch, FormatString = "0" };
+        _clipboardTtlInput.ValueChanged += (_, e) =>
+        {
+            if (_suppressThemeSelectionEvent || !e.NewValue.HasValue) return;
+            int val = Math.Clamp((int)Math.Round(e.NewValue.Value), 5, 300);
+            if (val == _controller.Preferences.ClipboardClearSeconds) return;
+            _controller.Preferences.ClipboardClearSeconds = val;
+            _controller.Preferences.Save();
+            ShowTransientFooterNotice(I18n.Format("已生效：剪贴板密码自动清空已设为 {0} 秒。", "Applied: Clipboard auto-clear set to {0}s.", val));
+        };
+        _clipboardTtlInput.LostFocus += (_, _) =>
+        {
+            if (!_clipboardTtlInput.Value.HasValue)
+            {
+                _suppressThemeSelectionEvent = true;
+                try { _clipboardTtlInput.Value = _controller.Preferences.ClipboardClearSeconds; }
+                finally { _suppressThemeSelectionEvent = false; }
+            }
+        };
 
         _savedCredStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
         var editCredFormBtn = UiControls.ActionButton(I18n.S("配置 / 更新账号凭据…", "Configure / Update Account…"), UiIcons.Key);
@@ -2958,7 +3065,45 @@ public sealed partial class MainWindow : Window
 
         // 3. Auto-Type & Server Card
         _tabDelayInput = new NumericUpDown { Minimum = 50, Maximum = 3000, Increment = 20, Width = 150, HorizontalAlignment = HorizontalAlignment.Left, FormatString = "0" };
+        _tabDelayInput.ValueChanged += (_, e) =>
+        {
+            if (_suppressThemeSelectionEvent || !e.NewValue.HasValue) return;
+            int val = Math.Clamp((int)Math.Round(e.NewValue.Value), 50, 3000);
+            if (val == _controller.Preferences.Delay) return;
+            _controller.Preferences.Delay = val;
+            _controller.Preferences.Save();
+            ShowTransientFooterNotice(I18n.Format("已生效：Tab 切换输入框后等待已设为 {0} 毫秒。", "Applied: Delay after Tab set to {0} ms.", val));
+        };
+        _tabDelayInput.LostFocus += (_, _) =>
+        {
+            if (!_tabDelayInput.Value.HasValue)
+            {
+                _suppressThemeSelectionEvent = true;
+                try { _tabDelayInput.Value = _controller.Preferences.Delay; }
+                finally { _suppressThemeSelectionEvent = false; }
+            }
+        };
+
         _charIntervalInput = new NumericUpDown { Minimum = 0, Maximum = 50, Increment = 1, Width = 150, HorizontalAlignment = HorizontalAlignment.Left, FormatString = "0" };
+        _charIntervalInput.ValueChanged += (_, e) =>
+        {
+            if (_suppressThemeSelectionEvent || !e.NewValue.HasValue) return;
+            int val = Math.Clamp((int)Math.Round(e.NewValue.Value), 0, 50);
+            if (val == _controller.Preferences.KeyPressIntervalMs) return;
+            _controller.Preferences.KeyPressIntervalMs = val;
+            _controller.Preferences.Save();
+            ShowTransientFooterNotice(I18n.Format("已生效：单字符输入间隔已设为 {0} 毫秒。", "Applied: Per-character interval set to {0} ms.", val));
+        };
+        _charIntervalInput.LostFocus += (_, _) =>
+        {
+            if (!_charIntervalInput.Value.HasValue)
+            {
+                _suppressThemeSelectionEvent = true;
+                try { _charIntervalInput.Value = _controller.Preferences.KeyPressIntervalMs; }
+                finally { _suppressThemeSelectionEvent = false; }
+            }
+        };
+
         _defaultSequenceBox = new TextBox
         {
             Watermark = AutoTypeSequence.DefaultSequence,
@@ -2973,9 +3118,9 @@ public sealed partial class MainWindow : Window
             if (_suppressThemeSelectionEvent) return;
             _controller.Preferences.HideQuickAccessOnBlur = _hideQuickAccessOnBlurCheck.IsChecked == true;
             _controller.Preferences.Save();
-            _footerStatusText.Text = _controller.Preferences.HideQuickAccessOnBlur
+            ShowTransientFooterNotice(_controller.Preferences.HideQuickAccessOnBlur
                 ? I18n.S("已开启：快捷填充面板失焦时自动隐藏。", "Enabled: Quick Access auto-hides when unfocused.")
-                : I18n.S("已关闭：快捷填充面板失焦后保持显示（按 Esc 关闭）。", "Disabled: Quick Access stays visible until dismissed with Esc.");
+                : I18n.S("已关闭：快捷填充面板失焦后保持显示（按 Esc 关闭）。", "Disabled: Quick Access stays visible until dismissed with Esc."));
         };
         _autoSubmitCheck = new ToggleSwitch();
         _autoSubmitCheck.IsCheckedChanged += (_, _) =>
@@ -2983,7 +3128,9 @@ public sealed partial class MainWindow : Window
             if (_suppressThemeSelectionEvent) return;
             _controller.Preferences.AutoSubmitEnter = _autoSubmitCheck.IsChecked == true;
             _controller.Preferences.Save();
-            _footerStatusText.Text = I18n.S("偏好设置已保存并立即生效。", "Settings saved and applied immediately.");
+            ShowTransientFooterNotice(_controller.Preferences.AutoSubmitEnter
+                ? I18n.S("已开启：填充密码后自动发送 Enter 提交登录。", "Enabled: Auto-submit with Enter after typing password.")
+                : I18n.S("已关闭：填充密码后不再自动发送 Enter。", "Disabled: Do not press Enter automatically after typing password."));
         };
         _copyTotpAfterFillCheck = new ToggleSwitch();
         _copyTotpAfterFillCheck.IsCheckedChanged += (_, _) =>
@@ -2991,7 +3138,9 @@ public sealed partial class MainWindow : Window
             if (_suppressThemeSelectionEvent) return;
             _controller.Preferences.CopyTotpAfterAutofill = _copyTotpAfterFillCheck.IsChecked == true;
             _controller.Preferences.Save();
-            _footerStatusText.Text = I18n.S("偏好设置已保存并立即生效。", "Settings saved and applied immediately.");
+            ShowTransientFooterNotice(_controller.Preferences.CopyTotpAfterAutofill
+                ? I18n.S("已开启：自动填充后接力复制 2FA 验证码 (TOTP)。", "Enabled: Copy 2FA TOTP code automatically after autofill.")
+                : I18n.S("已关闭：自动填充后不再自动复制 2FA 验证码。", "Disabled: Do not copy 2FA TOTP code after autofill."));
         };
         _serverUrlBox = new TextBox { Watermark = "https://vault.bitwarden.com", Height = 36, CornerRadius = new CornerRadius(8) };
         _mirrorUrlBox = new TextBox
@@ -3022,7 +3171,7 @@ public sealed partial class MainWindow : Window
             }
             else if (!string.IsNullOrEmpty(err))
             {
-                _footerStatusText.Text = err;
+                ShowTransientFooterNotice(err, isError: true);
             }
         };
 
@@ -3037,9 +3186,9 @@ public sealed partial class MainWindow : Window
         {
             if (MacOsWindowPlatform.OpenAccessibilitySettings())
             {
-                _footerStatusText.Text = I18n.S(
+                ShowTransientFooterNotice(I18n.S(
                     "已打开「系统设置 → 隐私与安全性 → 辅助功能」，勾选 WardType 后立即生效。",
-                    "Opened System Settings → Privacy & Security → Accessibility; enable WardType to activate Auto-Type.");
+                    "Opened System Settings → Privacy & Security → Accessibility; enable WardType to activate Auto-Type."));
             }
         };
 
@@ -3049,14 +3198,13 @@ public sealed partial class MainWindow : Window
             if (Clipboard != null)
             {
                 await Clipboard.SetTextAsync(_controller.BuildRedactedDiagnosticReport());
-                _footerStatusText.Text = I18n.S("已复制脱敏诊断报告到剪贴板（不含任何密码、邮箱或网址）。", "Redacted diagnostic report copied to clipboard (no secrets, emails, or URLs).");
+                ShowTransientFooterNotice(I18n.S("已复制脱敏诊断报告到剪贴板（不含任何密码、邮箱或网址）。", "Redacted diagnostic report copied to clipboard (no secrets, emails, or URLs)."));
             }
         };
 
-        var savePrefsBtn = UiControls.ActionButton(I18n.S("保存全部偏好设置", "Save All Settings"), UiIcons.Vault, primary: true);
-        savePrefsBtn.Click += async (_, _) => await SaveSettingsPageAsync();
-
         _resetAppBtn = UiControls.ActionButton(I18n.S("重置应用", "Reset App"), danger: true);
+        _resetAppBtn.HorizontalAlignment = HorizontalAlignment.Left;
+        _resetAppBtn.Margin = new Thickness(0, 4, 0, 0);
         _resetAppBtn.Click += async (_, _) => await ConfirmResetApplicationAsync();
 
         var timingGrid = new Grid
@@ -3079,74 +3227,141 @@ public sealed partial class MainWindow : Window
             Children = { elevateSelfBtn, macAccessibilityBtn, copyDiagBtn }
         };
 
-        var saveMirrorBtn = UiControls.ActionButton(I18n.S("保存", "Save"));
-        void SaveMirrorInline()
+        async Task CommitServerUrlAsync()
         {
+            if (_isSavingServerUrl) return;
+            var p = _controller.Preferences;
+            string candidate = (_serverUrlBox.Text ?? string.Empty).Trim().TrimEnd('/');
+            if (string.Equals(p.Server, candidate, StringComparison.OrdinalIgnoreCase))
+            {
+                _serverUrlBox.Text = p.Server;
+                return;
+            }
+
+            if (!Uri.TryCreate(candidate, UriKind.Absolute, out var parsedUri) ||
+                parsedUri.Scheme != Uri.UriSchemeHttps ||
+                !string.IsNullOrEmpty(parsedUri.UserInfo) ||
+                !string.IsNullOrEmpty(parsedUri.Query) ||
+                !string.IsNullOrEmpty(parsedUri.Fragment))
+            {
+                _serverUrlBox.Text = p.Server;
+                ShowTransientFooterNotice(
+                    I18n.S("请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。", "Please enter a valid HTTPS server URL, e.g. https://vault.bitwarden.com."),
+                    isError: true);
+                return;
+            }
+
+            if (_controller.AccountStatus == VaultStatus.SignedIn)
+            {
+                _serverUrlBox.Text = p.Server;
+                ShowTransientFooterNotice(
+                    I18n.S("请先在上方点击「退出登录」，再切换服务器地址。", "Please click 'Sign Out' above before changing the server URL."),
+                    isError: true);
+                return;
+            }
+
+            _isSavingServerUrl = true;
             try
             {
-                string norm = CoreManager.NormalizeMirror(_mirrorUrlBox.Text);
-                _controller.Preferences.GitHubMirror = norm;
-                _controller.Preferences.Save();
-                RefreshGitHubMirrorDisplays();
-                _footerStatusText.Text = string.IsNullOrEmpty(norm)
-                    ? I18n.S("已设为直连 GitHub。", "Configured for direct GitHub connection.")
-                    : I18n.Format("已保存全局加速前缀：{0}", "Saved global mirror prefix: {0}", norm);
+                p.Server = candidate;
+                p.Save();
+                _serverUrlBox.Text = candidate;
+                _controller.RebuildVaultForSettings();
+                if (!string.IsNullOrEmpty(_controller.CliPath))
+                    await _controller.InitializeStatusAsync();
+                ShowTransientFooterNotice(I18n.Format("已生效：Bitwarden 服务器地址已更新为 {0}", "Applied: Bitwarden server URL updated to {0}", candidate));
+            }
+            finally
+            {
+                _isSavingServerUrl = false;
+            }
+        }
+        _serverUrlBox.LostFocus += async (_, _) => await CommitServerUrlAsync();
+        _serverUrlBox.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await CommitServerUrlAsync();
+            }
+        };
+
+        void CommitMirrorUrl()
+        {
+            string current = _controller.Preferences.GitHubMirror ?? string.Empty;
+            string norm;
+            try
+            {
+                norm = CoreManager.NormalizeMirror(_mirrorUrlBox.Text);
             }
             catch (CoreException ex)
             {
-                _footerStatusText.Text = ex.Message;
+                _mirrorUrlBox.Text = current;
+                ShowTransientFooterNotice(ex.Message, isError: true);
+                return;
             }
+
+            if (string.Equals(norm, current, StringComparison.Ordinal))
+            {
+                _mirrorUrlBox.Text = norm;
+                return;
+            }
+
+            _controller.Preferences.GitHubMirror = norm;
+            _controller.Preferences.Save();
+            RefreshGitHubMirrorDisplays();
+            ShowTransientFooterNotice(string.IsNullOrEmpty(norm)
+                ? I18n.S("已设为直连 GitHub。", "Configured for direct GitHub connection.")
+                : I18n.Format("已保存全局加速前缀：{0}", "Saved global mirror prefix: {0}", norm));
         }
-        saveMirrorBtn.Click += (_, _) => SaveMirrorInline();
+        _mirrorUrlBox.LostFocus += (_, _) => CommitMirrorUrl();
         _mirrorUrlBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
             {
-                SaveMirrorInline();
+                CommitMirrorUrl();
                 e.Handled = true;
             }
         };
 
-        var mirrorRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
-        Grid.SetColumn(_mirrorUrlBox, 0);
-        Grid.SetColumn(saveMirrorBtn, 2);
-        mirrorRow.Children.Add(_mirrorUrlBox);
-        mirrorRow.Children.Add(saveMirrorBtn);
-
-        var saveDefaultSeqBtn = UiControls.ActionButton(I18n.S("保存", "Save"));
         var resetDefaultSeqBtn = UiControls.ActionButton(I18n.S("恢复默认", "Reset"));
-        void SaveDefaultSequenceInline(string? rawSeq)
+        void CommitDefaultSequence(string? rawSeq, bool forceNotify = false)
         {
+            string current = _controller.Preferences.GetEffectiveDefaultAutoTypeSequence();
             string candidate = string.IsNullOrWhiteSpace(rawSeq)
                 ? AutoTypeSequence.DefaultSequence
                 : rawSeq.Trim();
+            if (!forceNotify && string.Equals(candidate, current, StringComparison.Ordinal))
+            {
+                _defaultSequenceBox.Text = current;
+                return;
+            }
             if (!AutoTypeSequence.TryValidateTemplate(candidate, out var seqErr))
             {
-                _footerStatusText.Text = seqErr ?? I18n.S("无效的自动填充序列。", "Invalid Auto-Type sequence.");
+                _defaultSequenceBox.Text = current;
+                ShowTransientFooterNotice(seqErr ?? I18n.S("无效的自动填充序列。", "Invalid Auto-Type sequence."), isError: true);
                 return;
             }
             _controller.Preferences.DefaultAutoTypeSequence = candidate;
             _controller.Preferences.Save();
             _defaultSequenceBox.Text = candidate;
-            _footerStatusText.Text = I18n.Format("已保存全局默认按键序列：{0}", "Saved global default sequence: {0}", candidate);
+            ShowTransientFooterNotice(I18n.Format("已生效：全局默认按键序列已更新为 {0}", "Applied: Global default sequence updated to {0}", candidate));
         }
-        saveDefaultSeqBtn.Click += (_, _) => SaveDefaultSequenceInline(_defaultSequenceBox.Text);
-        resetDefaultSeqBtn.Click += (_, _) => SaveDefaultSequenceInline(AutoTypeSequence.DefaultSequence);
+        resetDefaultSeqBtn.Click += (_, _) => CommitDefaultSequence(AutoTypeSequence.DefaultSequence, forceNotify: true);
+        _defaultSequenceBox.LostFocus += (_, _) => CommitDefaultSequence(_defaultSequenceBox.Text);
         _defaultSequenceBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
             {
-                SaveDefaultSequenceInline(_defaultSequenceBox.Text);
+                CommitDefaultSequence(_defaultSequenceBox.Text);
                 e.Handled = true;
             }
         };
 
-        var defaultSeqRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto,8,Auto") };
+        var defaultSeqRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
         Grid.SetColumn(_defaultSequenceBox, 0);
-        Grid.SetColumn(saveDefaultSeqBtn, 2);
-        Grid.SetColumn(resetDefaultSeqBtn, 4);
+        Grid.SetColumn(resetDefaultSeqBtn, 2);
         defaultSeqRow.Children.Add(_defaultSequenceBox);
-        defaultSeqRow.Children.Add(saveDefaultSeqBtn);
         defaultSeqRow.Children.Add(resetDefaultSeqBtn);
 
         var behaviorCard = UiControls.Card(new StackPanel
@@ -3191,19 +3406,13 @@ public sealed partial class MainWindow : Window
                     Children =
                     {
                         UiControls.SectionLabel(I18n.S("GitHub HTTPS 加速前缀（可选，全局应用于核心下载与软件更新）", "GitHub HTTPS Mirror Prefix (Optional, shared by Core CLI & App Updates)")),
-                        mirrorRow
+                        _mirrorUrlBox
                     }
                 },
                 utilityRow,
-                new Grid
-                {
-                    ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-                    Margin = new Thickness(0, 4, 0, 0),
-                    Children = { _resetAppBtn, savePrefsBtn }
-                }
+                _resetAppBtn
             }
         });
-        Grid.SetColumn(savePrefsBtn, 2);
 
         viewer.Content = new StackPanel
         {
@@ -3222,10 +3431,11 @@ public sealed partial class MainWindow : Window
                         new TextBlock
                         {
                             Text = I18n.S(
-                                "自定义全局快捷键、界面语言包、内置快捷 PIN 解锁、输入节奏及服务器地址。",
-                                "Configure interface language packs, global shortcut, built-in Quick PIN unlock, Auto-Type timing, and server URL."),
+                                "修改选项立即生效，输入框失焦或按回车自动保存；支持自定义语言包、快捷 PIN、输入节奏及服务器地址。",
+                                "Selectors and switches apply immediately; text fields save on blur or Enter. Configure languages, Quick PIN, Auto-Type timing, and server URL."),
                             FontSize = 13,
-                            Foreground = UiPalette.InkMuted
+                            Foreground = UiPalette.InkMuted,
+                            TextWrapping = TextWrapping.Wrap
                         }
                     }
                 },
@@ -3284,27 +3494,27 @@ public sealed partial class MainWindow : Window
         _clearPinBtn.IsVisible = signedIn && hasPin;
         _autoLockCombo.IsEnabled = signedIn;
 
-        _autoLockCombo.SelectedIndex = p.AutoLockMinutes switch
-        {
-            0 => 5,
-            <= 1 => 0,
-            <= 5 => 1,
-            <= 15 => 2,
-            <= 30 => 3,
-            _ => 4
-        };
-
-        _autoSyncCombo.SelectedIndex = p.AutoSyncMinutes switch
-        {
-            0 => 0,
-            <= 15 => 1,
-            <= 30 => 2,
-            _ => 3
-        };
-
         _suppressThemeSelectionEvent = true;
         try
         {
+            _autoLockCombo.SelectedIndex = p.AutoLockMinutes switch
+            {
+                0 => 5,
+                <= 1 => 0,
+                <= 5 => 1,
+                <= 15 => 2,
+                <= 30 => 3,
+                _ => 4
+            };
+
+            _autoSyncCombo.SelectedIndex = p.AutoSyncMinutes switch
+            {
+                0 => 0,
+                <= 15 => 1,
+                <= 30 => 2,
+                _ => 3
+            };
+
             _themeCombo.SelectedIndex = p.ThemeMode switch
             {
                 "light" => 1,
@@ -3315,15 +3525,15 @@ public sealed partial class MainWindow : Window
             _hideQuickAccessOnBlurCheck.IsChecked = p.HideQuickAccessOnBlur;
             _autoSubmitCheck.IsChecked = p.AutoSubmitEnter;
             _copyTotpAfterFillCheck.IsChecked = p.CopyTotpAfterAutofill;
+            _clipboardTtlInput.Value = p.ClipboardClearSeconds;
+            _tabDelayInput.Value = p.Delay;
+            _charIntervalInput.Value = p.KeyPressIntervalMs;
         }
         finally
         {
             _suppressThemeSelectionEvent = false;
         }
 
-        _clipboardTtlInput.Value = p.ClipboardClearSeconds;
-        _tabDelayInput.Value = p.Delay;
-        _charIntervalInput.Value = p.KeyPressIntervalMs;
         _defaultSequenceBox.Text = p.GetEffectiveDefaultAutoTypeSequence();
         _serverUrlBox.Text = p.Server;
         _mirrorUrlBox.Text = p.GitHubMirror;
@@ -3481,86 +3691,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task SaveSettingsPageAsync()
-    {
-        string serverCandidate = (_serverUrlBox.Text ?? string.Empty).Trim().TrimEnd('/');
-        if (!Uri.TryCreate(serverCandidate, UriKind.Absolute, out var parsedUri) ||
-            parsedUri.Scheme != Uri.UriSchemeHttps ||
-            !string.IsNullOrEmpty(parsedUri.UserInfo) ||
-            !string.IsNullOrEmpty(parsedUri.Query) ||
-            !string.IsNullOrEmpty(parsedUri.Fragment))
-        {
-            _footerStatusText.Text = I18n.S("请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。", "Please enter a valid HTTPS server URL, e.g. https://vault.bitwarden.com.");
-            return;
-        }
-
-        string normalizedMirror;
-        try
-        {
-            normalizedMirror = CoreManager.NormalizeMirror(_mirrorUrlBox.Text);
-        }
-        catch (CoreException ex)
-        {
-            _footerStatusText.Text = ex.Message;
-            return;
-        }
-
-        string normalizedDefaultSeq = string.IsNullOrWhiteSpace(_defaultSequenceBox.Text)
-            ? AutoTypeSequence.DefaultSequence
-            : _defaultSequenceBox.Text.Trim();
-        if (!AutoTypeSequence.TryValidateTemplate(normalizedDefaultSeq, out var defaultSeqErr))
-        {
-            _footerStatusText.Text = defaultSeqErr ?? I18n.S("无效的自动填充序列。", "Invalid Auto-Type sequence.");
-            return;
-        }
-
-        var p = _controller.Preferences;
-        bool serverChanged = !string.Equals(p.Server, serverCandidate, StringComparison.OrdinalIgnoreCase);
-
-        if (serverChanged && _controller.AccountStatus == VaultStatus.SignedIn)
-        {
-            _footerStatusText.Text = I18n.S("请先在上方点击「退出登录」，再切换服务器地址。", "Please click 'Sign Out' above before changing the server URL.");
-            return;
-        }
-
-        p.Server = serverCandidate;
-        p.GitHubMirror = normalizedMirror;
-        p.DefaultAutoTypeSequence = normalizedDefaultSeq;
-        _defaultSequenceBox.Text = normalizedDefaultSeq;
-        p.AutoLockMinutes = _autoLockCombo.SelectedIndex switch
-        {
-            0 => 1,
-            1 => 5,
-            2 => 15,
-            3 => 30,
-            4 => 60,
-            _ => 0
-        };
-        p.AutoSyncMinutes = _autoSyncCombo.SelectedIndex switch
-        {
-            0 => 0,
-            1 => 15,
-            2 => 30,
-            _ => 60
-        };
-        p.ClipboardClearSeconds = (int)(_clipboardTtlInput.Value ?? 30);
-        p.Delay = (int)(_tabDelayInput.Value ?? 120);
-        p.KeyPressIntervalMs = (int)(_charIntervalInput.Value ?? 4);
-        p.HideQuickAccessOnBlur = _hideQuickAccessOnBlurCheck.IsChecked == true;
-        p.AutoSubmitEnter = _autoSubmitCheck.IsChecked == true;
-        p.CopyTotpAfterAutofill = _copyTotpAfterFillCheck.IsChecked == true;
-        p.Save();
-        RefreshGitHubMirrorDisplays();
-
-        _controller.RebuildVaultForSettings();
-        if (serverChanged && !string.IsNullOrEmpty(_controller.CliPath))
-        {
-            await _controller.InitializeStatusAsync();
-        }
-
-        _footerStatusText.Text = I18n.S("偏好设置已保存并立即生效。", "Settings saved and applied immediately.");
-    }
-
     private Border BuildGitHubMirrorChannelStrip(out TextBlock statusText)
     {
         statusText = new TextBlock
@@ -3684,9 +3814,9 @@ public sealed partial class MainWindow : Window
                 _controller.Preferences.GitHubMirror = norm;
                 _controller.Preferences.Save();
                 RefreshGitHubMirrorDisplays();
-                _footerStatusText.Text = string.IsNullOrEmpty(norm)
+                ShowTransientFooterNotice(string.IsNullOrEmpty(norm)
                     ? I18n.S("已设为直连 GitHub。", "Configured for direct GitHub connection.")
-                    : I18n.Format("已保存全局加速前缀：{0}", "Saved global mirror prefix: {0}", norm);
+                    : I18n.Format("已保存全局加速前缀：{0}", "Saved global mirror prefix: {0}", norm));
                 dlg.Close();
             }
             catch (CoreException ex)
@@ -3772,6 +3902,12 @@ public sealed partial class MainWindow : Window
         PopulateAboutPage(_aboutPage);
 
         // 4. Refresh live state across all panes
+        _steadyFooterStatus = BuildSteadyFooterStatus();
+        if (!_footerToastTimer.IsEnabled)
+        {
+            _footerStatusDot.Background = UiPalette.Accent;
+            _footerStatusText.Text = _steadyFooterStatus;
+        }
         OnControllerStateChanged();
         RenderInspectorPane();
         RefreshCoreLists();

@@ -1444,6 +1444,24 @@ public static class I18n
             "Global Default Keystroke Sequence (used when a rule has no custom sequence; supports {USERNAME}, {PASSWORD}, {TOTP}, {FIELD:Name}, {TAB}, {ENTER}, {DELAY 200})",
             "グローバル既定キー入力シーケンス（専用シーケンス未設定時に適用。{USERNAME}, {PASSWORD}, {TOTP}, {FIELD:項目名}, {TAB}, {ENTER}, {DELAY 200} に対応）");
         Seed("默认（跟随全局：{0}）", "Default (Global: {0})", "既定（グローバル: {0}）");
+
+        // Instant Auto-Save Settings & Transient Footer Notifications
+        Seed("修改选项立即生效，输入框失焦或按回车自动保存；支持自定义语言包、快捷 PIN、输入节奏及服务器地址。",
+            "Selectors and switches apply immediately; text fields save on blur or Enter. Configure languages, Quick PIN, Auto-Type timing, and server URL.",
+            "選択項目やスイッチは即時反映され、入力欄はフォーカス移動または Enter で自動保存されます。言語・クイック PIN・入力速度・サーバー URL を設定できます。");
+        Seed("已生效：界面语言已切换为「{0}」。", "Applied: Interface language switched to '{0}'.", "反映済み: 表示言語を「{0}」に切り替えました。");
+        Seed("已生效：界面主题已切换为「{0}」。", "Applied: Theme switched to '{0}'.", "反映済み: テーマを「{0}」に切り替えました。");
+        Seed("已生效：自动锁定策略已设为「{0}」。", "Applied: Auto-lock policy set to '{0}'.", "反映済み: 自動ロックを「{0}」に設定しました。");
+        Seed("已生效：后台定时自动同步已设为「{0}」。", "Applied: Background auto-sync set to '{0}'.", "反映済み: バックグラウンド自動同期を「{0}」に設定しました。");
+        Seed("已生效：剪贴板密码自动清空已设为 {0} 秒。", "Applied: Clipboard auto-clear set to {0}s.", "反映済み: クリップボード自動消去を {0} 秒に設定しました。");
+        Seed("已生效：Tab 切换输入框后等待已设为 {0} 毫秒。", "Applied: Delay after Tab set to {0} ms.", "反映済み: Tab 移動後の待機時間を {0} ミリ秒に設定しました。");
+        Seed("已生效：单字符输入间隔已设为 {0} 毫秒。", "Applied: Per-character interval set to {0} ms.", "反映済み: 文字入力間隔を {0} ミリ秒に設定しました。");
+        Seed("已开启：填充密码后自动发送 Enter 提交登录。", "Enabled: Auto-submit with Enter after typing password.", "有効化: パスワード入力後に自動で Enter を送信します。");
+        Seed("已关闭：填充密码后不再自动发送 Enter。", "Disabled: Do not press Enter automatically after typing password.", "無効化: パスワード入力後に自動で Enter を送信しません。");
+        Seed("已开启：自动填充后接力复制 2FA 验证码 (TOTP)。", "Enabled: Copy 2FA TOTP code automatically after autofill.", "有効化: 自動入力後に 2FA コード (TOTP) を自動コピーします。");
+        Seed("已关闭：自动填充后不再自动复制 2FA 验证码。", "Disabled: Do not copy 2FA TOTP code after autofill.", "無効化: 自動入力後に 2FA コードを自動コピーしません。");
+        Seed("已生效：Bitwarden 服务器地址已更新为 {0}", "Applied: Bitwarden server URL updated to {0}", "反映済み: Bitwarden サーバー URL を {0} に更新しました");
+        Seed("已生效：全局默认按键序列已更新为 {0}", "Applied: Global default sequence updated to {0}", "反映済み: グローバル既定シーケンスを {0} に更新しました");
     }
 
     private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>

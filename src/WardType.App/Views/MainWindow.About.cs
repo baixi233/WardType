@@ -139,7 +139,7 @@ public sealed partial class MainWindow
             if (Clipboard != null)
             {
                 await Clipboard.SetTextAsync(_controller.BuildRedactedDiagnosticReport());
-                _footerStatusText.Text = I18n.S("已复制脱敏诊断报告到剪贴板（不含任何密码、邮箱或网址）。", "Redacted diagnostic report copied to clipboard (no secrets, emails, or URLs).");
+                ShowTransientFooterNotice(I18n.S("已复制脱敏诊断报告到剪贴板（不含任何密码、邮箱或网址）。", "Redacted diagnostic report copied to clipboard (no secrets, emails, or URLs)."));
             }
         };
 
@@ -155,9 +155,9 @@ public sealed partial class MainWindow
             if (_suppressAutoCheckToggleEvent) return;
             _controller.Preferences.AutoCheckUpdates = _autoCheckUpdatesToggle.IsChecked == true;
             _controller.Preferences.Save();
-            _footerStatusText.Text = _controller.Preferences.AutoCheckUpdates
+            ShowTransientFooterNotice(_controller.Preferences.AutoCheckUpdates
                 ? I18n.S("已开启启动时静默检查更新（每 24 小时最多一次）。", "Enabled silent startup update checks (at most once per 24h).")
-                : I18n.S("已关闭自动检查更新，仅在手动点击时检查。", "Disabled automatic update checks (manual check only).");
+                : I18n.S("已关闭自动检查更新，仅在手动点击时检查。", "Disabled automatic update checks (manual check only)."));
         };
 
         string displayDataDir = Preferences.DataDirectory.StartsWith(Preferences.AppDirectory, StringComparison.OrdinalIgnoreCase)
