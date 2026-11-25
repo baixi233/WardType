@@ -103,6 +103,7 @@ public sealed partial class MainWindow : Window
     private TextBlock? _liveTotpCodeText;
     private TextBlock? _liveTotpCountdownText;
     private ProgressBar? _liveTotpProgressBar;
+    private Button? _liveTotpCopyBtn;
     private bool _isDraggingQuickRuleProbe;
 
     // Core Page Controls
@@ -1081,6 +1082,7 @@ public sealed partial class MainWindow : Window
         _liveTotpCodeText = null;
         _liveTotpCountdownText = null;
         _liveTotpProgressBar = null;
+        _liveTotpCopyBtn = null;
 
         if (!_controller.IsUnlocked)
         {
@@ -1231,49 +1233,69 @@ public sealed partial class MainWindow : Window
         // Live TOTP row
         if (!string.IsNullOrWhiteSpace(d.Totp))
         {
-            _liveTotpCodeText = new TextBlock
+            bool totpValid = TotpGenerator.TryCompute(d.Totp, DateTimeOffset.UtcNow, out _);
+            if (totpValid)
             {
-                Text = "--- ---",
-                FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
-                FontSize = 18,
-                FontWeight = FontWeight.Bold,
-                Foreground = UiPalette.Accent
-            };
-            _liveTotpCountdownText = new TextBlock
-            {
-                Text = "",
-                FontSize = 11.5,
-                Foreground = UiPalette.InkMuted,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _liveTotpProgressBar = new ProgressBar
-            {
-                Minimum = 0,
-                Maximum = 30,
-                Value = 30,
-                Width = 90,
-                Height = 6,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            var copyTotpBtn = UiControls.ActionButton(I18n.S("复制验证码", "Copy Code"), UiIcons.Copy, padding: new Thickness(10, 5));
-            copyTotpBtn.Click += async (_, _) =>
-            {
-                if (TotpGenerator.TryCompute(d.Totp, DateTimeOffset.UtcNow, out var snap) && snap != null)
+                _liveTotpCodeText = new TextBlock
                 {
-                    await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, snap.Code, _controller.Preferences.ClipboardClearSeconds);
-                    _footerStatusText.Text = I18n.S("已复制动态验证码 (TOTP)。", "TOTP verification code copied.");
-                }
-            };
+                    Text = "--- ---",
+                    FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+                    FontSize = 18,
+                    FontWeight = FontWeight.Bold,
+                    Foreground = UiPalette.Accent,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                _liveTotpCountdownText = new TextBlock
+                {
+                    Text = "",
+                    FontSize = 11.5,
+                    Foreground = UiPalette.InkMuted,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                _liveTotpProgressBar = new ProgressBar
+                {
+                    Minimum = 0,
+                    Maximum = 30,
+                    Value = 30,
+                    Width = 90,
+                    Height = 6,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
 
-            var totpLeft = new StackPanel
+                _liveTotpCopyBtn = UiControls.ActionButton(I18n.S("复制验证码", "Copy Code"), UiIcons.Copy, padding: new Thickness(10, 5));
+                _liveTotpCopyBtn.Click += async (_, _) =>
+                {
+                    if (TotpGenerator.TryCompute(d.Totp, DateTimeOffset.UtcNow, out var snap) && snap != null)
+                    {
+                        await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, snap.Code, _controller.Preferences.ClipboardClearSeconds);
+                        _footerStatusText.Text = I18n.S("已复制动态验证码 (TOTP)。", "TOTP verification code copied.");
+                    }
+                };
+
+                var totpLeft = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 12,
+                    Children = { _liveTotpCodeText, _liveTotpProgressBar, _liveTotpCountdownText }
+                };
+                credRows.Children.Add(BuildCustomFieldRow(I18n.S("动态验证码 (2FA / TOTP)", "Verification Code (2FA / TOTP)"), totpLeft, _liveTotpCopyBtn));
+                UpdateLiveTotpDisplay();
+            }
+            else
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 12,
-                Children = { _liveTotpCodeText, _liveTotpProgressBar, _liveTotpCountdownText }
-            };
-            credRows.Children.Add(BuildCustomFieldRow(I18n.S("动态验证码 (2FA / TOTP)", "Verification Code (2FA / TOTP)"), totpLeft, copyTotpBtn));
-            UpdateLiveTotpDisplay();
+                var invalidTotpNotice = new TextBlock
+                {
+                    Text = I18n.S(
+                        "验证码密钥格式无效，无法解析生成动态码（请点击右上角「编辑条目」修正）",
+                        "Invalid authenticator key format; unable to generate code (click Edit to fix)"),
+                    FontSize = 13,
+                    FontWeight = FontWeight.Medium,
+                    Foreground = UiPalette.DangerText,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                credRows.Children.Add(BuildCustomFieldRow(I18n.S("动态验证码 (2FA / TOTP)", "Verification Code (2FA / TOTP)"), invalidTotpNotice));
+            }
         }
 
         // 3. Desktop Auto-Type Rules Card (with direct Drag-to-Detect!)
@@ -1839,8 +1861,17 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            _liveTotpCodeText.Text = I18n.S("通过 CLI 动态生成", "Generated via CLI");
-            _liveTotpCountdownText.Text = "";
+            _liveTotpCodeText.FontFamily = FontFamily.Default;
+            _liveTotpCodeText.FontSize = 13;
+            _liveTotpCodeText.FontWeight = FontWeight.Medium;
+            _liveTotpCodeText.Foreground = UiPalette.DangerText;
+            _liveTotpCodeText.Text = I18n.S(
+                "验证码密钥格式无效，无法解析生成动态码（请点击右上角「编辑条目」修正）",
+                "Invalid authenticator key format; unable to generate code (click Edit to fix)");
+            _liveTotpProgressBar.IsVisible = false;
+            _liveTotpCountdownText.IsVisible = false;
+            if (_liveTotpCopyBtn != null)
+                _liveTotpCopyBtn.IsVisible = false;
         }
     }
 

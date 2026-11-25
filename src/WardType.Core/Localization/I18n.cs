@@ -1058,6 +1058,9 @@ public static class I18n
             "コア管理とアプリ更新でグローバル共用されます（設定画面と連動）。空欄で直接接続し、ミラー障害時は自動で直接接続へ切り替わります。");
         Seed("恢复直连", "Use Direct", "直接接続に戻す");
         Seed("已保存全局加速前缀：{0}", "Saved global mirror prefix: {0}", "グローバルミラー接頭辞を保存しました: {0}");
+        Seed("验证码密钥格式无效，无法解析生成动态码（请点击右上角「编辑条目」修正）",
+            "Invalid authenticator key format; unable to generate code (click Edit to fix)",
+            "認証キーの形式が無効なためコードを生成できません（右上の「編集」から修正してください）");
         Seed("下载并自动更新", "Download & Update", "ダウンロードして自動更新");
         Seed("下载并打开安装包", "Download Installer", "インストーラーをダウンロード");
         Seed("打开发布页", "Open Release Page", "リリースページを開く");
