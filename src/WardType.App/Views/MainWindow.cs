@@ -11,6 +11,7 @@ using WardType.App.Platform.MacOS;
 using WardType.App.Platform.Windows;
 using WardType.App.Services;
 using WardType.App.UI;
+using WardType.Core.AutoType;
 using WardType.Core.Configuration;
 using WardType.Core.CoreManagement;
 using WardType.Core.Localization;
@@ -144,6 +145,7 @@ public sealed partial class MainWindow : Window
     private NumericUpDown _tabDelayInput = null!;
     private NumericUpDown _charIntervalInput = null!;
     private NumericUpDown _clipboardTtlInput = null!;
+    private TextBox _defaultSequenceBox = null!;
     private ToggleSwitch _autoStartCheck = null!;
     private ToggleSwitch _hideQuickAccessOnBlurCheck = null!;
     private ToggleSwitch _autoSubmitCheck = null!;
@@ -2957,6 +2959,14 @@ public sealed partial class MainWindow : Window
         // 3. Auto-Type & Server Card
         _tabDelayInput = new NumericUpDown { Minimum = 50, Maximum = 3000, Increment = 20, Width = 150, HorizontalAlignment = HorizontalAlignment.Left, FormatString = "0" };
         _charIntervalInput = new NumericUpDown { Minimum = 0, Maximum = 50, Increment = 1, Width = 150, HorizontalAlignment = HorizontalAlignment.Left, FormatString = "0" };
+        _defaultSequenceBox = new TextBox
+        {
+            Watermark = AutoTypeSequence.DefaultSequence,
+            FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+            Height = 36,
+            CornerRadius = new CornerRadius(8)
+        };
+        _defaultSequenceBox.Classes.Add("clearButton");
         _hideQuickAccessOnBlurCheck = new ToggleSwitch();
         _hideQuickAccessOnBlurCheck.IsCheckedChanged += (_, _) =>
         {
@@ -3103,6 +3113,42 @@ public sealed partial class MainWindow : Window
         mirrorRow.Children.Add(_mirrorUrlBox);
         mirrorRow.Children.Add(saveMirrorBtn);
 
+        var saveDefaultSeqBtn = UiControls.ActionButton(I18n.S("保存", "Save"));
+        var resetDefaultSeqBtn = UiControls.ActionButton(I18n.S("恢复默认", "Reset"));
+        void SaveDefaultSequenceInline(string? rawSeq)
+        {
+            string candidate = string.IsNullOrWhiteSpace(rawSeq)
+                ? AutoTypeSequence.DefaultSequence
+                : rawSeq.Trim();
+            if (!AutoTypeSequence.TryValidateTemplate(candidate, out var seqErr))
+            {
+                _footerStatusText.Text = seqErr ?? I18n.S("无效的自动填充序列。", "Invalid Auto-Type sequence.");
+                return;
+            }
+            _controller.Preferences.DefaultAutoTypeSequence = candidate;
+            _controller.Preferences.Save();
+            _defaultSequenceBox.Text = candidate;
+            _footerStatusText.Text = I18n.Format("已保存全局默认按键序列：{0}", "Saved global default sequence: {0}", candidate);
+        }
+        saveDefaultSeqBtn.Click += (_, _) => SaveDefaultSequenceInline(_defaultSequenceBox.Text);
+        resetDefaultSeqBtn.Click += (_, _) => SaveDefaultSequenceInline(AutoTypeSequence.DefaultSequence);
+        _defaultSequenceBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                SaveDefaultSequenceInline(_defaultSequenceBox.Text);
+                e.Handled = true;
+            }
+        };
+
+        var defaultSeqRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto,8,Auto") };
+        Grid.SetColumn(_defaultSequenceBox, 0);
+        Grid.SetColumn(saveDefaultSeqBtn, 2);
+        Grid.SetColumn(resetDefaultSeqBtn, 4);
+        defaultSeqRow.Children.Add(_defaultSequenceBox);
+        defaultSeqRow.Children.Add(saveDefaultSeqBtn);
+        defaultSeqRow.Children.Add(resetDefaultSeqBtn);
+
         var behaviorCard = UiControls.Card(new StackPanel
         {
             Spacing = 12,
@@ -3110,6 +3156,14 @@ public sealed partial class MainWindow : Window
             {
                 new TextBlock { Text = I18n.S("Auto-Type 行为、服务器与网络", "Auto-Type Behavior, Server & Network"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 timingGrid,
+                new StackPanel
+                {
+                    Children =
+                    {
+                        UiControls.SectionLabel(I18n.S("全局默认按键序列（规则未指定专属序列时生效；支持 {USERNAME}、{PASSWORD}、{TOTP}、{FIELD:字段名}、{TAB}、{ENTER}、{DELAY 200}）", "Global Default Keystroke Sequence (used when a rule has no custom sequence; supports {USERNAME}, {PASSWORD}, {TOTP}, {FIELD:Name}, {TAB}, {ENTER}, {DELAY 200})")),
+                        defaultSeqRow
+                    }
+                },
                 new Border { Height = 1, Background = UiPalette.BorderSubtle },
                 UiControls.SettingToggleRow(
                     I18n.S("快捷填充面板失焦时自动隐藏", "Auto-Hide Quick Access on Blur"),
@@ -3270,6 +3324,7 @@ public sealed partial class MainWindow : Window
         _clipboardTtlInput.Value = p.ClipboardClearSeconds;
         _tabDelayInput.Value = p.Delay;
         _charIntervalInput.Value = p.KeyPressIntervalMs;
+        _defaultSequenceBox.Text = p.GetEffectiveDefaultAutoTypeSequence();
         _serverUrlBox.Text = p.Server;
         _mirrorUrlBox.Text = p.GitHubMirror;
         _resetAppBtn.IsEnabled = !_controller.IsBusy;
@@ -3450,6 +3505,15 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        string normalizedDefaultSeq = string.IsNullOrWhiteSpace(_defaultSequenceBox.Text)
+            ? AutoTypeSequence.DefaultSequence
+            : _defaultSequenceBox.Text.Trim();
+        if (!AutoTypeSequence.TryValidateTemplate(normalizedDefaultSeq, out var defaultSeqErr))
+        {
+            _footerStatusText.Text = defaultSeqErr ?? I18n.S("无效的自动填充序列。", "Invalid Auto-Type sequence.");
+            return;
+        }
+
         var p = _controller.Preferences;
         bool serverChanged = !string.Equals(p.Server, serverCandidate, StringComparison.OrdinalIgnoreCase);
 
@@ -3461,6 +3525,8 @@ public sealed partial class MainWindow : Window
 
         p.Server = serverCandidate;
         p.GitHubMirror = normalizedMirror;
+        p.DefaultAutoTypeSequence = normalizedDefaultSeq;
+        _defaultSequenceBox.Text = normalizedDefaultSeq;
         p.AutoLockMinutes = _autoLockCombo.SelectedIndex switch
         {
             0 => 1,

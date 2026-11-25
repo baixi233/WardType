@@ -1435,6 +1435,15 @@ public static class I18n
             "Resetting the app signs out your Bitwarden account, wipes local cache, Quick PIN, and saved credentials, and restores language, theme, shortcuts, server URL, GitHub mirror, and auto-start to factory defaults.",
             "アプリをリセットすると Bitwarden アカウントからサインアウトし、ローカルキャッシュ・クイック PIN・資格情報を消去したうえ、言語・テーマ・ショートカット・サーバー URL・GitHub ミラー・自動起動を初期設定へ戻します。");
         Seed("请先在上方点击「退出登录」，再切换服务器地址。", "Please click 'Sign Out' above before changing the server URL.", "サーバー URL を変更する前に、上の「サインアウト」をクリックしてください。");
+
+        // Global Default Auto-Type Sequence
+        Seed("无效的自动填充序列。", "Invalid Auto-Type sequence.", "自動入力シーケンスが無効です。");
+        Seed("恢复默认", "Reset", "既定に戻す");
+        Seed("已保存全局默认按键序列：{0}", "Saved global default sequence: {0}", "グローバル既定シーケンスを保存しました: {0}");
+        Seed("全局默认按键序列（规则未指定专属序列时生效；支持 {USERNAME}、{PASSWORD}、{TOTP}、{FIELD:字段名}、{TAB}、{ENTER}、{DELAY 200}）",
+            "Global Default Keystroke Sequence (used when a rule has no custom sequence; supports {USERNAME}, {PASSWORD}, {TOTP}, {FIELD:Name}, {TAB}, {ENTER}, {DELAY 200})",
+            "グローバル既定キー入力シーケンス（専用シーケンス未設定時に適用。{USERNAME}, {PASSWORD}, {TOTP}, {FIELD:項目名}, {TAB}, {ENTER}, {DELAY 200} に対応）");
+        Seed("默认（跟随全局：{0}）", "Default (Global: {0})", "既定（グローバル: {0}）");
     }
 
     private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>

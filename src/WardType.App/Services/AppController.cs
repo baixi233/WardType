@@ -886,6 +886,7 @@ public sealed class AppController : IDisposable
                 }
             }
 
+            string globalDefaultSeq = Preferences.GetEffectiveDefaultAutoTypeSequence();
             var steps = await AutoTypeSequence.CompileAsync(
                 preset,
                 candidate.CustomSequence,
@@ -895,7 +896,8 @@ public sealed class AppController : IDisposable
                     password,
                     t => _vault.GetTotpAsync(candidate.Entry.Id, t),
                     customFieldsMap),
-                ct);
+                ct,
+                globalDefaultSeq);
 
             ct.ThrowIfCancellationRequested();
             if (!Platform.WindowPlatform.RestoreTargetWindow(target, pickerHwnd))
@@ -920,8 +922,11 @@ public sealed class AppController : IDisposable
             succeeded = true;
 
             // Post-Autofill 2FA TOTP Handoff: copy live TOTP to clipboard so 2nd-step verification screens take 1 Ctrl+V!
+            string activeSeq = !string.IsNullOrWhiteSpace(candidate.CustomSequence)
+                ? candidate.CustomSequence!
+                : globalDefaultSeq;
             bool alreadyTypedTotp = preset == FillPreset.TotpOnly ||
-                (preset == FillPreset.SmartSequence && AutoTypeSequence.TemplateUsesToken(candidate.CustomSequence, "TOTP"));
+                (preset is FillPreset.SmartSequence or FillPreset.FillAndSubmit && AutoTypeSequence.TemplateUsesToken(activeSeq, "TOTP"));
             if (!alreadyTypedTotp && Preferences.CopyTotpAfterAutofill && candidate.Entry.HasTotp && clipboard != null)
             {
                 try

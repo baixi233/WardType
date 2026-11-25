@@ -195,7 +195,10 @@ public sealed class RuleEditorDialog : Window
         };
 
         _sequencePresetCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 34 };
-        _sequencePresetCombo.Items.Add(I18n.S("默认（跟随全局设置：用户名 → Tab → 密码）", "Default (Global Setting: Username → Tab → Password)"));
+        _sequencePresetCombo.Items.Add(I18n.Format(
+            "默认（跟随全局：{0}）",
+            "Default (Global: {0})",
+            _controller.Preferences.GetEffectiveDefaultAutoTypeSequence()));
         _sequencePresetCombo.Items.Add(I18n.S("自动提交登录（{USERNAME}{TAB}{PASSWORD}{ENTER}）", "Auto-Submit ({USERNAME}{TAB}{PASSWORD}{ENTER})"));
         _sequencePresetCombo.Items.Add(I18n.S("两步登录（{USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER}）", "Two-Step Login ({USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER})"));
         _sequencePresetCombo.Items.Add(I18n.S("仅密码并回车（{PASSWORD}{ENTER}）", "Password + Enter ({PASSWORD}{ENTER})"));
@@ -268,7 +271,7 @@ public sealed class RuleEditorDialog : Window
             else if (idx == 4)
             {
                 if (string.IsNullOrWhiteSpace(_customSequenceBox.Text))
-                    _customSequenceBox.Text = "{USERNAME}{TAB}{PASSWORD}";
+                    _customSequenceBox.Text = _controller.Preferences.GetEffectiveDefaultAutoTypeSequence();
                 _customSequenceBox.Focus();
                 _customSequenceBox.SelectAll();
             }

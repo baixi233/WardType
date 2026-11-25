@@ -120,22 +120,33 @@ public static class AutoTypeSequence
         string? customRuleSequence,
         bool autoSubmitByDefault,
         ResolvedCredentials credentials,
-        CancellationToken token)
+        CancellationToken token,
+        string? globalDefaultSequence = null)
     {
+        string resolvedDefault = !string.IsNullOrWhiteSpace(globalDefaultSequence)
+            ? globalDefaultSequence.Trim()
+            : DefaultSequence;
+        static string AppendEnterIfMissing(string seq) =>
+            seq.EndsWith("{ENTER}", StringComparison.OrdinalIgnoreCase) ||
+            seq.EndsWith("{RETURN}", StringComparison.OrdinalIgnoreCase)
+                ? seq
+                : seq + "{ENTER}";
+
         string template = preset switch
         {
             FillPreset.SmartSequence => !string.IsNullOrWhiteSpace(customRuleSequence)
                 ? customRuleSequence!
-                : (autoSubmitByDefault ? DefaultSubmitSequence : DefaultSequence),
-            FillPreset.FillAndSubmit => DefaultSubmitSequence,
+                : (autoSubmitByDefault ? AppendEnterIfMissing(resolvedDefault) : resolvedDefault),
+            FillPreset.FillAndSubmit => AppendEnterIfMissing(
+                !string.IsNullOrWhiteSpace(customRuleSequence) ? customRuleSequence! : resolvedDefault),
             FillPreset.UsernameOnly => "{USERNAME}",
             FillPreset.PasswordOnly => "{PASSWORD}",
             FillPreset.TotpOnly => "{TOTP}",
-            _ => DefaultSequence
+            _ => resolvedDefault
         };
 
         if (!TryValidateTemplate(template, out var err))
-            throw new AutoTypeException(err ?? "无效的自动填充序列。");
+            throw new AutoTypeException(err ?? I18n.S("无效的自动填充序列。", "Invalid Auto-Type sequence."));
 
         var steps = new List<AutoTypeStep>();
         var literal = new StringBuilder();

@@ -32,6 +32,7 @@ public sealed class Preferences
     public int Delay { get; set; } = 120;
 
     public int KeyPressIntervalMs { get; set; } = 4;
+    public string DefaultAutoTypeSequence { get; set; } = AutoType.AutoTypeSequence.DefaultSequence;
     public bool HideQuickAccessOnBlur { get; set; } = true;
     public bool AutoSubmitEnter { get; set; } = false;
     public bool CopyTotpAfterAutofill { get; set; } = false;
@@ -308,6 +309,11 @@ public sealed class Preferences
 
     public void ResetAllAppShortcuts() => Shortcuts.Clear();
 
+    public string GetEffectiveDefaultAutoTypeSequence() =>
+        string.IsNullOrWhiteSpace(DefaultAutoTypeSequence)
+            ? AutoType.AutoTypeSequence.DefaultSequence
+            : DefaultAutoTypeSequence.Trim();
+
     /// <summary>
     /// Resets all preferences back to factory defaults, optionally preserving the configured CLI path.
     /// </summary>
@@ -320,6 +326,7 @@ public sealed class Preferences
         GitHubMirror = string.Empty;
         Delay = 120;
         KeyPressIntervalMs = 4;
+        DefaultAutoTypeSequence = AutoType.AutoTypeSequence.DefaultSequence;
         HideQuickAccessOnBlur = true;
         AutoSubmitEnter = false;
         CopyTotpAfterAutofill = false;

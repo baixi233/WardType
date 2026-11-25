@@ -382,6 +382,7 @@ public sealed class CandidateRankerAndSecurityTests
             ThemeMode = "dark",
             Server = "https://vault.example.com",
             GitHubMirror = "https://proxy.example.com/",
+            DefaultAutoTypeSequence = "{USERNAME}{ENTER}{DELAY 300}{PASSWORD}{ENTER}",
             HideQuickAccessOnBlur = false,
             AutoSubmitEnter = true,
             AutoCheckUpdates = false,
@@ -396,6 +397,7 @@ public sealed class CandidateRankerAndSecurityTests
         Assert.Equal("system", p.ThemeMode);
         Assert.Equal("https://vault.bitwarden.com", p.Server);
         Assert.Equal(string.Empty, p.GitHubMirror);
+        Assert.Equal(AutoTypeSequence.DefaultSequence, p.DefaultAutoTypeSequence);
         Assert.True(p.HideQuickAccessOnBlur);
         Assert.False(p.AutoSubmitEnter);
         Assert.True(p.AutoCheckUpdates);
@@ -405,5 +407,37 @@ public sealed class CandidateRankerAndSecurityTests
 
         p.ResetToDefaults(clearCliPath: true);
         Assert.Null(p.Cli);
+    }
+
+    [Fact]
+    public async Task AutoTypeSequence_Honors_Global_Default_Template_Without_Duplicating_Enter()
+    {
+        var creds = new ResolvedCredentials("alice", "s3cr3t", _ => Task.FromResult("654321"));
+
+        var steps = await AutoTypeSequence.CompileAsync(
+            FillPreset.SmartSequence,
+            customRuleSequence: null,
+            autoSubmitByDefault: true,
+            creds,
+            CancellationToken.None,
+            globalDefaultSequence: "{USERNAME}{ENTER}{PASSWORD}{ENTER}");
+
+        // Should NOT duplicate trailing {ENTER} even when autoSubmitByDefault is true
+        Assert.Equal(4, steps.Count);
+        Assert.Equal(new TextAutoTypeStep("alice", false), steps[0]);
+        Assert.Equal(new KeyAutoTypeStep(SpecialKey.Enter), steps[1]);
+        Assert.Equal(new TextAutoTypeStep("s3cr3t", true), steps[2]);
+        Assert.Equal(new KeyAutoTypeStep(SpecialKey.Enter), steps[3]);
+
+        // Rule-specific custom sequence still overrides global default
+        var ruleOverride = await AutoTypeSequence.CompileAsync(
+            FillPreset.SmartSequence,
+            customRuleSequence: "{PASSWORD}{ENTER}",
+            autoSubmitByDefault: false,
+            creds,
+            CancellationToken.None,
+            globalDefaultSequence: "{USERNAME}{ENTER}{PASSWORD}");
+        Assert.Equal(2, ruleOverride.Count);
+        Assert.Equal(new TextAutoTypeStep("s3cr3t", true), ruleOverride[0]);
     }
 }
