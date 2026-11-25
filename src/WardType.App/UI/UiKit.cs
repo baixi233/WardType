@@ -18,26 +18,26 @@ public static class UiPalette
     public static event Action<bool>? ThemeChanged;
 
     // Sidebar navigation palette
-    public static readonly SolidColorBrush RailBg = new(Color.Parse("#0F172A"));
-    public static readonly SolidColorBrush RailCardBg = new(Color.Parse("#1E293B"));
-    public static readonly SolidColorBrush RailHoverBg = new(Color.Parse("#1E293B"));
-    public static readonly SolidColorBrush RailActiveBg = new(Color.Parse("#2563EB"));
+    public static readonly SolidColorBrush RailBg = new(Color.Parse("#0C1322"));
+    public static readonly SolidColorBrush RailCardBg = new(Color.Parse("#151F33"));
+    public static readonly SolidColorBrush RailHoverBg = new(Color.Parse("#182338"));
+    public static readonly SolidColorBrush RailActiveBg = new(Color.Parse("#1D4ED8"));
     public static readonly SolidColorBrush RailTextPrimary = new(Color.Parse("#F8FAFC"));
     public static readonly SolidColorBrush RailTextMuted = new(Color.Parse("#94A3B8"));
-    public static readonly SolidColorBrush RailBorder = new(Color.Parse("#334155"));
+    public static readonly SolidColorBrush RailBorder = new(Color.Parse("#23304A"));
 
-    // Main Canvas & Surfaces (dynamic Light/Dark)
-    public static readonly SolidColorBrush CanvasBg = new(Color.Parse("#F4F6FA"));
+    // Main Canvas & Surfaces (Semi Design cool-neutral Light / GitHub-Linear Dark)
+    public static readonly SolidColorBrush CanvasBg = new(Color.Parse("#F5F6F8"));
     public static readonly SolidColorBrush ListPaneBg = new(Color.Parse("#FFFFFF"));
     public static readonly SolidColorBrush CardBg = new(Color.Parse("#FFFFFF"));
-    public static readonly SolidColorBrush SubtleSurfaceBg = new(Color.Parse("#F8FAFC"));
-    public static readonly SolidColorBrush BorderSubtle = new(Color.Parse("#E2E8F0"));
-    public static readonly SolidColorBrush BorderStrong = new(Color.Parse("#CBD5E1"));
+    public static readonly SolidColorBrush SubtleSurfaceBg = new(Color.Parse("#F7F8FA"));
+    public static readonly SolidColorBrush BorderSubtle = new(Color.Parse("#E5E7EB"));
+    public static readonly SolidColorBrush BorderStrong = new(Color.Parse("#D1D5DB"));
 
     // Typography
-    public static readonly SolidColorBrush InkPrimary = new(Color.Parse("#0F172A"));
-    public static readonly SolidColorBrush InkSecondary = new(Color.Parse("#475569"));
-    public static readonly SolidColorBrush InkMuted = new(Color.Parse("#64748B"));
+    public static readonly SolidColorBrush InkPrimary = new(Color.Parse("#111827"));
+    public static readonly SolidColorBrush InkSecondary = new(Color.Parse("#4B5563"));
+    public static readonly SolidColorBrush InkMuted = new(Color.Parse("#6B7280"));
 
     // Brand Accent
     public static readonly SolidColorBrush Accent = new(Color.Parse("#2563EB"));
@@ -92,16 +92,16 @@ public static class UiPalette
 
         if (dark)
         {
-            CanvasBg.Color = Color.Parse("#0B1120");
-            ListPaneBg.Color = Color.Parse("#111827");
-            CardBg.Color = Color.Parse("#1E293B");
-            SubtleSurfaceBg.Color = Color.Parse("#0F172A");
-            BorderSubtle.Color = Color.Parse("#334155");
-            BorderStrong.Color = Color.Parse("#475569");
+            CanvasBg.Color = Color.Parse("#0D1117");
+            ListPaneBg.Color = Color.Parse("#121822");
+            CardBg.Color = Color.Parse("#171F2E");
+            SubtleSurfaceBg.Color = Color.Parse("#111722");
+            BorderSubtle.Color = Color.Parse("#253044");
+            BorderStrong.Color = Color.Parse("#37455E");
 
-            InkPrimary.Color = Color.Parse("#F8FAFC");
+            InkPrimary.Color = Color.Parse("#F3F4F6");
             InkSecondary.Color = Color.Parse("#CBD5E1");
-            InkMuted.Color = Color.Parse("#94A3B8");
+            InkMuted.Color = Color.Parse("#8B98AC");
 
             Accent.Color = Color.Parse("#3B82F6");
             AccentHover.Color = Color.Parse("#2563EB");
@@ -130,14 +130,14 @@ public static class UiPalette
         }
         else
         {
-            CanvasBg.Color = Color.Parse("#F4F6FA");
+            CanvasBg.Color = Color.Parse("#F5F6F8");
             ListPaneBg.Color = Color.Parse("#FFFFFF");
             CardBg.Color = Color.Parse("#FFFFFF");
-            SubtleSurfaceBg.Color = Color.Parse("#F8FAFC");
-            BorderSubtle.Color = Color.Parse("#E2E8F0");
-            BorderStrong.Color = Color.Parse("#CBD5E1");
+            SubtleSurfaceBg.Color = Color.Parse("#F7F8FA");
+            BorderSubtle.Color = Color.Parse("#E5E7EB");
+            BorderStrong.Color = Color.Parse("#D1D5DB");
 
-            InkPrimary.Color = Color.Parse("#0F172A");
+            InkPrimary.Color = Color.Parse("#111827");
             InkSecondary.Color = Color.Parse("#475569");
             InkMuted.Color = Color.Parse("#64748B");
 
@@ -243,6 +243,10 @@ public static class UiIcons
     public const string Sparkles = "M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z";
     public const string Star = "M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z";
     public const string Keyboard = "M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z";
+    public const string WinMin = "M4 12h16v1.5H4z";
+    public const string WinMax = "M5 5h14v14H5V5zm1.5 1.5v11h11v-11h-11z";
+    public const string WinRestore = "M7 5h12v12h-2v-1.5h.5v-9h-9V7H7V5zm-2 4h10v10H5V9zm1.5 1.5v7h7v-7h-7z";
+    public const string WinClose = "M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4 6.4 5z";
 
     public static PathIcon Create(string pathData, double size = 15, IBrush? foreground = null)
     {
@@ -266,10 +270,55 @@ public static class UiControls
         BorderBrush = UiPalette.BorderSubtle,
         BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(radius),
-        Padding = padding ?? new Thickness(18),
-        BoxShadow = BoxShadows.Parse("0 2 8 0 #080F172A"),
+        Padding = padding ?? new Thickness(20),
+        BoxShadow = BoxShadows.Parse("0 1 2 0 #0B0F172A, 0 4 14 0 #080F172A"),
         Child = child
     };
+
+    public static Grid SettingToggleRow(string title, string? subtitle, ToggleSwitch toggle)
+    {
+        toggle.OnContent = null;
+        toggle.OffContent = null;
+        toggle.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+
+        var textStack = new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = title,
+                    FontSize = 13,
+                    FontWeight = FontWeight.Medium,
+                    Foreground = UiPalette.InkPrimary,
+                    TextWrapping = TextWrapping.Wrap
+                }
+            }
+        };
+        if (!string.IsNullOrWhiteSpace(subtitle))
+        {
+            textStack.Children.Add(new TextBlock
+            {
+                Text = subtitle,
+                FontSize = 11.5,
+                Foreground = UiPalette.InkMuted,
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,14,Auto"),
+            Margin = new Thickness(0, 2)
+        };
+        Grid.SetColumn(textStack, 0);
+        Grid.SetColumn(toggle, 2);
+        row.Children.Add(textStack);
+        row.Children.Add(toggle);
+        return row;
+    }
 
     public static Border Pill(string text, IBrush bg, IBrush border, IBrush fg, double fontSize = 11.5) => new()
     {

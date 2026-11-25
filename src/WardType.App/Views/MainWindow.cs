@@ -58,11 +58,13 @@ public sealed class MainWindow : Window
     private readonly TextBlock _railChangeHotkeyLabel;
     private int _activePageIndex; // 0=Vault, 1=Core, 2=Shortcuts, 3=Settings
 
-    // Pages
+    // Pages & Integrated Title Bar
     private readonly Grid _vaultPage;
     private readonly ScrollViewer _corePage;
     private readonly ScrollViewer _shortcutsPage;
     private readonly ScrollViewer _settingsPage;
+    private readonly TextBlock _topBarBreadcrumb;
+    private readonly PathIcon _winMaxIcon;
     private readonly TextBlock _footerStatusText;
 
     // Vault Master-Detail Controls
@@ -129,9 +131,9 @@ public sealed class MainWindow : Window
     private NumericUpDown _tabDelayInput = null!;
     private NumericUpDown _charIntervalInput = null!;
     private NumericUpDown _clipboardTtlInput = null!;
-    private CheckBox _autoStartCheck = null!;
-    private CheckBox _autoSubmitCheck = null!;
-    private CheckBox _copyTotpAfterFillCheck = null!;
+    private ToggleSwitch _autoStartCheck = null!;
+    private ToggleSwitch _autoSubmitCheck = null!;
+    private ToggleSwitch _copyTotpAfterFillCheck = null!;
     private TextBox _serverUrlBox = null!;
     private Button _logoutAccountBtn = null!;
 
@@ -141,12 +143,17 @@ public sealed class MainWindow : Window
 
         UpdateWindowTitle();
         Icon = UiPalette.CreateBrandWindowIcon();
-        Width = 1150;
-        Height = 700;
-        MinWidth = 940;
-        MinHeight = 560;
+        Width = 1180;
+        Height = 720;
+        MinWidth = 960;
+        MinHeight = 580;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = UiPalette.CanvasBg;
+        ExtendClientAreaToDecorationsHint = true;
+        ExtendClientAreaChromeHints = OperatingSystem.IsMacOS()
+            ? Avalonia.Platform.ExtendClientAreaChromeHints.PreferSystemChrome
+            : Avalonia.Platform.ExtendClientAreaChromeHints.NoChrome;
+        ExtendClientAreaTitleBarHeightHint = 38;
 
         // Build Left Dark-Slate Rail
         var rail = BuildLeftRail(
@@ -210,7 +217,7 @@ public sealed class MainWindow : Window
         _footerStatusText = new TextBlock
         {
             Text = I18n.S("就绪", "Ready"),
-            FontSize = 12,
+            FontSize = 11.5,
             Foreground = UiPalette.InkSecondary,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
@@ -221,24 +228,115 @@ public sealed class MainWindow : Window
             Background = UiPalette.CardBg,
             BorderBrush = UiPalette.BorderSubtle,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(18, 8),
-            Child = _footerStatusText
+            Padding = new Thickness(18, 7),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children =
+                {
+                    new Border
+                    {
+                        Width = 6,
+                        Height = 6,
+                        CornerRadius = new CornerRadius(3),
+                        Background = UiPalette.Accent,
+                        VerticalAlignment = VerticalAlignment.Center
+                    },
+                    _footerStatusText
+                }
+            }
+        };
+
+        // Integrated Immersive Top Title / Drag Bar
+        _topBarBreadcrumb = new TextBlock
+        {
+            Text = I18n.S("保管库", "Vault"),
+            FontSize = 12,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = UiPalette.InkMuted,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(18, 0, 0, 0),
+            IsHitTestVisible = false
+        };
+
+        var winMinBtn = new Button
+        {
+            Content = UiIcons.Create(UiIcons.WinMin, 12)
+        };
+        winMinBtn.Classes.Add("win-cap");
+        winMinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+
+        _winMaxIcon = UiIcons.Create(UiIcons.WinMax, 11.5);
+        var winMaxBtn = new Button
+        {
+            Content = _winMaxIcon
+        };
+        winMaxBtn.Classes.Add("win-cap");
+        winMaxBtn.Click += (_, _) =>
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+        var winCloseBtn = new Button
+        {
+            Content = UiIcons.Create(UiIcons.WinClose, 12)
+        };
+        winCloseBtn.Classes.Add("win-cap");
+        winCloseBtn.Classes.Add("win-cap-close");
+        winCloseBtn.Click += (_, _) => Close();
+
+        var captionButtons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            IsVisible = !OperatingSystem.IsMacOS(),
+            Children = { winMinBtn, winMaxBtn, winCloseBtn }
+        };
+
+        var topChromeGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Background = Brushes.Transparent
+        };
+        topChromeGrid.Children.Add(_topBarBreadcrumb);
+        Grid.SetColumn(captionButtons, 1);
+        topChromeGrid.Children.Add(captionButtons);
+
+        topChromeGrid.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(topChromeGrid).Properties.IsLeftButtonPressed) return;
+            if (e.ClickCount == 2)
+            {
+                WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            }
+            else
+            {
+                BeginMoveDrag(e);
+            }
+        };
+
+        var topChromeBar = new Border
+        {
+            Height = 36,
+            Background = UiPalette.CardBg,
+            BorderBrush = UiPalette.BorderSubtle,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = topChromeGrid
         };
 
         var rightWorkspace = new Grid
         {
-            RowDefinitions = new RowDefinitions("*,Auto"),
-            Children =
-            {
-                new Panel { Children = { _vaultPage, _corePage, _shortcutsPage, _settingsPage } }
-            }
+            RowDefinitions = new RowDefinitions("Auto,*,Auto")
         };
-        Grid.SetRow(footerBar, 1);
+        Grid.SetRow(topChromeBar, 0);
+        var pagesHost = new Panel { Children = { _vaultPage, _corePage, _shortcutsPage, _settingsPage } };
+        Grid.SetRow(pagesHost, 1);
+        Grid.SetRow(footerBar, 2);
+        rightWorkspace.Children.Add(topChromeBar);
+        rightWorkspace.Children.Add(pagesHost);
         rightWorkspace.Children.Add(footerBar);
 
         var rootLayout = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("220,*")
+            ColumnDefinitions = new ColumnDefinitions("232,*")
         };
         Grid.SetColumn(rail, 0);
         Grid.SetColumn(rightWorkspace, 1);
@@ -246,6 +344,16 @@ public sealed class MainWindow : Window
         rootLayout.Children.Add(rightWorkspace);
 
         Content = rootLayout;
+
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == WindowStateProperty)
+            {
+                bool isMax = WindowState == WindowState.Maximized;
+                _winMaxIcon.Data = StreamGeometry.Parse(isMax ? UiIcons.WinRestore : UiIcons.WinMax);
+                Padding = isMax && !OperatingSystem.IsMacOS() ? OffScreenMargin : new Thickness(0);
+            }
+        };
 
         // Wire events
         _controller.StateChanged += OnControllerStateChanged;
@@ -372,25 +480,35 @@ public sealed class MainWindow : Window
             Child = UiIcons.Create(UiIcons.Shield, 19, Brushes.White)
         };
 
-        var brandRow = new StackPanel
+        var brandDragHost = new Border
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 10,
-            Margin = new Thickness(6, 4, 6, 14),
-            Children =
+            Background = Brushes.Transparent,
+            Padding = new Thickness(6, OperatingSystem.IsMacOS() ? 22 : 6, 6, 14),
+            Child = new StackPanel
             {
-                brandLogo,
-                new StackPanel
+                Orientation = Orientation.Horizontal,
+                Spacing = 11,
+                Children =
                 {
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Children =
+                    brandLogo,
+                    new StackPanel
                     {
-                        new TextBlock { Text = "WardType", FontSize = 16.5, FontWeight = FontWeight.Bold, Foreground = UiPalette.RailTextPrimary },
-                        new TextBlock { Text = "Desktop Auto-Type", FontSize = 11, Foreground = UiPalette.RailTextMuted }
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            new TextBlock { Text = "WardType", FontSize = 16.5, FontWeight = FontWeight.Bold, Foreground = UiPalette.RailTextPrimary },
+                            new TextBlock { Text = "Desktop Auto-Type", FontSize = 11, Foreground = UiPalette.RailTextMuted }
+                        }
                     }
                 }
             }
         };
+        brandDragHost.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(brandDragHost).Properties.IsLeftButtonPressed)
+                BeginMoveDrag(e);
+        };
+        var brandRow = brandDragHost;
 
         stateDot = new Border
         {
@@ -549,10 +667,23 @@ public sealed class MainWindow : Window
         railGrid.Children.Add(navStack);
         railGrid.Children.Add(bottomCard);
 
+        var railGradient = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(Color.Parse("#0A101E"), 0.0),
+                new GradientStop(Color.Parse("#0F172A"), 1.0)
+            }
+        };
+
         return new Border
         {
-            Background = UiPalette.RailBg,
-            Padding = new Thickness(14, 16),
+            Background = railGradient,
+            BorderBrush = UiPalette.RailBorder,
+            BorderThickness = new Thickness(0, 0, 1, 0),
+            Padding = new Thickness(14, 14),
             Child = railGrid
         };
     }
@@ -611,19 +742,30 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(_vaultMasterHeaderTitle);
         toolbar.Children.Add(_vaultToolbarBtns);
 
+        var segmentedTrack = new Border
+        {
+            Background = UiPalette.SubtleSurfaceBg,
+            BorderBrush = UiPalette.BorderSubtle,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(3),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 2,
+                Children = { _filterAllBtn, _filterFavBtn, _filterRulesBtn }
+            }
+        };
+
         var filterRow = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,4,Auto,4,Auto,6,*"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,8,*"),
             VerticalAlignment = VerticalAlignment.Center
         };
-        Grid.SetColumn(_filterAllBtn, 0);
-        Grid.SetColumn(_filterFavBtn, 2);
-        Grid.SetColumn(_filterRulesBtn, 4);
-        Grid.SetColumn(_folderFilterCombo, 6);
+        Grid.SetColumn(segmentedTrack, 0);
+        Grid.SetColumn(_folderFilterCombo, 2);
         _folderFilterCombo.HorizontalAlignment = HorizontalAlignment.Stretch;
-        filterRow.Children.Add(_filterAllBtn);
-        filterRow.Children.Add(_filterFavBtn);
-        filterRow.Children.Add(_filterRulesBtn);
+        filterRow.Children.Add(segmentedTrack);
         filterRow.Children.Add(_folderFilterCombo);
 
         _entriesListBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LoginSummary>(BuildMasterListRow);
@@ -674,7 +816,7 @@ public sealed class MainWindow : Window
 
         var split = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("340,*")
+            ColumnDefinitions = new ColumnDefinitions("328,*")
         };
         Grid.SetColumn(masterPane, 0);
         Grid.SetColumn(_inspectorHost, 1);
@@ -997,11 +1139,11 @@ public sealed class MainWindow : Window
         }
 
         // 3. Desktop Auto-Type Rules Card (with direct Drag-to-Detect!)
-        var dragQuickBtn = UiControls.ActionButton(I18n.S("按住拖到目标窗口", "Drag to Target Window"), UiIcons.Crosshair, primary: true, padding: new Thickness(12, 6));
+        var dragQuickBtn = UiControls.ActionButton(I18n.S("按住拖到目标窗口", "Drag to Target Window"), UiIcons.Crosshair, primary: true, padding: new Thickness(10, 5));
         dragQuickBtn.Cursor = new Cursor(StandardCursorType.Cross);
         WireDirectInspectorDragToDetect(dragQuickBtn, d.Id!);
 
-        var manualRuleBtn = UiControls.ActionButton(I18n.S("手动添加…", "Add Rule…"), UiIcons.Plus, padding: new Thickness(12, 6));
+        var manualRuleBtn = UiControls.ActionButton(I18n.S("手动添加…", "Add Rule…"), UiIcons.Plus, padding: new Thickness(10, 5));
         manualRuleBtn.Click += async (_, _) => await OpenRuleEditorForEntryAsync(d.Id!, initialWindow: null);
 
         var rulesItemsStack = new StackPanel { Spacing = 8 };
@@ -1110,29 +1252,39 @@ public sealed class MainWindow : Window
             }
         }
 
-        var rulesHeader = new Grid
+        var rulesTitleRow = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,8,Auto,8,Auto")
         };
-        rulesHeader.Children.Add(new StackPanel
+        rulesTitleRow.Children.Add(new TextBlock
         {
+            Text = I18n.S("桌面 Auto-Type 匹配规则", "Desktop Auto-Type Matching Rules"),
+            FontSize = 14.5,
+            FontWeight = FontWeight.Bold,
+            Foreground = UiPalette.InkPrimary,
             VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        Grid.SetColumn(manualRuleBtn, 2);
+        Grid.SetColumn(dragQuickBtn, 4);
+        rulesTitleRow.Children.Add(manualRuleBtn);
+        rulesTitleRow.Children.Add(dragQuickBtn);
+
+        var rulesHeader = new StackPanel
+        {
+            Spacing = 4,
             Children =
             {
-                new TextBlock { Text = I18n.S("桌面 Auto-Type 匹配规则", "Desktop Auto-Type Matching Rules"), FontSize = 14.5, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                rulesTitleRow,
                 new TextBlock
                 {
                     Text = I18n.S("在 Bitwarden 中设为「永不匹配」，不影响网页扩展填充", "Saved as 'Never match' in Bitwarden so browser autofill is unaffected"),
                     FontSize = 11.5,
                     Foreground = UiPalette.InkMuted,
-                    TextTrimming = TextTrimming.CharacterEllipsis
+                    TextWrapping = TextWrapping.Wrap
                 }
             }
-        });
-        Grid.SetColumn(manualRuleBtn, 2);
-        Grid.SetColumn(dragQuickBtn, 4);
-        rulesHeader.Children.Add(manualRuleBtn);
-        rulesHeader.Children.Add(dragQuickBtn);
+        };
 
         var rulesCard = UiControls.Card(new StackPanel { Spacing = 12, Children = { rulesHeader, rulesItemsStack } });
 
@@ -1255,6 +1407,7 @@ public sealed class MainWindow : Window
 
         _inspectorHost.Children.Add(new ScrollViewer
         {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             Padding = new Thickness(24, 20),
             Content = inspectorStack
         });
@@ -2314,9 +2467,8 @@ public sealed class MainWindow : Window
             _controller.ChangeTheme(mode);
         };
 
-        _autoStartCheck = new CheckBox
+        _autoStartCheck = new ToggleSwitch
         {
-            Content = I18n.S("开机自动启动（静默最小化到系统托盘）", "Launch silently to system tray at Windows startup"),
             IsVisible = StartupAndElevationService.IsSupported
         };
         _autoStartCheck.IsCheckedChanged += (_, _) =>
@@ -2346,13 +2498,21 @@ public sealed class MainWindow : Window
         langRow.Children.Add(reloadLangBtn);
         langRow.Children.Add(openLocalesDirBtn);
 
-        var themeRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,16,*") };
-        var themeLeft = new StackPanel { Children = { UiControls.SectionLabel(I18n.S("界面主题 (Dark / Light)", "Appearance Theme (Dark / Light)")), _themeCombo } };
-        Grid.SetColumn(themeLeft, 0);
-        var startupRight = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Children = { _autoStartCheck } };
-        Grid.SetColumn(startupRight, 2);
-        themeRow.Children.Add(themeLeft);
-        themeRow.Children.Add(startupRight);
+        var startupRow = UiControls.SettingToggleRow(
+            I18n.S("开机自动启动", "Launch at Windows Startup"),
+            I18n.S("登录系统后静默最小化到系统托盘，不打扰桌面", "Start minimized to the system tray automatically"),
+            _autoStartCheck);
+        startupRow.IsVisible = StartupAndElevationService.IsSupported;
+
+        var themeRow = new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("界面主题 (Dark / Light)", "Appearance Theme (Dark / Light)")), _themeCombo } },
+                startupRow
+            }
+        };
 
         var guideHeaderGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         guideHeaderGrid.Children.Add(new TextBlock
@@ -2536,8 +2696,8 @@ public sealed class MainWindow : Window
         // 3. Auto-Type & Server Card
         _tabDelayInput = new NumericUpDown { Minimum = 50, Maximum = 3000, Increment = 20, Width = 150, FormatString = "0" };
         _charIntervalInput = new NumericUpDown { Minimum = 0, Maximum = 50, Increment = 1, Width = 150, FormatString = "0" };
-        _autoSubmitCheck = new CheckBox { Content = I18n.S("默认在填充密码后自动发送 Enter 键提交登录", "Automatically press Enter after typing password by default") };
-        _copyTotpAfterFillCheck = new CheckBox { Content = I18n.S("自动填充密码后，若条目包含 2FA 则自动复制动态验证码 (TOTP)", "Copy TOTP verification code automatically after autofilling a 2FA login") };
+        _autoSubmitCheck = new ToggleSwitch();
+        _copyTotpAfterFillCheck = new ToggleSwitch();
         _serverUrlBox = new TextBox { Watermark = "https://vault.bitwarden.com", Height = 36, CornerRadius = new CornerRadius(8) };
 
         var elevateSelfBtn = UiControls.ActionButton(
@@ -2619,8 +2779,16 @@ public sealed class MainWindow : Window
             {
                 new TextBlock { Text = I18n.S("Auto-Type 行为与服务器", "Auto-Type Behavior & Server"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 timingGrid,
-                _autoSubmitCheck,
-                _copyTotpAfterFillCheck,
+                new Border { Height = 1, Background = UiPalette.BorderSubtle },
+                UiControls.SettingToggleRow(
+                    I18n.S("填充密码后自动发送 Enter 提交登录", "Auto-Submit with Enter"),
+                    I18n.S("默认在自动输入密码完毕后紧接按下回车键", "Automatically press Enter after typing password by default"),
+                    _autoSubmitCheck),
+                UiControls.SettingToggleRow(
+                    I18n.S("自动填充后接力复制 2FA 验证码 (TOTP)", "Copy TOTP After Autofill"),
+                    I18n.S("若登录条目包含两步验证，填充后自动安全复制动态码", "Automatically copy live TOTP code to clipboard for 2FA entries"),
+                    _copyTotpAfterFillCheck),
+                new Border { Height = 1, Background = UiPalette.BorderSubtle },
                 new StackPanel
                 {
                     Children =
@@ -2821,12 +2989,19 @@ public sealed class MainWindow : Window
         _railBottomTitle.Text = I18n.S("全局快捷填充", "Global Auto-Type");
         _railChangeHotkeyLabel.Text = I18n.S("修改快捷键 →", "Change shortcut →");
 
-        // 2. Update Vault Master Toolbar & Filter Bar
+        // 2. Update Top Bar Breadcrumb & Vault Master Toolbar & Filter Bar
+        _topBarBreadcrumb.Text = _activePageIndex switch
+        {
+            1 => I18n.S("核心管理", "Core CLI"),
+            2 => I18n.S("快捷键管理", "Shortcut Manager"),
+            3 => I18n.S("偏好设置", "Settings"),
+            _ => I18n.S("保管库", "Vault")
+        };
         _vaultMasterHeaderTitle.Text = I18n.S("登录条目", "Logins");
         _vaultSearchBox.Watermark = I18n.S("搜索名称、用户名或域名…", "Search name, username, or domain…");
-        _filterAllBtn.Content = new TextBlock { Text = I18n.S("全部", "All"), Foreground = _activeFilterCategory == 0 ? Brushes.White : UiPalette.InkPrimary };
-        _filterFavBtn.Content = new TextBlock { Text = I18n.S("★ 收藏", "★ Favorites"), Foreground = _activeFilterCategory == 1 ? Brushes.White : UiPalette.InkPrimary };
-        _filterRulesBtn.Content = new TextBlock { Text = I18n.S("已绑规则", "With Rules"), Foreground = _activeFilterCategory == 2 ? Brushes.White : UiPalette.InkPrimary };
+        _filterAllBtn.Content = new TextBlock { Text = I18n.S("全部", "All"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = _activeFilterCategory == 0 ? Brushes.White : UiPalette.InkSecondary };
+        _filterFavBtn.Content = new TextBlock { Text = I18n.S("★ 收藏", "★ Favorites"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = _activeFilterCategory == 1 ? Brushes.White : UiPalette.InkSecondary };
+        _filterRulesBtn.Content = new TextBlock { Text = I18n.S("已绑规则", "With Rules"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = _activeFilterCategory == 2 ? Brushes.White : UiPalette.InkSecondary };
         RefreshFolderFilterItems();
         _newEntryBtn = UiControls.ActionButton(I18n.S("新建", "New"), UiIcons.Plus, primary: true, padding: new Thickness(12, 6));
         _newEntryBtn.Click += async (_, _) => await OpenEntryEditorAsync(existing: null);
@@ -2981,6 +3156,14 @@ public sealed class MainWindow : Window
         _navCoreBtn.Background = index == 1 ? UiPalette.RailActiveBg : Brushes.Transparent;
         _navShortcutsBtn.Background = index == 2 ? UiPalette.RailActiveBg : Brushes.Transparent;
         _navSettingsBtn.Background = index == 3 ? UiPalette.RailActiveBg : Brushes.Transparent;
+
+        _topBarBreadcrumb.Text = index switch
+        {
+            1 => I18n.S("核心管理", "Core CLI"),
+            2 => I18n.S("快捷键管理", "Shortcut Manager"),
+            3 => I18n.S("偏好设置", "Settings"),
+            _ => I18n.S("保管库", "Vault")
+        };
 
         if (index == 1) RefreshCoreLists();
         if (index == 2) RefreshShortcutsPage();
@@ -3146,11 +3329,20 @@ public sealed class MainWindow : Window
         _activeFilterCategory = category;
         void StyleBtn(Button b, bool active, string label)
         {
-            b.Classes.Set("primary", active);
-            b.Classes.Set("neutral", !active);
-            b.Background = active ? UiPalette.Accent : UiPalette.CardBg;
-            b.BorderBrush = active ? UiPalette.Accent : UiPalette.BorderStrong;
-            b.Content = new TextBlock { Text = label, Foreground = active ? Brushes.White : UiPalette.InkPrimary, FontSize = 12 };
+            b.Classes.Remove("primary");
+            b.Classes.Remove("neutral");
+            b.Classes.Add("seg-btn");
+            b.Classes.Set("active", active);
+            b.BorderThickness = new Thickness(0);
+            b.CornerRadius = new CornerRadius(6);
+            b.Background = active ? UiPalette.Accent : Brushes.Transparent;
+            b.Content = new TextBlock
+            {
+                Text = label,
+                Foreground = active ? Brushes.White : UiPalette.InkSecondary,
+                FontWeight = active ? FontWeight.SemiBold : FontWeight.Medium,
+                FontSize = 11.5
+            };
         }
 
         StyleBtn(_filterAllBtn, category == 0, I18n.S("全部", "All"));

@@ -359,7 +359,8 @@ public sealed class QuickAccessWindow : Window
         {
             Content = I18n.S("本机优先", "Pin Local"),
             IsEnabled = !target.Context.IsBrowser && !string.IsNullOrWhiteSpace(target.Context.ExecutablePath),
-            FontSize = 12.5
+            FontSize = 12.5,
+            VerticalAlignment = VerticalAlignment.Center
         };
 
         _bindWindowRuleBtn = UiControls.ActionButton(I18n.S("关联窗口", "Bind App"), UiIcons.Crosshair, padding: new Thickness(10, 6));
@@ -425,9 +426,9 @@ public sealed class QuickAccessWindow : Window
             Background = UiPalette.CardBg,
             BorderBrush = UiPalette.BorderStrong,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
+            CornerRadius = new CornerRadius(16),
             Padding = new Thickness(18, 16),
-            BoxShadow = BoxShadows.Parse("0 12 32 0 #260F172A"),
+            BoxShadow = BoxShadows.Parse("0 16 44 0 #340F172A, 0 2 8 0 #140F172A"),
             Child = new StackPanel
             {
                 Spacing = 12,
