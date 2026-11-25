@@ -308,6 +308,33 @@ public sealed class Preferences
 
     public void ResetAllAppShortcuts() => Shortcuts.Clear();
 
+    /// <summary>
+    /// Resets all preferences back to factory defaults, optionally preserving the configured CLI path.
+    /// </summary>
+    public void ResetToDefaults(bool clearCliPath)
+    {
+        if (clearCliPath) Cli = null;
+        Language = Localization.I18n.AutoCode;
+        ThemeMode = "system";
+        Server = "https://vault.bitwarden.com";
+        GitHubMirror = string.Empty;
+        Delay = 120;
+        KeyPressIntervalMs = 4;
+        HideQuickAccessOnBlur = true;
+        AutoSubmitEnter = false;
+        CopyTotpAfterAutofill = false;
+        AutoLockMinutes = 15;
+        AutoSyncMinutes = 15;
+        ClipboardClearSeconds = 30;
+        AutoCheckUpdates = true;
+        LastUpdateCheckUtc = null;
+        HotkeyModifiersRaw = (uint)(HotkeyModifiers.Control | HotkeyModifiers.Alt);
+        HotkeyVirtualKey = 0x20;
+        HotkeyLabel = FormatHotkey(Modifiers, HotkeyVirtualKey);
+        Bindings.Clear();
+        Shortcuts.Clear();
+    }
+
     public static string FormatHotkey(HotkeyModifiers modifiers, uint virtualKey, bool? macStyle = null)
     {
         bool useMacNames = macStyle ?? OperatingSystem.IsMacOS();

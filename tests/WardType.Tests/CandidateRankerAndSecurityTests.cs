@@ -371,4 +371,39 @@ public sealed class CandidateRankerAndSecurityTests
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
         }
     }
+
+    [Fact]
+    public void Preferences_ResetToDefaults_Restores_Settings_And_Respects_Cli_Flag()
+    {
+        var p = new WardType.Core.Configuration.Preferences
+        {
+            Cli = @"C:\Tools\WardTypeData\core\bw.exe",
+            Language = "ja-JP",
+            ThemeMode = "dark",
+            Server = "https://vault.example.com",
+            GitHubMirror = "https://proxy.example.com/",
+            HideQuickAccessOnBlur = false,
+            AutoSubmitEnter = true,
+            AutoCheckUpdates = false,
+            Delay = 250
+        };
+        p.Bindings[@"C:\App\Demo.exe"] = "entry-1";
+        p.SetAppShortcut(WardType.Core.Configuration.ShortcutIds.QuickCopyPassword, WardType.Core.Configuration.HotkeyModifiers.Control | WardType.Core.Configuration.HotkeyModifiers.Alt, 0x43);
+
+        p.ResetToDefaults(clearCliPath: false);
+        Assert.Equal(@"C:\Tools\WardTypeData\core\bw.exe", p.Cli);
+        Assert.Equal(WardType.Core.Localization.I18n.AutoCode, p.Language);
+        Assert.Equal("system", p.ThemeMode);
+        Assert.Equal("https://vault.bitwarden.com", p.Server);
+        Assert.Equal(string.Empty, p.GitHubMirror);
+        Assert.True(p.HideQuickAccessOnBlur);
+        Assert.False(p.AutoSubmitEnter);
+        Assert.True(p.AutoCheckUpdates);
+        Assert.Equal(120, p.Delay);
+        Assert.Empty(p.Bindings);
+        Assert.False(p.HasAnyCustomizedShortcut());
+
+        p.ResetToDefaults(clearCliPath: true);
+        Assert.Null(p.Cli);
+    }
 }

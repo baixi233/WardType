@@ -1413,6 +1413,28 @@ public static class I18n
         Seed("默认（跟随全局设置：用户名 → Tab → 密码）", "Default (Global Setting: Username → Tab → Password)", "既定（グローバル設定: ユーザー名 → Tab → パスワード）");
         Seed("（无窗口标题）", "(No Title)", "（タイトルなし）");
         Seed("（未读取到应用标识）", "(No App ID)", "（アプリ識別子なし）");
+
+        // Sign Out & Reset Application Dialogs
+        Seed("退出登录", "Sign Out", "サインアウト");
+        Seed("重置应用", "Reset App", "アプリをリセット");
+        Seed("正在退出登录…", "Signing out…", "サインアウト中…");
+        Seed("已退出登录并清除本机账号凭据与快捷 PIN。", "Signed out and cleared saved local credentials and Quick PIN.", "サインアウトし、保存済み資格情報とクイック PIN を消去しました。");
+        Seed("正在重置应用…", "Resetting application…", "アプリをリセット中…");
+        Seed("应用已彻底重置（含已下载的 Bitwarden CLI 核心）。", "Application reset complete (including downloaded Bitwarden CLI cores).", "アプリを完全にリセットしました（ダウンロード済み Bitwarden CLI も削除）。");
+        Seed("应用已重置为默认状态（保留已下载的 Bitwarden CLI 核心）。", "Application reset to factory defaults (downloaded Bitwarden CLI core preserved).", "アプリを初期状態にリセットしました（ダウンロード済み Bitwarden CLI は保持）。");
+        Seed("Bitwarden 账号：已登录", "Bitwarden Account: Signed in", "Bitwarden アカウント: サインイン済み");
+        Seed("确认退出登录", "Confirm Sign Out", "サインアウトの確認");
+        Seed("退出 Bitwarden 账号", "Sign Out of Bitwarden", "Bitwarden アカウントからサインアウト");
+        Seed("退出登录后将注销当前 Bitwarden 会话，并清除本机保管库缓存、已保存的登录信息、快捷 PIN 与本机窗口记忆；语言、主题、快捷键及已下载的 CLI 核心会保留。",
+            "Signing out logs out your Bitwarden session and clears local vault cache, saved login info, Quick PIN, and local window bindings. Language, theme, shortcuts, and downloaded CLI core are preserved.",
+            "サインアウトすると Bitwarden セッションを終了し、ローカルキャッシュ・保存済みログイン情報・クイック PIN・ウィンドウ関連付けを消去します。言語・テーマ・ショートカット・CLI は保持されます。");
+        Seed("同时删除已下载的 Bitwarden CLI 核心（core/）", "Also delete downloaded Bitwarden CLI cores (core/)", "ダウンロード済みの Bitwarden CLI (core/) も削除する");
+        Seed("确认重置应用", "Confirm App Reset", "アプリリセットの確認");
+        Seed("重置 WardType 到出厂默认", "Reset WardType to Defaults", "WardType を初期状態にリセット");
+        Seed("重置应用将退出当前 Bitwarden 账号，清除本机缓存、快捷 PIN 与已保存凭据，并将语言、主题、全部快捷键、服务器地址、GitHub 加速前缀及开机自启恢复为出厂默认状态。",
+            "Resetting the app signs out your Bitwarden account, wipes local cache, Quick PIN, and saved credentials, and restores language, theme, shortcuts, server URL, GitHub mirror, and auto-start to factory defaults.",
+            "アプリをリセットすると Bitwarden アカウントからサインアウトし、ローカルキャッシュ・クイック PIN・資格情報を消去したうえ、言語・テーマ・ショートカット・サーバー URL・GitHub ミラー・自動起動を初期設定へ戻します。");
+        Seed("请先在上方点击「退出登录」，再切换服务器地址。", "Please click 'Sign Out' above before changing the server URL.", "サーバー URL を変更する前に、上の「サインアウト」をクリックしてください。");
     }
 
     private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>

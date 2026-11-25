@@ -619,17 +619,93 @@ public sealed class AppController : IDisposable
 
     public async Task LogoutAsync()
     {
-        LockVault(I18n.S("正在退出账号…", "Signing out…"));
+        LockVault(I18n.S("正在退出登录…", "Signing out…"));
         await RunExclusiveAsync(async token =>
         {
-            await _vault.LogoutAsync(token);
+            if (_accountStatus == VaultStatus.SignedIn && !string.IsNullOrEmpty(_cliPath))
+            {
+                try { await _vault.LogoutAsync(token); } catch { }
+            }
             _accountStatus = VaultStatus.SignedOut;
+            _entries.Clear();
+            _folders.Clear();
+            _vaultDataVersion++;
             Preferences.Bindings.Clear();
             Preferences.Save();
             QuickUnlock.ClearAll();
             SavedCredentials.Clear();
-            ReportStatus(I18n.S("已退出当前 Bitwarden 账号并清除本机凭据。", "Signed out and cleared saved local credentials."));
+            VaultDataReloaded?.Invoke();
+            ReportStatus(I18n.S("已退出登录并清除本机账号凭据与快捷 PIN。", "Signed out and cleared saved local credentials and Quick PIN."));
         });
+    }
+
+    public async Task ResetApplicationAsync(bool deleteDownloadedCores)
+    {
+        LockVault(I18n.S("正在重置应用…", "Resetting application…"));
+        await RunExclusiveAsync(async token =>
+        {
+            if (_accountStatus == VaultStatus.SignedIn && !string.IsNullOrEmpty(_cliPath))
+            {
+                try { await _vault.LogoutAsync(token); } catch { }
+            }
+
+            _accountStatus = VaultStatus.SignedOut;
+            _entries.Clear();
+            _folders.Clear();
+            _vaultDataVersion++;
+
+            QuickUnlock.ClearAll();
+            SavedCredentials.Clear();
+
+            if (StartupAndElevationService.IsSupported)
+            {
+                try { StartupAndElevationService.SetAutoStartEnabled(false); } catch { }
+            }
+
+            // Release CLI processes before cleaning local runtime folders
+            var oldVault = _vault;
+            if (deleteDownloadedCores)
+            {
+                _cliPath = null;
+                _coreVersion = null;
+                _vault = new BitwardenCliVault(null, Preferences.CliDataDirectory);
+            }
+            else
+            {
+                _vault = new BitwardenCliVault(_cliPath, Preferences.CliDataDirectory);
+            }
+            oldVault.Dispose();
+
+            TryDeleteDirectory(Preferences.CliDataDirectory);
+            TryDeleteDirectory(Preferences.UpdatesDirectory);
+            if (deleteDownloadedCores)
+                TryDeleteDirectory(Preferences.CoreDirectory);
+
+            Preferences.ResetToDefaults(clearCliPath: deleteDownloadedCores);
+            Preferences.Save();
+
+            I18n.Configure(Preferences.Language, forceNotify: true);
+            UI.UiPalette.ApplyTheme(Preferences.ThemeMode);
+            _hotkeyAvailable = Platform.HotkeyService.TryRegister(Preferences.Modifiers, Preferences.HotkeyVirtualKey);
+
+            VaultDataReloaded?.Invoke();
+            ReportStatus(deleteDownloadedCores
+                ? I18n.S("应用已彻底重置（含已下载的 Bitwarden CLI 核心）。", "Application reset complete (including downloaded Bitwarden CLI cores).")
+                : I18n.S("应用已重置为默认状态（保留已下载的 Bitwarden CLI 核心）。", "Application reset to factory defaults (downloaded Bitwarden CLI core preserved)."));
+        });
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch
+        {
+            // Best-effort cleanup; ignore locked files.
+        }
     }
 
     public async Task SyncVaultAsync()

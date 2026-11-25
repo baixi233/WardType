@@ -138,7 +138,7 @@ public sealed partial class MainWindow : Window
     private Button _setPinBtn = null!;
     private Button _clearPinBtn = null!;
     private TextBlock _savedCredStatusLabel = null!;
-    private Button _clearSavedCredBtn = null!;
+    private Button _logoutAccountBtn = null!;
     private ComboBox _autoLockCombo = null!;
     private ComboBox _autoSyncCombo = null!;
     private NumericUpDown _tabDelayInput = null!;
@@ -150,7 +150,7 @@ public sealed partial class MainWindow : Window
     private ToggleSwitch _copyTotpAfterFillCheck = null!;
     private TextBox _serverUrlBox = null!;
     private TextBox _mirrorUrlBox = null!;
-    private Button _logoutAccountBtn = null!;
+    private Button _resetAppBtn = null!;
 
     public MainWindow(AppController controller)
     {
@@ -2899,13 +2899,8 @@ public sealed partial class MainWindow : Window
         _savedCredStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
         var editCredFormBtn = UiControls.ActionButton(I18n.S("配置 / 更新账号凭据…", "Configure / Update Account…"), UiIcons.Key);
         editCredFormBtn.Click += async (_, _) => await OpenAccountLoginFormAsync();
-        _clearSavedCredBtn = UiControls.ActionButton(I18n.S("清除本机凭据", "Clear Saved Credentials"), danger: true);
-        _clearSavedCredBtn.Click += (_, _) =>
-        {
-            _controller.SavedCredentials.Clear();
-            _footerStatusText.Text = I18n.S("已清除本机加密保存的登录凭据。", "Cleared locally encrypted login credentials.");
-            RefreshSettingsControls();
-        };
+        _logoutAccountBtn = UiControls.ActionButton(I18n.S("退出登录", "Sign Out"), danger: true);
+        _logoutAccountBtn.Click += async (_, _) => await ConfirmLogoutAsync();
 
         var lockGrid = new Grid
         {
@@ -2953,7 +2948,7 @@ public sealed partial class MainWindow : Window
             Children =
             {
                 new TextBlock { Text = I18n.S("账号凭据、快捷解锁与安全防护", "Account Credentials, Quick Unlock & Security"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                BuildSettingActionRow(_savedCredStatusLabel, editCredFormBtn, _clearSavedCredBtn),
+                BuildSettingActionRow(_savedCredStatusLabel, editCredFormBtn, _logoutAccountBtn),
                 BuildSettingActionRow(_pinStatusLabel, _setPinBtn, _clearPinBtn),
                 lockGrid
             }
@@ -3051,8 +3046,8 @@ public sealed partial class MainWindow : Window
         var savePrefsBtn = UiControls.ActionButton(I18n.S("保存全部偏好设置", "Save All Settings"), UiIcons.Vault, primary: true);
         savePrefsBtn.Click += async (_, _) => await SaveSettingsPageAsync();
 
-        _logoutAccountBtn = UiControls.ActionButton(I18n.S("退出当前 Bitwarden 账号", "Sign Out of Bitwarden Account"), danger: true);
-        _logoutAccountBtn.Click += async (_, _) => await _controller.LogoutAsync();
+        _resetAppBtn = UiControls.ActionButton(I18n.S("重置应用", "Reset App"), danger: true);
+        _resetAppBtn.Click += async (_, _) => await ConfirmResetApplicationAsync();
 
         var timingGrid = new Grid
         {
@@ -3150,7 +3145,7 @@ public sealed partial class MainWindow : Window
                 {
                     ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
                     Margin = new Thickness(0, 4, 0, 0),
-                    Children = { _logoutAccountBtn, savePrefsBtn }
+                    Children = { _resetAppBtn, savePrefsBtn }
                 }
             }
         });
@@ -3214,14 +3209,17 @@ public sealed partial class MainWindow : Window
             _suppressLanguageSelectionEvent = false;
         }
 
+        bool signedIn = _controller.AccountStatus == VaultStatus.SignedIn;
         bool hasSavedCreds = _controller.SavedCredentials.HasSavedCredentials;
         var loadedCred = hasSavedCreds ? _controller.SavedCredentials.TryLoad() : null;
         _savedCredStatusLabel.Text = loadedCred != null
             ? I18n.Format("本机加密凭据：已保存（{0}）", "Saved Credentials: Encrypted ({0})", loadedCred.DisplayIdentity)
-            : I18n.S("本机加密凭据：未保存", "Saved Credentials: Not saved");
-        _clearSavedCredBtn.IsVisible = hasSavedCreds;
+            : (signedIn
+                ? I18n.S("Bitwarden 账号：已登录", "Bitwarden Account: Signed in")
+                : I18n.S("本机加密凭据：未保存", "Saved Credentials: Not saved"));
+        _logoutAccountBtn.IsVisible = signedIn || hasSavedCreds;
+        _logoutAccountBtn.IsEnabled = !_controller.IsBusy;
 
-        bool signedIn = _controller.AccountStatus == VaultStatus.SignedIn;
         bool hasPin = _controller.QuickUnlock.HasPinConfigured;
         _pinStatusLabel.Text = !signedIn
             ? I18n.S("快捷 PIN 与自动锁定：请先登录 Bitwarden 账号", "Quick PIN & Auto-Lock: Sign in to enable")
@@ -3274,8 +3272,158 @@ public sealed partial class MainWindow : Window
         _charIntervalInput.Value = p.KeyPressIntervalMs;
         _serverUrlBox.Text = p.Server;
         _mirrorUrlBox.Text = p.GitHubMirror;
-        _logoutAccountBtn.IsEnabled = _controller.AccountStatus == VaultStatus.SignedIn && !_controller.IsBusy;
+        _resetAppBtn.IsEnabled = !_controller.IsBusy;
         RefreshGitHubMirrorDisplays();
+    }
+
+    private async Task ConfirmLogoutAsync()
+    {
+        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
+        var confirmBtn = UiControls.ActionButton(I18n.S("确认退出登录", "Sign Out"), danger: true);
+
+        var footer = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Children = { cancelBtn, confirmBtn }
+        };
+
+        var dlg = new Window
+        {
+            Title = I18n.S("确认退出登录", "Confirm Sign Out"),
+            Icon = UiPalette.CreateBrandWindowIcon(),
+            Width = 460,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = UiPalette.CanvasBg
+        };
+
+        var body = UiControls.Card(new TextBlock
+        {
+            Text = I18n.S(
+                "退出登录后将注销当前 Bitwarden 会话，并清除本机保管库缓存、已保存的登录信息、快捷 PIN 与本机窗口记忆；语言、主题、快捷键及已下载的 CLI 核心会保留。",
+                "Signing out logs out your Bitwarden session and clears local vault cache, saved login info, Quick PIN, and local window bindings. Language, theme, shortcuts, and downloaded CLI core are preserved."),
+            FontSize = 13,
+            Foreground = UiPalette.InkSecondary,
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        dlg.Content = UiControls.WrapImmersiveDialogChrome(
+            dlg,
+            I18n.S("退出 Bitwarden 账号", "Sign Out of Bitwarden"),
+            subtitle: null,
+            body: body,
+            footer: footer,
+            onClose: () => dlg.Close(false));
+
+        cancelBtn.Click += (_, _) => dlg.Close(false);
+        confirmBtn.Click += (_, _) => dlg.Close(true);
+        dlg.KeyDown += (_, e) => { if (e.Key == Key.Escape) { dlg.Close(false); e.Handled = true; } };
+
+        bool confirmed;
+        _activeSensitiveDialog = dlg;
+        try
+        {
+            confirmed = await dlg.ShowDialog<bool>(this);
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeSensitiveDialog, dlg))
+                _activeSensitiveDialog = null;
+        }
+
+        if (confirmed)
+        {
+            await _controller.LogoutAsync();
+            RefreshSettingsControls();
+        }
+    }
+
+    private async Task ConfirmResetApplicationAsync()
+    {
+        var deleteCoreCheck = new CheckBox
+        {
+            Content = I18n.S("同时删除已下载的 Bitwarden CLI 核心（core/）", "Also delete downloaded Bitwarden CLI cores (core/)"),
+            IsChecked = false,
+            FontSize = 12.5
+        };
+
+        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
+        var confirmBtn = UiControls.ActionButton(I18n.S("确认重置应用", "Reset App"), danger: true);
+
+        var footer = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Children = { cancelBtn, confirmBtn }
+        };
+
+        var dlg = new Window
+        {
+            Title = I18n.S("确认重置应用", "Confirm App Reset"),
+            Icon = UiPalette.CreateBrandWindowIcon(),
+            Width = 480,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = UiPalette.CanvasBg
+        };
+
+        var body = UiControls.Card(new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = I18n.S(
+                        "重置应用将退出当前 Bitwarden 账号，清除本机缓存、快捷 PIN 与已保存凭据，并将语言、主题、全部快捷键、服务器地址、GitHub 加速前缀及开机自启恢复为出厂默认状态。",
+                        "Resetting the app signs out your Bitwarden account, wipes local cache, Quick PIN, and saved credentials, and restores language, theme, shortcuts, server URL, GitHub mirror, and auto-start to factory defaults."),
+                    FontSize = 13,
+                    Foreground = UiPalette.InkSecondary,
+                    TextWrapping = TextWrapping.Wrap
+                },
+                deleteCoreCheck
+            }
+        });
+
+        dlg.Content = UiControls.WrapImmersiveDialogChrome(
+            dlg,
+            I18n.S("重置 WardType 到出厂默认", "Reset WardType to Defaults"),
+            subtitle: null,
+            body: body,
+            footer: footer,
+            onClose: () => dlg.Close(false));
+
+        cancelBtn.Click += (_, _) => dlg.Close(false);
+        confirmBtn.Click += (_, _) => dlg.Close(true);
+        dlg.KeyDown += (_, e) => { if (e.Key == Key.Escape) { dlg.Close(false); e.Handled = true; } };
+
+        bool confirmed;
+        _activeSensitiveDialog = dlg;
+        try
+        {
+            confirmed = await dlg.ShowDialog<bool>(this);
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeSensitiveDialog, dlg))
+                _activeSensitiveDialog = null;
+        }
+
+        if (confirmed)
+        {
+            bool deleteCores = deleteCoreCheck.IsChecked == true;
+            await _controller.ResetApplicationAsync(deleteCores);
+            SyncQuickThemeRadios();
+            RefreshCoreLists();
+            RefreshShortcutsPage();
+            RefreshSettingsControls();
+            RefreshAboutPage();
+        }
     }
 
     private async Task SaveSettingsPageAsync()
@@ -3307,7 +3455,7 @@ public sealed partial class MainWindow : Window
 
         if (serverChanged && _controller.AccountStatus == VaultStatus.SignedIn)
         {
-            _footerStatusText.Text = I18n.S("请先点击左下角「退出当前 Bitwarden 账号」，再切换服务器地址。", "Please sign out of your current Bitwarden account before changing the server URL.");
+            _footerStatusText.Text = I18n.S("请先在上方点击「退出登录」，再切换服务器地址。", "Please click 'Sign Out' above before changing the server URL.");
             return;
         }
 
