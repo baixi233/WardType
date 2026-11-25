@@ -45,7 +45,6 @@ public sealed class EntryEditorDialog : Window
     private readonly CheckBox _genSymbols;
     private readonly TextBlock _errorText;
     private readonly Button _saveBtn;
-    private bool _passwordRevealed;
 
     private sealed record FolderChoice(string? Id, string Label);
 
@@ -93,6 +92,7 @@ public sealed class EntryEditorDialog : Window
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
+        _nameBox.Classes.Add("clearButton");
         _folderCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 };
         _folderCombo.Items.Add(new FolderChoice(null, I18n.S("未分类", "No Folder")));
         int folderIdx = 0;
@@ -114,26 +114,17 @@ public sealed class EntryEditorDialog : Window
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
+        _usernameBox.Classes.Add("clearButton");
 
-        _passwordBox = new TextBox
-        {
-            Text = _workingCopy.Password,
-            PasswordChar = '●',
-            Watermark = I18n.S("登录密码", "Password"),
-            Height = 36,
-            CornerRadius = new CornerRadius(8)
-        };
-
-        var revealBtn = UiControls.ActionButton(I18n.S("显示", "Show"), UiIcons.Eye, padding: new Thickness(10, 6));
-        revealBtn.Click += (_, _) =>
-        {
-            _passwordRevealed = !_passwordRevealed;
-            _passwordBox.PasswordChar = _passwordRevealed ? '\0' : '●';
-        };
+        _passwordBox = UiControls.PasswordBox(
+            I18n.S("登录密码", "Password"),
+            height: 36,
+            initialText: _workingCopy.Password);
 
         var genToggleBtn = UiControls.ActionButton(I18n.S("生成密码", "Generate"), UiIcons.Sparkles, padding: new Thickness(10, 6));
 
         _lengthSlider = new Slider { Minimum = 8, Maximum = 48, Value = 20, Width = 220 };
+        _lengthSlider.Classes.Add("ToolTip");
         _lengthValueText = new TextBlock { Text = "20", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         _genUpper = new CheckBox { Content = "A-Z", IsChecked = true };
         _genLower = new CheckBox { Content = "a-z", IsChecked = true };
@@ -151,8 +142,7 @@ public sealed class EntryEditorDialog : Window
                 Symbols: _genSymbols.IsChecked == true,
                 AvoidAmbiguous: true));
             _passwordBox.Text = pwd;
-            _passwordRevealed = true;
-            _passwordBox.PasswordChar = '\0';
+            _passwordBox.RevealPassword = true;
         }
 
         _lengthSlider.PropertyChanged += (_, e) =>
@@ -208,12 +198,10 @@ public sealed class EntryEditorDialog : Window
                 FillGeneratedPassword();
         };
 
-        var passwordRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto,8,Auto") };
+        var passwordRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
         Grid.SetColumn(_passwordBox, 0);
-        Grid.SetColumn(revealBtn, 2);
-        Grid.SetColumn(genToggleBtn, 4);
+        Grid.SetColumn(genToggleBtn, 2);
         passwordRow.Children.Add(_passwordBox);
-        passwordRow.Children.Add(revealBtn);
         passwordRow.Children.Add(genToggleBtn);
 
         _totpBox = new TextBox
@@ -223,6 +211,7 @@ public sealed class EntryEditorDialog : Window
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
+        _totpBox.Classes.Add("clearButton");
 
         _rulesListPanel = new StackPanel { Spacing = 6 };
         var addRuleBtn = UiControls.ActionButton(I18n.S("添加 / 拖动捕获窗口规则…", "Add / Drag Window Rule…"), UiIcons.Crosshair, padding: new Thickness(12, 6));
@@ -263,10 +252,11 @@ public sealed class EntryEditorDialog : Window
             Text = _workingCopy.Notes,
             Watermark = I18n.S("安全备注（随 Bitwarden 加密同步）", "Encrypted notes (synced with Bitwarden)"),
             AcceptsReturn = true,
-            Height = 76,
+            Height = 82,
             TextWrapping = TextWrapping.Wrap,
             CornerRadius = new CornerRadius(8)
         };
+        _notesBox.Classes.Add("TextArea");
 
         _customFieldsListPanel = new StackPanel { Spacing = 6 };
         _newFieldNameBox = new TextBox { Watermark = I18n.S("字段名（如：企业编码 / 二级密码）", "Field Name (e.g. TenantID / PIN)"), Height = 34, CornerRadius = new CornerRadius(8) };
@@ -383,29 +373,16 @@ public sealed class EntryEditorDialog : Window
             }
         };
 
-        var rootGrid = new Grid
+        var scroller = new ScrollViewer
         {
-            RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            Margin = new Thickness(20)
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            Content = scrollContent,
+            Padding = new Thickness(0, 0, 6, 0)
         };
-
-        rootGrid.Children.Add(new TextBlock
-        {
-            Text = Title,
-            FontSize = 18,
-            FontWeight = FontWeight.Bold,
-            Foreground = UiPalette.InkPrimary,
-            Margin = new Thickness(0, 0, 0, 12)
-        });
-
-        var scroller = new ScrollViewer { Content = scrollContent, Padding = new Thickness(0, 0, 6, 0) };
-        Grid.SetRow(scroller, 1);
-        rootGrid.Children.Add(scroller);
 
         var bottomBar = new StackPanel
         {
             Spacing = 8,
-            Margin = new Thickness(0, 12, 0, 0),
             Children =
             {
                 _errorText,
@@ -418,10 +395,14 @@ public sealed class EntryEditorDialog : Window
                 }
             }
         };
-        Grid.SetRow(bottomBar, 2);
-        rootGrid.Children.Add(bottomBar);
 
-        Content = rootGrid;
+        Content = UiControls.WrapImmersiveDialogChrome(
+            this,
+            Title,
+            subtitle: null,
+            body: scroller,
+            footer: bottomBar,
+            onClose: () => Close(null));
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(null); };
     }
 

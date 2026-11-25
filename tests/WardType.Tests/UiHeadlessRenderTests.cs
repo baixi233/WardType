@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
@@ -35,6 +36,12 @@ public sealed class UiHeadlessRenderTests
     {
         string tempSettings = Path.Combine(Path.GetTempPath(), "vt-ui-prefs-" + Guid.NewGuid().ToString("N") + ".json");
         var prefs = Preferences.Load(tempSettings);
+        Assert.True(prefs.HideQuickAccessOnBlur);
+        prefs.HideQuickAccessOnBlur = false;
+        prefs.Save(tempSettings);
+        Assert.False(Preferences.Load(tempSettings).HideQuickAccessOnBlur);
+        prefs.HideQuickAccessOnBlur = true;
+        prefs.Save(tempSettings);
         var fakeVault = new InMemoryVault();
         await fakeVault.UnlockAsync("demo", CancellationToken.None);
 
@@ -92,20 +99,49 @@ public sealed class UiHeadlessRenderTests
             quickFrame!.Save(Path.Combine(previewDir, "preview-quick-access.png"));
         quickWin.Close();
 
+        // Verify official Semi.Avalonia ControlThemes & semantic tokens resolve in both Light & Dark
+        var app = Application.Current!;
+        foreach (var variant in new[] { Avalonia.Styling.ThemeVariant.Light, Avalonia.Styling.ThemeVariant.Dark })
+        {
+            foreach (string key in new[]
+            {
+                "SolidButton", "OutlineButton", "BorderlessButton",
+                "CardBorder", "TagLabel", "ButtonRadioButton", "RadioButtonGroupBorder",
+                "SemiColorPrimary", "SemiColorBackground0", "SemiColorBackground1",
+                "SemiColorText0", "SemiColorBorder"
+            })
+            {
+                Assert.True(app.TryFindResource(key, variant, out var res) && res != null,
+                    $"Expected Semi.Avalonia resource '{key}' to resolve in {variant} theme.");
+            }
+        }
+
         // Render native AccountLoginDialog
         var loginDlg = new AccountLoginDialog(controller);
         loginDlg.Show();
         Dispatcher.UIThread.RunJobs();
-        Assert.NotNull(loginDlg.CaptureRenderedFrame());
+        var loginFrame = loginDlg.CaptureRenderedFrame();
+        Assert.NotNull(loginFrame);
+        if (!string.IsNullOrEmpty(previewDir))
+            loginFrame!.Save(Path.Combine(previewDir, "preview-login.png"));
         loginDlg.Close();
 
-        // Render PasswordGeneratorDialog in Dark Mode + verify redacted diagnostics contain no secrets
+        // Render MainWindow & PasswordGeneratorDialog in Dark Mode + verify redacted diagnostics contain no secrets
         UiPalette.ApplyTheme("dark");
         Assert.True(UiPalette.IsDarkMode);
+        Dispatcher.UIThread.RunJobs();
+        var darkMainFrame = mainWin.CaptureRenderedFrame();
+        Assert.NotNull(darkMainFrame);
+        if (!string.IsNullOrEmpty(previewDir))
+            darkMainFrame!.Save(Path.Combine(previewDir, "preview-main-dark.png"));
+
         var genDlg = new PasswordGeneratorDialog(controller);
         genDlg.Show();
         Dispatcher.UIThread.RunJobs();
-        Assert.NotNull(genDlg.CaptureRenderedFrame());
+        var genFrame = genDlg.CaptureRenderedFrame();
+        Assert.NotNull(genFrame);
+        if (!string.IsNullOrEmpty(previewDir))
+            genFrame!.Save(Path.Combine(previewDir, "preview-generator-dark.png"));
         genDlg.Close();
 
         string diag = controller.BuildRedactedDiagnosticReport();

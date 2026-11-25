@@ -52,6 +52,8 @@ public sealed class QuickAccessWindow : Window
 
     private List<RankedCandidate> _ranked = new();
     private bool _submittingOrModal;
+    private bool _isClosing;
+    private DateTime _openedUtc = DateTime.UtcNow;
 
     public QuickAccessWindow(AppController controller, CapturedWindowTarget target)
     {
@@ -61,14 +63,13 @@ public sealed class QuickAccessWindow : Window
 
         Title = I18n.S("WardType 快捷填充", "WardType Quick Access");
         Icon = UiPalette.CreateBrandWindowIcon();
-        Width = 680;
+        Width = 716;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         ShowInTaskbar = false;
         Topmost = true;
-        SystemDecorations = SystemDecorations.BorderOnly;
-        ExtendClientAreaToDecorationsHint = true;
-        ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.NoChrome;
+        SystemDecorations = SystemDecorations.None;
+        TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
         Background = Brushes.Transparent;
         WindowStartupLocation = WindowStartupLocation.Manual;
 
@@ -175,14 +176,7 @@ public sealed class QuickAccessWindow : Window
             UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText, 11);
         _browserNoticeBadge.IsVisible = target.Context.IsBrowser;
 
-        var closeBtn = new Button
-        {
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(8, 4),
-            CornerRadius = new CornerRadius(6),
-            Content = new TextBlock { Text = "Esc", FontSize = 11.5, Foreground = UiPalette.InkMuted }
-        };
+        var closeBtn = UiControls.ActionButton("Esc", borderless: true, padding: new Thickness(8, 4));
         closeBtn.Click += (_, _) => Close();
 
         var targetHeader = new Grid
@@ -230,13 +224,7 @@ public sealed class QuickAccessWindow : Window
 
         // --- Inline Locked Pane ---
         _unlockTitle = new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = 14, Foreground = UiPalette.InkPrimary };
-        _unlockSecretBox = new TextBox
-        {
-            PasswordChar = '●',
-            Height = 38,
-            CornerRadius = new CornerRadius(8),
-            VerticalContentAlignment = VerticalAlignment.Center
-        };
+        _unlockSecretBox = UiControls.PasswordBox(I18n.S("输入主密码按 Enter…", "Enter Master Password and press Enter…"), height: 38);
         _unlockTogglePinBtn = UiControls.ActionButton(I18n.S("切换主密码", "Master Password"));
         _unlockSubmitBtn = UiControls.ActionButton(I18n.S("解锁并继续", "Unlock"), UiIcons.Unlock, primary: true);
 
@@ -302,14 +290,9 @@ public sealed class QuickAccessWindow : Window
         };
 
         // --- Unlocked Search & Candidates Pane ---
-        _searchBox = new TextBox
-        {
-            Watermark = I18n.S("搜索名称、用户名或网站域名…", "Search name, username, or website domain…"),
-            Height = 40,
-            FontSize = 14,
-            CornerRadius = new CornerRadius(10),
-            VerticalContentAlignment = VerticalAlignment.Center
-        };
+        _searchBox = UiControls.SearchBox(I18n.S("搜索名称、用户名或网站域名…", "Search name, username, or website domain…"), height: 40);
+        _searchBox.FontSize = 14;
+        _searchBox.CornerRadius = new CornerRadius(10);
 
         _candidatesList = new ListBox
         {
@@ -421,20 +404,34 @@ public sealed class QuickAccessWindow : Window
             TextTrimming = TextTrimming.CharacterEllipsis
         };
 
+        var headerDragHost = new Border
+        {
+            Background = Brushes.Transparent,
+            Child = targetHeader
+        };
+        headerDragHost.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(headerDragHost).Properties.IsLeftButtonPressed) return;
+            for (var c = e.Source as Control; c != null; c = c.Parent as Control)
+                if (c is Button) return;
+            BeginMoveDrag(e);
+        };
+
         Content = new Border
         {
             Background = UiPalette.CardBg,
             BorderBrush = UiPalette.BorderStrong,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(16),
+            CornerRadius = new CornerRadius(14),
+            Margin = new Thickness(18, 12, 18, 26),
             Padding = new Thickness(18, 16),
-            BoxShadow = BoxShadows.Parse("0 16 44 0 #340F172A, 0 2 8 0 #140F172A"),
+            BoxShadow = BoxShadows.Parse("0 14 32 0 #300F172A, 0 2 8 0 #140F172A"),
             Child = new StackPanel
             {
                 Spacing = 12,
                 Children =
                 {
-                    targetHeader,
+                    headerDragHost,
                     elevatedAlertBanner,
                     new Border { Height = 1, Background = UiPalette.BorderSubtle },
                     _lockedPane,
@@ -457,16 +454,39 @@ public sealed class QuickAccessWindow : Window
         _controller.StatusMessageChanged += OnControllerStatus;
         _controller.StateChanged += SyncFullViewState;
 
+        Closing += (_, _) => _isClosing = true;
+
         Closed += (_, _) =>
         {
+            _isClosing = true;
             _fillCts.Cancel();
             _fillCts.Dispose();
             _controller.StatusMessageChanged -= OnControllerStatus;
             _controller.StateChanged -= SyncFullViewState;
         };
 
+        Deactivated += (_, _) =>
+        {
+            if (!_controller.Preferences.HideQuickAccessOnBlur) return;
+            if (_submittingOrModal || _isClosing || _presetCombo.IsDropDownOpen) return;
+            if ((DateTime.UtcNow - _openedUtc).TotalMilliseconds < 180) return;
+
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (!IsActive && IsVisible && !_submittingOrModal && !_isClosing &&
+                    !_presetCombo.IsDropDownOpen && _controller.Preferences.HideQuickAccessOnBlur)
+                {
+                    Close();
+                }
+            }, Avalonia.Threading.DispatcherPriority.Background);
+        };
+
         SyncFullViewState();
-        Opened += (_, _) => FocusAppropriateInput();
+        Opened += (_, _) =>
+        {
+            _openedUtc = DateTime.UtcNow;
+            FocusAppropriateInput();
+        };
     }
 
     private RankedCandidate? SelectedCandidate => _candidatesList.SelectedItem as RankedCandidate;
@@ -629,23 +649,23 @@ public sealed class QuickAccessWindow : Window
 
         if (item.PrimaryBadge != null)
         {
-            var (bg, bd, fg) = item.Tier switch
+            string semiColor = item.Tier switch
             {
-                MatchTier.LocalMemory => (UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText),
-                MatchTier.ExactWindowTitle or MatchTier.RegexWindowTitle => (UiPalette.BlueBg, UiPalette.BlueBorder, UiPalette.BlueText),
-                _ => (UiPalette.EmeraldBg, UiPalette.EmeraldBorder, UiPalette.EmeraldText)
+                MatchTier.LocalMemory => "Amber",
+                MatchTier.ExactWindowTitle or MatchTier.RegexWindowTitle => "Blue",
+                _ => "Green"
             };
-            badges.Children.Add(UiControls.Pill(item.PrimaryBadge, bg, bd, fg, 11));
+            badges.Children.Add(UiControls.SemiTag(item.PrimaryBadge, semiColor, 11));
         }
 
         if (item.SecondaryBadge != null)
         {
-            badges.Children.Add(UiControls.Pill(item.SecondaryBadge, UiPalette.PurpleBg, UiPalette.PurpleBorder, UiPalette.PurpleText, 11));
+            badges.Children.Add(UiControls.SemiTag(item.SecondaryBadge, "Purple", 11));
         }
 
         if (item.Entry.HasTotp)
         {
-            badges.Children.Add(UiControls.Pill("2FA", UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkSecondary, 10.5));
+            badges.Children.Add(UiControls.SemiTag("2FA", "Grey", 10.5));
         }
 
         var rowGrid = new Grid
@@ -864,6 +884,8 @@ public sealed class QuickAccessWindow : Window
         finally
         {
             Topmost = true;
+            _openedUtc = DateTime.UtcNow;
+            Activate();
             _submittingOrModal = false;
             _searchBox.Focus();
         }

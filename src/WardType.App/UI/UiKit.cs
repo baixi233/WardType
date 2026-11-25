@@ -1,5 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -8,8 +11,10 @@ using Avalonia.Styling;
 namespace WardType.App.UI;
 
 /// <summary>
-/// Centralized dynamic color tokens (Light &amp; Dark), deterministic avatar brushes, and procedural HiDPI brand icon generator.
-/// Mutating the shared <see cref="SolidColorBrush"/> instances in <see cref="ApplyTheme"/> updates every open window live.
+/// Centralized Semi.Avalonia-aligned dynamic color tokens (Light &amp; Dark), deterministic avatar brushes,
+/// and procedural HiDPI brand icon loader.
+/// Reads official Semi Design semantic tokens (<c>SemiColor*</c>) from <see cref="Application.Current"/>
+/// whenever <see cref="ApplyTheme"/> runs so all surfaces harmonize seamlessly with <c>SemiTheme</c>.
 /// </summary>
 public static class UiPalette
 {
@@ -17,54 +22,54 @@ public static class UiPalette
 
     public static event Action<bool>? ThemeChanged;
 
-    // Sidebar navigation palette
-    public static readonly SolidColorBrush RailBg = new(Color.Parse("#0C1322"));
-    public static readonly SolidColorBrush RailCardBg = new(Color.Parse("#151F33"));
-    public static readonly SolidColorBrush RailHoverBg = new(Color.Parse("#182338"));
-    public static readonly SolidColorBrush RailActiveBg = new(Color.Parse("#1D4ED8"));
-    public static readonly SolidColorBrush RailTextPrimary = new(Color.Parse("#F8FAFC"));
-    public static readonly SolidColorBrush RailTextMuted = new(Color.Parse("#94A3B8"));
-    public static readonly SolidColorBrush RailBorder = new(Color.Parse("#23304A"));
+    // Sidebar (Theme-adaptive Semi Design navigation rail: airy cool-light in Light mode, obsidian in Dark mode)
+    public static readonly SolidColorBrush RailBg = new(Color.Parse("#F3F5F8"));
+    public static readonly SolidColorBrush RailCardBg = new(Color.Parse("#FFFFFF"));
+    public static readonly SolidColorBrush RailHoverBg = new(Color.Parse("#E6E8EA"));
+    public static readonly SolidColorBrush RailActiveBg = new(Color.Parse("#EAF5FF"));
+    public static readonly SolidColorBrush RailTextPrimary = new(Color.Parse("#1C1F23"));
+    public static readonly SolidColorBrush RailTextMuted = new(Color.Parse("#6B7075"));
+    public static readonly SolidColorBrush RailBorder = new(Color.Parse("#E6E8EA"));
 
-    // Main Canvas & Surfaces (Semi Design cool-neutral Light / GitHub-Linear Dark)
+    // Main Canvas & Surfaces (Derived from SemiColorBackground0/1, SemiGrey0, SemiColorFill0, SemiColorBorder)
     public static readonly SolidColorBrush CanvasBg = new(Color.Parse("#F5F6F8"));
     public static readonly SolidColorBrush ListPaneBg = new(Color.Parse("#FFFFFF"));
     public static readonly SolidColorBrush CardBg = new(Color.Parse("#FFFFFF"));
-    public static readonly SolidColorBrush SubtleSurfaceBg = new(Color.Parse("#F7F8FA"));
-    public static readonly SolidColorBrush BorderSubtle = new(Color.Parse("#E5E7EB"));
-    public static readonly SolidColorBrush BorderStrong = new(Color.Parse("#D1D5DB"));
+    public static readonly SolidColorBrush SubtleSurfaceBg = new(Color.Parse("#F9F9F9"));
+    public static readonly SolidColorBrush BorderSubtle = new(Color.Parse("#E6E8EA"));
+    public static readonly SolidColorBrush BorderStrong = new(Color.Parse("#C6CACD"));
 
-    // Typography
-    public static readonly SolidColorBrush InkPrimary = new(Color.Parse("#111827"));
-    public static readonly SolidColorBrush InkSecondary = new(Color.Parse("#4B5563"));
-    public static readonly SolidColorBrush InkMuted = new(Color.Parse("#6B7280"));
+    // Typography (Derived from SemiColorText0 / SemiColorText1 / SemiColorText2)
+    public static readonly SolidColorBrush InkPrimary = new(Color.Parse("#1C1F23"));
+    public static readonly SolidColorBrush InkSecondary = new(Color.Parse("#41464C"));
+    public static readonly SolidColorBrush InkMuted = new(Color.Parse("#6B7075"));
 
-    // Brand Accent
-    public static readonly SolidColorBrush Accent = new(Color.Parse("#2563EB"));
-    public static readonly SolidColorBrush AccentHover = new(Color.Parse("#1D4ED8"));
-    public static readonly SolidColorBrush AccentSoftBg = new(Color.Parse("#EFF6FF"));
-    public static readonly SolidColorBrush AccentSoftBorder = new(Color.Parse("#BFDBFE"));
+    // Brand Accent (Derived from SemiColorPrimary / SemiColorPrimaryPointerover / SemiColorPrimaryLight)
+    public static readonly SolidColorBrush Accent = new(Color.Parse("#0064FA"));
+    public static readonly SolidColorBrush AccentHover = new(Color.Parse("#0062D6"));
+    public static readonly SolidColorBrush AccentSoftBg = new(Color.Parse("#EAF5FF"));
+    public static readonly SolidColorBrush AccentSoftBorder = new(Color.Parse("#98CDFD"));
 
-    // Semantic Status & Match Badges
-    public static readonly SolidColorBrush EmeraldText = new(Color.Parse("#15803D"));
-    public static readonly SolidColorBrush EmeraldBg = new(Color.Parse("#DCFCE7"));
-    public static readonly SolidColorBrush EmeraldBorder = new(Color.Parse("#BBF7D0"));
+    // Semantic Status & Match Badges (Derived from SemiGreen / SemiOrange / SemiBlue / SemiPurple / SemiRed)
+    public static readonly SolidColorBrush EmeraldText = new(Color.Parse("#30953B"));
+    public static readonly SolidColorBrush EmeraldBg = new(Color.Parse("#ECF7EC"));
+    public static readonly SolidColorBrush EmeraldBorder = new(Color.Parse("#A4E0A7"));
 
-    public static readonly SolidColorBrush AmberText = new(Color.Parse("#B45309"));
-    public static readonly SolidColorBrush AmberBg = new(Color.Parse("#FEF3C7"));
-    public static readonly SolidColorBrush AmberBorder = new(Color.Parse("#FDE68A"));
+    public static readonly SolidColorBrush AmberText = new(Color.Parse("#D26700"));
+    public static readonly SolidColorBrush AmberBg = new(Color.Parse("#FFF8EA"));
+    public static readonly SolidColorBrush AmberBorder = new(Color.Parse("#FED998"));
 
-    public static readonly SolidColorBrush BlueText = new(Color.Parse("#1D4ED8"));
-    public static readonly SolidColorBrush BlueBg = new(Color.Parse("#DBEAFE"));
-    public static readonly SolidColorBrush BlueBorder = new(Color.Parse("#BFDBFE"));
+    public static readonly SolidColorBrush BlueText = new(Color.Parse("#0064FA"));
+    public static readonly SolidColorBrush BlueBg = new(Color.Parse("#EAF5FF"));
+    public static readonly SolidColorBrush BlueBorder = new(Color.Parse("#98CDFD"));
 
-    public static readonly SolidColorBrush PurpleText = new(Color.Parse("#7E22CE"));
-    public static readonly SolidColorBrush PurpleBg = new(Color.Parse("#F3E8FF"));
-    public static readonly SolidColorBrush PurpleBorder = new(Color.Parse("#E9D5FF"));
+    public static readonly SolidColorBrush PurpleText = new(Color.Parse("#871E9E"));
+    public static readonly SolidColorBrush PurpleBg = new(Color.Parse("#F7E9F7"));
+    public static readonly SolidColorBrush PurpleBorder = new(Color.Parse("#DD9BE0"));
 
-    public static readonly SolidColorBrush DangerText = new(Color.Parse("#DC2626"));
-    public static readonly SolidColorBrush DangerBg = new(Color.Parse("#FEF2F2"));
-    public static readonly SolidColorBrush DangerBorder = new(Color.Parse("#FECACA"));
+    public static readonly SolidColorBrush DangerText = new(Color.Parse("#D52515"));
+    public static readonly SolidColorBrush DangerBg = new(Color.Parse("#FEF2ED"));
+    public static readonly SolidColorBrush DangerBorder = new(Color.Parse("#FDB7A5"));
 
     public static void ApplyTheme(string? mode)
     {
@@ -89,82 +94,109 @@ public static class UiPalette
         };
 
         IsDarkMode = dark;
+        var variant = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+
+        Color Resolve(string key, string fallbackHex)
+        {
+            if (app != null && app.TryFindResource(key, variant, out var res))
+            {
+                if (res is Color c) return c;
+                if (res is ISolidColorBrush sb) return sb.Color;
+            }
+            return Color.Parse(fallbackHex);
+        }
 
         if (dark)
         {
-            CanvasBg.Color = Color.Parse("#0D1117");
-            ListPaneBg.Color = Color.Parse("#121822");
-            CardBg.Color = Color.Parse("#171F2E");
-            SubtleSurfaceBg.Color = Color.Parse("#111722");
-            BorderSubtle.Color = Color.Parse("#253044");
-            BorderStrong.Color = Color.Parse("#37455E");
+            RailBg.Color = Resolve("SemiColorBackground0", "#16161A");
+            RailCardBg.Color = Resolve("SemiColorBackground1", "#232429");
+            RailHoverBg.Color = Resolve("SemiGrey1", "#2E3238");
+            RailActiveBg.Color = Resolve("SemiColorPrimaryLight", "#1A325C");
+            RailTextPrimary.Color = Resolve("SemiColorText0", "#F9F9F9");
+            RailTextMuted.Color = Resolve("SemiGrey5", "#888D92");
+            RailBorder.Color = Resolve("SemiGrey1", "#2E3238");
 
-            InkPrimary.Color = Color.Parse("#F3F4F6");
-            InkSecondary.Color = Color.Parse("#CBD5E1");
-            InkMuted.Color = Color.Parse("#8B98AC");
+            CanvasBg.Color = Resolve("SemiColorBackground0", "#16161A");
+            ListPaneBg.Color = Resolve("SemiGrey0", "#1C1F23");
+            CardBg.Color = Resolve("SemiColorBackground1", "#232429");
+            SubtleSurfaceBg.Color = Resolve("SemiColorBackground2", "#2B2D33");
+            BorderSubtle.Color = Resolve("SemiGrey1", "#2E3238");
+            BorderStrong.Color = Resolve("SemiGrey2", "#41464C");
 
-            Accent.Color = Color.Parse("#3B82F6");
-            AccentHover.Color = Color.Parse("#2563EB");
-            AccentSoftBg.Color = Color.Parse("#172554");
-            AccentSoftBorder.Color = Color.Parse("#1D4ED8");
+            InkPrimary.Color = Resolve("SemiColorText0", "#F9F9F9");
+            InkSecondary.Color = Resolve("SemiGrey7", "#C6CACD");
+            InkMuted.Color = Resolve("SemiGrey5", "#888D92");
 
-            EmeraldText.Color = Color.Parse("#4ADE80");
-            EmeraldBg.Color = Color.Parse("#052E16");
-            EmeraldBorder.Color = Color.Parse("#166534");
+            Accent.Color = Resolve("SemiColorPrimary", "#54A9FF");
+            AccentHover.Color = Resolve("SemiColorPrimaryPointerover", "#7FC1FF");
+            AccentSoftBg.Color = Resolve("SemiBlue0", "#053170");
+            AccentSoftBorder.Color = Resolve("SemiBlue2", "#135CB8");
 
-            AmberText.Color = Color.Parse("#FBBF24");
-            AmberBg.Color = Color.Parse("#451A03");
-            AmberBorder.Color = Color.Parse("#92400E");
+            EmeraldText.Color = Resolve("SemiColorSuccess", "#5DC264");
+            EmeraldBg.Color = Resolve("SemiGreen0", "#123C19");
+            EmeraldBorder.Color = Resolve("SemiGreen2", "#277731");
 
-            BlueText.Color = Color.Parse("#60A5FA");
-            BlueBg.Color = Color.Parse("#172554");
-            BlueBorder.Color = Color.Parse("#1E40AF");
+            AmberText.Color = Resolve("SemiColorWarning", "#FFAE43");
+            AmberBg.Color = Resolve("SemiOrange0", "#551F03");
+            AmberBorder.Color = Resolve("SemiOrange2", "#AA500A");
 
-            PurpleText.Color = Color.Parse("#C084FC");
-            PurpleBg.Color = Color.Parse("#2E1065");
-            PurpleBorder.Color = Color.Parse("#6B21A8");
+            BlueText.Color = Resolve("SemiColorPrimary", "#54A9FF");
+            BlueBg.Color = Resolve("SemiBlue0", "#053170");
+            BlueBorder.Color = Resolve("SemiBlue2", "#135CB8");
 
-            DangerText.Color = Color.Parse("#F87171");
-            DangerBg.Color = Color.Parse("#450A0A");
-            DangerBorder.Color = Color.Parse("#991B1B");
+            PurpleText.Color = Resolve("SemiPurple5", "#B553C2");
+            PurpleBg.Color = Resolve("SemiPurple0", "#4A1061");
+            PurpleBorder.Color = Resolve("SemiPurple2", "#731F8A");
+
+            DangerText.Color = Resolve("SemiColorDanger", "#FC725A");
+            DangerBg.Color = Resolve("SemiRed0", "#6C090B");
+            DangerBorder.Color = Resolve("SemiRed2", "#B42019");
         }
         else
         {
+            RailBg.Color = Color.Parse("#F3F5F8");
+            RailCardBg.Color = Resolve("SemiColorBackground1", "#FFFFFF");
+            RailHoverBg.Color = Resolve("SemiGrey1", "#E6E8EA");
+            RailActiveBg.Color = Resolve("SemiColorPrimaryLight", "#EAF5FF");
+            RailTextPrimary.Color = Resolve("SemiColorText0", "#1C1F23");
+            RailTextMuted.Color = Resolve("SemiGrey5", "#6B7075");
+            RailBorder.Color = Resolve("SemiGrey1", "#E6E8EA");
+
             CanvasBg.Color = Color.Parse("#F5F6F8");
-            ListPaneBg.Color = Color.Parse("#FFFFFF");
-            CardBg.Color = Color.Parse("#FFFFFF");
-            SubtleSurfaceBg.Color = Color.Parse("#F7F8FA");
-            BorderSubtle.Color = Color.Parse("#E5E7EB");
-            BorderStrong.Color = Color.Parse("#D1D5DB");
+            ListPaneBg.Color = Resolve("SemiColorBackground0", "#FFFFFF");
+            CardBg.Color = Resolve("SemiColorBackground1", "#FFFFFF");
+            SubtleSurfaceBg.Color = Resolve("SemiGrey0", "#F9F9F9");
+            BorderSubtle.Color = Resolve("SemiGrey1", "#E6E8EA");
+            BorderStrong.Color = Resolve("SemiGrey2", "#C6CACD");
 
-            InkPrimary.Color = Color.Parse("#111827");
-            InkSecondary.Color = Color.Parse("#475569");
-            InkMuted.Color = Color.Parse("#64748B");
+            InkPrimary.Color = Resolve("SemiColorText0", "#1C1F23");
+            InkSecondary.Color = Resolve("SemiGrey7", "#41464C");
+            InkMuted.Color = Resolve("SemiGrey5", "#6B7075");
 
-            Accent.Color = Color.Parse("#2563EB");
-            AccentHover.Color = Color.Parse("#1D4ED8");
-            AccentSoftBg.Color = Color.Parse("#EFF6FF");
-            AccentSoftBorder.Color = Color.Parse("#BFDBFE");
+            Accent.Color = Resolve("SemiColorPrimary", "#0064FA");
+            AccentHover.Color = Resolve("SemiColorPrimaryPointerover", "#0062D6");
+            AccentSoftBg.Color = Resolve("SemiColorPrimaryLight", "#EAF5FF");
+            AccentSoftBorder.Color = Resolve("SemiBlue2", "#98CDFD");
 
-            EmeraldText.Color = Color.Parse("#15803D");
-            EmeraldBg.Color = Color.Parse("#DCFCE7");
-            EmeraldBorder.Color = Color.Parse("#BBF7D0");
+            EmeraldText.Color = Resolve("SemiGreen6", "#30953B");
+            EmeraldBg.Color = Resolve("SemiColorSuccessLight", "#ECF7EC");
+            EmeraldBorder.Color = Resolve("SemiGreen2", "#A4E0A7");
 
-            AmberText.Color = Color.Parse("#B45309");
-            AmberBg.Color = Color.Parse("#FEF3C7");
-            AmberBorder.Color = Color.Parse("#FDE68A");
+            AmberText.Color = Resolve("SemiOrange6", "#D26700");
+            AmberBg.Color = Resolve("SemiColorWarningLight", "#FFF8EA");
+            AmberBorder.Color = Resolve("SemiOrange2", "#FED998");
 
-            BlueText.Color = Color.Parse("#1D4ED8");
-            BlueBg.Color = Color.Parse("#DBEAFE");
-            BlueBorder.Color = Color.Parse("#BFDBFE");
+            BlueText.Color = Resolve("SemiColorPrimary", "#0064FA");
+            BlueBg.Color = Resolve("SemiColorPrimaryLight", "#EAF5FF");
+            BlueBorder.Color = Resolve("SemiBlue2", "#98CDFD");
 
-            PurpleText.Color = Color.Parse("#7E22CE");
-            PurpleBg.Color = Color.Parse("#F3E8FF");
-            PurpleBorder.Color = Color.Parse("#E9D5FF");
+            PurpleText.Color = Resolve("SemiPurple6", "#871E9E");
+            PurpleBg.Color = Resolve("SemiPurple0", "#F7E9F7");
+            PurpleBorder.Color = Resolve("SemiPurple2", "#DD9BE0");
 
-            DangerText.Color = Color.Parse("#DC2626");
-            DangerBg.Color = Color.Parse("#FEF2F2");
-            DangerBorder.Color = Color.Parse("#FECACA");
+            DangerText.Color = Resolve("SemiRed6", "#D52515");
+            DangerBg.Color = Resolve("SemiColorDangerLight", "#FEF2ED");
+            DangerBorder.Color = Resolve("SemiRed2", "#FDB7A5");
         }
 
         ThemeChanged?.Invoke(dark);
@@ -172,13 +204,13 @@ public static class UiPalette
 
     private static readonly IBrush[] AvatarPalette =
     {
-        new SolidColorBrush(Color.Parse("#2563EB")),
-        new SolidColorBrush(Color.Parse("#4F46E5")),
-        new SolidColorBrush(Color.Parse("#0891B2")),
-        new SolidColorBrush(Color.Parse("#059669")),
-        new SolidColorBrush(Color.Parse("#D97706")),
-        new SolidColorBrush(Color.Parse("#7C3AED")),
-        new SolidColorBrush(Color.Parse("#DB2777"))
+        new SolidColorBrush(Color.Parse("#0064FA")),
+        new SolidColorBrush(Color.Parse("#3F51B5")),
+        new SolidColorBrush(Color.Parse("#05A4B6")),
+        new SolidColorBrush(Color.Parse("#3BB346")),
+        new SolidColorBrush(Color.Parse("#FC8800")),
+        new SolidColorBrush(Color.Parse("#6A3AC7")),
+        new SolidColorBrush(Color.Parse("#E91E63"))
     };
 
     public static IBrush AvatarBrushFor(string seed)
@@ -198,7 +230,6 @@ public static class UiPalette
             return new WindowIcon(iconStream);
         }
 
-        // Fallback minimal solid blue icon if embedded resource is absent
         const int size = 32;
         using var bmp = new WriteableBitmap(new PixelSize(size, size), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         using var ms = new MemoryStream();
@@ -247,6 +278,9 @@ public static class UiIcons
     public const string WinMax = "M5 5h14v14H5V5zm1.5 1.5v11h11v-11h-11z";
     public const string WinRestore = "M7 5h12v12h-2v-1.5h.5v-9h-9V7H7V5zm-2 4h10v10H5V9zm1.5 1.5v7h7v-7h-7z";
     public const string WinClose = "M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4 6.4 5z";
+    public const string Sun = "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-5a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0V3a1 1 0 0 1 1-1zm0 16a1 1 0 0 1 1 1v2a1 1 0 1 1-2 0v-2a1 1 0 0 1 1-1zM4.22 5.64a1 1 0 0 1 1.42-1.42l1.41 1.42a1 1 0 0 1-1.41 1.41L4.22 5.64zm12.73 12.73a1 1 0 0 1 1.41-1.41l1.42 1.41a1 1 0 0 1-1.42 1.42l-1.41-1.42zM2 12a1 1 0 0 1 1-1h2a1 1 0 1 1 0 2H3a1 1 0 0 1-1-1zm16 0a1 1 0 0 1 1-1h2a1 1 0 1 1 0 2h-2a1 1 0 0 1-1-1zM4.22 18.36l1.42-1.41a1 1 0 1 1 1.41 1.41l-1.41 1.42a1 1 0 0 1-1.42-1.42zm12.73-12.72 1.41-1.42a1 1 0 0 1 1.42 1.42l-1.42 1.41a1 1 0 1 1-1.41-1.41z";
+    public const string Moon = "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z";
+    public const string Monitor = "M4 5h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6v2h3v1.5H7V20h3v-2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm0 2v9h16V7H4z";
 
     public static PathIcon Create(string pathData, double size = 15, IBrush? foreground = null)
     {
@@ -264,27 +298,43 @@ public static class UiIcons
 
 public static class UiControls
 {
-    public static Border Card(Control child, Thickness? padding = null, double radius = 12) => new()
+    /// <summary>
+    /// Binds an official Semi.Avalonia <see cref="ControlTheme"/> resource key dynamically so it responds to Light/Dark switches.
+    /// </summary>
+    public static T WithSemiTheme<T>(T control, string themeResourceKey) where T : StyledElement
     {
-        Background = UiPalette.CardBg,
-        BorderBrush = UiPalette.BorderSubtle,
-        BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(radius),
-        Padding = padding ?? new Thickness(20),
-        BoxShadow = BoxShadows.Parse("0 1 2 0 #0B0F172A, 0 4 14 0 #080F172A"),
-        Child = child
-    };
+        control[!StyledElement.ThemeProperty] = new DynamicResourceExtension(themeResourceKey);
+        return control;
+    }
+
+    /// <summary>
+    /// Semi.Avalonia <c>CardBorder</c> with subtle elevation (<c>Shadow</c>) and optional hover state.
+    /// </summary>
+    public static Border Card(Control child, Thickness? padding = null, double radius = 12, bool hover = false)
+    {
+        var border = new Border
+        {
+            CornerRadius = new CornerRadius(radius),
+            Padding = padding ?? new Thickness(20),
+            Margin = new Thickness(0),
+            Child = child
+        };
+        WithSemiTheme(border, "CardBorder");
+        border.Classes.Add("Shadow");
+        if (hover) border.Classes.Add("Hover");
+        return border;
+    }
 
     public static Grid SettingToggleRow(string title, string? subtitle, ToggleSwitch toggle)
     {
         toggle.OnContent = null;
         toggle.OffContent = null;
-        toggle.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        toggle.VerticalAlignment = VerticalAlignment.Center;
 
         var textStack = new StackPanel
         {
             Spacing = 2,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
                 new TextBlock
@@ -320,6 +370,25 @@ public static class UiControls
         return row;
     }
 
+    /// <summary>
+    /// Semi.Avalonia native <c>TagLabel</c> badge (supports official color classes: Green, Blue, Purple, Amber, Red, Grey, etc.).
+    /// </summary>
+    public static Label SemiTag(string text, string colorClass = "Grey", double fontSize = 11.5, bool solid = false)
+    {
+        var label = new Label
+        {
+            Content = text,
+            FontSize = fontSize,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        WithSemiTheme(label, "TagLabel");
+        if (!string.IsNullOrWhiteSpace(colorClass))
+            label.Classes.Add(colorClass);
+        if (solid)
+            label.Classes.Add("Solid");
+        return label;
+    }
+
     public static Border Pill(string text, IBrush bg, IBrush border, IBrush fg, double fontSize = 11.5) => new()
     {
         Background = bg,
@@ -327,7 +396,7 @@ public static class UiControls
         BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(6),
         Padding = new Thickness(7, 2),
-        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
         Child = new TextBlock
         {
             Text = text,
@@ -337,33 +406,72 @@ public static class UiControls
         }
     };
 
+    /// <summary>
+    /// Semi.Avalonia native search input featuring <c>clearButton</c> and leading search icon.
+    /// </summary>
+    public static TextBox SearchBox(string watermark, double height = 36)
+    {
+        var box = new TextBox
+        {
+            Watermark = watermark,
+            Height = height,
+            CornerRadius = new CornerRadius(8),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            InnerLeftContent = new Border
+            {
+                Padding = new Thickness(10, 0, 2, 0),
+                Child = UiIcons.Create(UiIcons.Search, 14, UiPalette.InkMuted)
+            }
+        };
+        box.Classes.Add("clearButton");
+        return box;
+    }
+
+    /// <summary>
+    /// Semi.Avalonia native password input featuring built-in <c>revealPasswordButton</c>.
+    /// </summary>
+    public static TextBox PasswordBox(string watermark, double height = 36, string? initialText = null)
+    {
+        var box = new TextBox
+        {
+            Text = initialText ?? string.Empty,
+            PasswordChar = '●',
+            Watermark = watermark,
+            Height = height,
+            CornerRadius = new CornerRadius(8),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        box.Classes.Add("revealPasswordButton");
+        return box;
+    }
+
+    /// <summary>
+    /// Creates a button styled strictly with official Semi.Avalonia ControlThemes (<c>SolidButton</c>,
+    /// <c>OutlineButton</c>, <c>BorderlessButton</c>) and official classes (<c>Primary</c>, <c>Danger</c>, <c>Tertiary</c>).
+    /// </summary>
     public static Button ActionButton(
         string label,
         string? iconData = null,
         bool primary = false,
         bool danger = false,
-        Thickness? padding = null)
+        Thickness? padding = null,
+        bool borderless = false)
     {
-        IBrush bg = primary ? UiPalette.Accent : (danger ? UiPalette.DangerBg : UiPalette.CardBg);
-        IBrush fg = primary ? Brushes.White : (danger ? UiPalette.DangerText : UiPalette.InkPrimary);
-        IBrush border = primary ? UiPalette.Accent : (danger ? UiPalette.DangerBorder : UiPalette.BorderStrong);
-
         Control content;
         if (iconData != null)
         {
             var row = new StackPanel
             {
-                Orientation = Avalonia.Layout.Orientation.Horizontal,
-                Spacing = 7,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center
             };
-            row.Children.Add(UiIcons.Create(iconData, 14, fg));
+            row.Children.Add(UiIcons.Create(iconData, 14));
             row.Children.Add(new TextBlock
             {
                 Text = label,
-                Foreground = fg,
                 FontWeight = primary ? FontWeight.SemiBold : FontWeight.Medium,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                VerticalAlignment = VerticalAlignment.Center
             });
             content = row;
         }
@@ -372,27 +480,37 @@ public static class UiControls
             content = new TextBlock
             {
                 Text = label,
-                Foreground = fg,
                 FontWeight = primary ? FontWeight.SemiBold : FontWeight.Medium,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
             };
         }
 
         var btn = new Button
         {
-            Background = bg,
-            Foreground = fg,
-            BorderBrush = border,
-            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             Padding = padding ?? new Thickness(14, 7),
+            MinHeight = 30,
             Content = content,
-            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand)
+            Cursor = new Cursor(StandardCursorType.Hand)
         };
-        if (primary) btn.Classes.Add("primary");
-        else if (danger) btn.Classes.Add("danger");
-        else btn.Classes.Add("neutral");
+
+        if (primary)
+        {
+            WithSemiTheme(btn, "SolidButton");
+            btn.Classes.Add(danger ? "Danger" : "Primary");
+        }
+        else if (borderless)
+        {
+            WithSemiTheme(btn, "BorderlessButton");
+            btn.Classes.Add(danger ? "Danger" : "Tertiary");
+        }
+        else
+        {
+            WithSemiTheme(btn, "OutlineButton");
+            btn.Classes.Add(danger ? "Danger" : "Tertiary");
+        }
+
         return btn;
     }
 
@@ -404,4 +522,148 @@ public static class UiControls
         Foreground = UiPalette.InkSecondary,
         Margin = new Thickness(0, 0, 0, 5)
     };
+
+    /// <summary>
+    /// Applies unified Semi.Avalonia borderless immersive chrome to any modal dialog window:
+    /// draggable top header with optional subtitle and crisp close button on Windows/Linux,
+    /// and native traffic-light spacing on macOS.
+    /// </summary>
+    public static Border WrapImmersiveDialogChrome(
+        Window window,
+        string title,
+        string? subtitle,
+        Control body,
+        Control? footer = null,
+        Action? onClose = null,
+        Thickness? bodyPadding = null)
+    {
+        bool isMac = OperatingSystem.IsMacOS();
+        window.ExtendClientAreaToDecorationsHint = true;
+        window.ExtendClientAreaChromeHints = isMac
+            ? ExtendClientAreaChromeHints.PreferSystemChrome
+            : ExtendClientAreaChromeHints.NoChrome;
+        window.ExtendClientAreaTitleBarHeightHint = isMac ? 34 : 0;
+
+        var titleStack = new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = title,
+                    FontSize = 16,
+                    FontWeight = FontWeight.Bold,
+                    Foreground = UiPalette.InkPrimary,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                }
+            }
+        };
+        if (!string.IsNullOrWhiteSpace(subtitle))
+        {
+            titleStack.Children.Add(new TextBlock
+            {
+                Text = subtitle,
+                FontSize = 12,
+                Foreground = UiPalette.InkMuted,
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        var headerGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Margin = isMac ? new Thickness(20, 26, 16, 12) : new Thickness(20, 14, 10, 12)
+        };
+        Grid.SetColumn(titleStack, 0);
+        headerGrid.Children.Add(titleStack);
+
+        if (!isMac)
+        {
+            var closeBtn = new Button
+            {
+                Content = UiIcons.Create(UiIcons.WinClose, 11),
+                Width = 32,
+                Height = 32,
+                MinHeight = 32,
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Top,
+                Cursor = new Cursor(StandardCursorType.Hand)
+            };
+            WithSemiTheme(closeBtn, "BorderlessButton");
+            closeBtn.Classes.Add("Tertiary");
+            closeBtn.Click += (_, _) =>
+            {
+                if (onClose != null) onClose();
+                else window.Close();
+            };
+            Grid.SetColumn(closeBtn, 1);
+            headerGrid.Children.Add(closeBtn);
+        }
+
+        var headerBar = new Border
+        {
+            Background = Brushes.Transparent,
+            BorderBrush = UiPalette.BorderSubtle,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = headerGrid
+        };
+        headerBar.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(headerBar).Properties.IsLeftButtonPressed) return;
+            if (e.Source is Control src && HasButtonAncestor(src)) return;
+            window.BeginMoveDrag(e);
+        };
+
+        var rootGrid = new Grid
+        {
+            RowDefinitions = footer != null
+                ? new RowDefinitions("Auto,*,Auto")
+                : new RowDefinitions("Auto,*")
+        };
+        Grid.SetRow(headerBar, 0);
+        rootGrid.Children.Add(headerBar);
+
+        var bodyHost = new Border
+        {
+            Padding = bodyPadding ?? new Thickness(20, 16, 20, footer != null ? 14 : 20),
+            Child = body
+        };
+        Grid.SetRow(bodyHost, 1);
+        rootGrid.Children.Add(bodyHost);
+
+        if (footer != null)
+        {
+            var footerBar = new Border
+            {
+                Background = UiPalette.ListPaneBg,
+                BorderBrush = UiPalette.BorderSubtle,
+                BorderThickness = new Thickness(0, 1, 0, 0),
+                Padding = new Thickness(20, 12),
+                Child = footer
+            };
+            Grid.SetRow(footerBar, 2);
+            rootGrid.Children.Add(footerBar);
+        }
+
+        return new Border
+        {
+            Background = window.Background ?? UiPalette.CanvasBg,
+            BorderBrush = UiPalette.BorderStrong,
+            BorderThickness = new Thickness(1),
+            Child = rootGrid
+        };
+    }
+
+    private static bool HasButtonAncestor(Control? c)
+    {
+        while (c != null)
+        {
+            if (c is Button) return true;
+            c = c.Parent as Control;
+        }
+        return false;
+    }
 }

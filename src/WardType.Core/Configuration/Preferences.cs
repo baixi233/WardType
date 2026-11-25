@@ -32,6 +32,7 @@ public sealed class Preferences
     public int Delay { get; set; } = 120;
 
     public int KeyPressIntervalMs { get; set; } = 4;
+    public bool HideQuickAccessOnBlur { get; set; } = true;
     public bool AutoSubmitEnter { get; set; } = false;
     public bool CopyTotpAfterAutofill { get; set; } = false;
     public int AutoLockMinutes { get; set; } = 15;

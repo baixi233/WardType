@@ -148,7 +148,9 @@ public sealed class RuleEditorDialog : Window
         _fieldCombo.SelectedIndex = 0;
 
         _exactRadio = new RadioButton { Content = I18n.S("精确匹配（推荐）", "Exact Match"), IsChecked = true, GroupName = "MatchMode" };
+        UiControls.WithSemiTheme(_exactRadio, "ButtonRadioButton");
         _regexRadio = new RadioButton { Content = I18n.S("正则表达式（高级）", "Regular Expression"), GroupName = "MatchMode" };
+        UiControls.WithSemiTheme(_regexRadio, "ButtonRadioButton");
 
         _patternBox = new TextBox
         {
@@ -156,6 +158,7 @@ public sealed class RuleEditorDialog : Window
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
+        _patternBox.Classes.Add("clearButton");
 
         _sampleBox = new TextBox
         {
@@ -163,6 +166,7 @@ public sealed class RuleEditorDialog : Window
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
+        _sampleBox.Classes.Add("clearButton");
 
         _matchResultText = new TextBlock { FontSize = 12, FontWeight = FontWeight.SemiBold };
         _matchResultBadge = new Border
@@ -271,7 +275,11 @@ public sealed class RuleEditorDialog : Window
             Children =
             {
                 UiControls.SectionLabel(I18n.S("匹配方式", "Match Mode")),
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _exactRadio, _regexRadio } }
+                UiControls.WithSemiTheme(new Border
+                {
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _exactRadio, _regexRadio } }
+                }, "RadioButtonGroupBorder")
             }
         };
         Grid.SetColumn(matchRadios, 2);
@@ -317,47 +325,23 @@ public sealed class RuleEditorDialog : Window
             }
         });
 
-        Content = new Border
+        var ruleFooter = new StackPanel
         {
-            Padding = new Thickness(20),
-            Child = new StackPanel
-            {
-                Spacing = 14,
-                Children =
-                {
-                    new StackPanel
-                    {
-                        Spacing = 2,
-                        Children =
-                        {
-                            new TextBlock
-                            {
-                                Text = Title,
-                                FontSize = 17,
-                                FontWeight = FontWeight.Bold,
-                                Foreground = UiPalette.InkPrimary
-                            },
-                            new TextBlock
-                            {
-                                Text = I18n.S(
-                                    "绑定桌面应用的 EXE 身份或窗口标题，按快捷键时自动将该条目置顶推荐。",
-                                    "Bind desktop app executable or window title to prioritize this login in Quick Access."),
-                                FontSize = 12.5,
-                                Foreground = UiPalette.InkMuted
-                            }
-                        }
-                    },
-                    mainCard,
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        Spacing = 10,
-                        Children = { cancelBtn, _saveButton }
-                    }
-                }
-            }
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 10,
+            Children = { cancelBtn, _saveButton }
         };
+
+        Content = UiControls.WrapImmersiveDialogChrome(
+            this,
+            Title,
+            I18n.S(
+                "绑定桌面应用的 EXE 身份或窗口标题，按快捷键时自动将该条目置顶推荐。",
+                "Bind desktop app executable or window title to prioritize this login in Quick Access."),
+            body: mainCard,
+            footer: ruleFooter,
+            onClose: () => Close(null));
 
         KeyDown += (_, e) =>
         {

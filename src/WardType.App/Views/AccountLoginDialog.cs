@@ -39,7 +39,6 @@ public sealed class AccountLoginDialog : Window
     private readonly TextBlock _errorText;
     private readonly Button _connectBtn;
     private readonly Button _terminalFallbackBtn;
-    private bool _revealSecrets;
 
     public bool ConnectedSuccessfully { get; private set; }
 
@@ -63,6 +62,7 @@ public sealed class AccountLoginDialog : Window
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
+        _serverBox.Classes.Add("clearButton");
 
         var usBtn = UiControls.ActionButton(I18n.S("官方美国云 (US)", "Official US"), padding: new Thickness(10, 4));
         var euBtn = UiControls.ActionButton(I18n.S("官方欧洲云 (EU)", "Official EU"), padding: new Thickness(10, 4));
@@ -98,14 +98,11 @@ public sealed class AccountLoginDialog : Window
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
-        _clientSecretBox = new TextBox
-        {
-            Text = saved?.ClientSecret ?? string.Empty,
-            PasswordChar = '●',
-            Watermark = I18n.S("粘贴 Personal API Key 的 client_secret", "Paste Personal API Key client_secret"),
-            Height = 36,
-            CornerRadius = new CornerRadius(8)
-        };
+        _clientIdBox.Classes.Add("clearButton");
+        _clientSecretBox = UiControls.PasswordBox(
+            I18n.S("粘贴 Personal API Key 的 client_secret", "Paste Personal API Key client_secret"),
+            height: 36,
+            initialText: saved?.ClientSecret);
 
         var apiKeyGuide = new Border
         {
@@ -162,29 +159,10 @@ public sealed class AccountLoginDialog : Window
             }
         };
 
-        _masterPasswordBox = new TextBox
-        {
-            Text = saved?.MasterPassword ?? string.Empty,
-            PasswordChar = '●',
-            Watermark = I18n.S("输入 Bitwarden 主密码（用于本地解密保管库）", "Enter Bitwarden Master Password"),
-            Height = 36,
-            CornerRadius = new CornerRadius(8)
-        };
-
-        var revealBtn = UiControls.ActionButton(I18n.S("显示", "Show"), UiIcons.Eye, padding: new Thickness(10, 6));
-        revealBtn.Click += (_, _) =>
-        {
-            _revealSecrets = !_revealSecrets;
-            char mask = _revealSecrets ? '\0' : '●';
-            _masterPasswordBox.PasswordChar = mask;
-            _clientSecretBox.PasswordChar = mask;
-        };
-
-        var pwdGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
-        Grid.SetColumn(_masterPasswordBox, 0);
-        Grid.SetColumn(revealBtn, 2);
-        pwdGrid.Children.Add(_masterPasswordBox);
-        pwdGrid.Children.Add(revealBtn);
+        _masterPasswordBox = UiControls.PasswordBox(
+            I18n.S("输入 Bitwarden 主密码（用于本地解密保管库）", "Enter Bitwarden Master Password"),
+            height: 36,
+            initialText: saved?.MasterPassword);
 
         _saveEncryptedCheck = new CheckBox
         {
@@ -273,7 +251,7 @@ public sealed class AccountLoginDialog : Window
                     Children =
                     {
                         UiControls.SectionLabel(I18n.S("主密码 (Master Password) *", "Master Password *")),
-                        pwdGrid
+                        _masterPasswordBox
                     }
                 },
                 _saveEncryptedCheck,
@@ -281,41 +259,15 @@ public sealed class AccountLoginDialog : Window
             }
         });
 
-        Content = new Border
-        {
-            Padding = new Thickness(22, 20),
-            Child = new StackPanel
-            {
-                Spacing = 14,
-                Children =
-                {
-                    new StackPanel
-                    {
-                        Spacing = 2,
-                        Children =
-                        {
-                            new TextBlock
-                            {
-                                Text = I18n.S("连接 Bitwarden / Vaultwarden 账号", "Connect Bitwarden / Vaultwarden"),
-                                FontSize = 18,
-                                FontWeight = FontWeight.Bold,
-                                Foreground = UiPalette.InkPrimary
-                            },
-                            new TextBlock
-                            {
-                                Text = I18n.S(
-                                    "在后台通过本地官方 CLI 静默认证并直接解锁保管库，全程无需打开命令行窗口。",
-                                    "Authenticates and unlocks silently via the official local CLI without opening a terminal window."),
-                                FontSize = 12.5,
-                                Foreground = UiPalette.InkMuted
-                            }
-                        }
-                    },
-                    formCard,
-                    footerGrid
-                }
-            }
-        };
+        Content = UiControls.WrapImmersiveDialogChrome(
+            this,
+            I18n.S("连接 Bitwarden / Vaultwarden 账号", "Connect Bitwarden / Vaultwarden"),
+            I18n.S(
+                "在后台通过本地官方 CLI 静默认证并直接解锁保管库，全程无需打开命令行窗口。",
+                "Authenticates and unlocks silently via the official local CLI without opening a terminal window."),
+            body: formCard,
+            footer: footerGrid,
+            onClose: () => Close(false));
 
         _masterPasswordBox.KeyDown += async (_, e) =>
         {

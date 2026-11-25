@@ -1,8 +1,10 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using Semi.Avalonia;
 using WardType.App.Services;
 using WardType.App.UI;
 using WardType.App.Views;
@@ -32,6 +34,7 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             _controller = new AppController();
+            SyncSemiLocale();
             UiPalette.ApplyTheme(_controller.Preferences.ThemeMode);
             _mainWindow = new MainWindow(_controller);
             desktop.MainWindow = _mainWindow;
@@ -101,6 +104,7 @@ public partial class App : Application
 
         void SyncTrayHeaders()
         {
+            SyncSemiLocale();
             openItem.Header = I18n.S("打开主界面", "Open WardType");
             quickItem.Header = I18n.S("快捷填充 (Quick Auto-Type)", "Quick Auto-Type");
             lockItem.Header = I18n.S("立即锁定保管库", "Lock Vault Now");
@@ -127,5 +131,31 @@ public partial class App : Application
             IsVisible = true
         };
         _trayIcon.Clicked += (_, _) => _mainWindow?.ShowFromTray();
+    }
+
+    /// <summary>
+    /// Synchronizes <see cref="SemiTheme.Locale"/> with the active WardType language so built-in
+    /// Semi controls (context menus, clear buttons, date/time strings) match the user's selected locale.
+    /// </summary>
+    private void SyncSemiLocale()
+    {
+        var semiTheme = Styles.OfType<SemiTheme>().FirstOrDefault();
+        if (semiTheme == null) return;
+
+        string code = I18n.ActiveCode switch
+        {
+            "zh-TW" => "zh-TW",
+            "ja-JP" => "ja-JP",
+            "en-US" => "en-US",
+            _ => "zh-CN"
+        };
+        try
+        {
+            semiTheme.Locale = new CultureInfo(code);
+        }
+        catch
+        {
+            // Keep existing locale on unsupported culture
+        }
     }
 }

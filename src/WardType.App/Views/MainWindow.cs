@@ -64,17 +64,22 @@ public sealed class MainWindow : Window
     private readonly ScrollViewer _shortcutsPage;
     private readonly ScrollViewer _settingsPage;
     private readonly TextBlock _topBarBreadcrumb;
+    private readonly RadioButton _themeLightRadio;
+    private readonly RadioButton _themeDarkRadio;
+    private readonly RadioButton _themeSystemRadio;
+    private bool _suppressQuickThemeEvent;
     private readonly PathIcon _winMaxIcon;
     private readonly TextBlock _footerStatusText;
 
     // Vault Master-Detail Controls
     private TextBlock _vaultMasterHeaderTitle = null!;
     private readonly TextBox _vaultSearchBox;
-    private readonly Button _filterAllBtn;
-    private readonly Button _filterFavBtn;
-    private readonly Button _filterRulesBtn;
+    private readonly RadioButton _filterAllBtn;
+    private readonly RadioButton _filterFavBtn;
+    private readonly RadioButton _filterRulesBtn;
     private readonly ComboBox _folderFilterCombo;
     private int _activeFilterCategory; // 0=All, 1=Favorites, 2=WithRules
+    private bool _suppressFilterRadioEvent;
     private string? _selectedFolderFilter; // null=All folders, ""=No folder, id=specific folder
     private bool _suppressFolderFilterEvent;
     private Button _newEntryBtn;
@@ -132,6 +137,7 @@ public sealed class MainWindow : Window
     private NumericUpDown _charIntervalInput = null!;
     private NumericUpDown _clipboardTtlInput = null!;
     private ToggleSwitch _autoStartCheck = null!;
+    private ToggleSwitch _hideQuickAccessOnBlurCheck = null!;
     private ToggleSwitch _autoSubmitCheck = null!;
     private ToggleSwitch _copyTotpAfterFillCheck = null!;
     private TextBox _serverUrlBox = null!;
@@ -178,17 +184,11 @@ public sealed class MainWindow : Window
             out _railHotkeyLabel,
             out _railChangeHotkeyLabel);
 
-        // Build 3 Main Pages
-        _vaultSearchBox = new TextBox
-        {
-            Watermark = I18n.S("搜索名称、用户名或域名…", "Search name, username, or domain…"),
-            Height = 36,
-            CornerRadius = new CornerRadius(8),
-            VerticalContentAlignment = VerticalAlignment.Center
-        };
-        _filterAllBtn = UiControls.ActionButton(I18n.S("全部", "All"), padding: new Thickness(10, 4));
-        _filterFavBtn = UiControls.ActionButton(I18n.S("★ 收藏", "★ Favorites"), padding: new Thickness(10, 4));
-        _filterRulesBtn = UiControls.ActionButton(I18n.S("已绑规则", "With Rules"), padding: new Thickness(10, 4));
+        // Build 4 Main Pages
+        _vaultSearchBox = UiControls.SearchBox(I18n.S("搜索名称、用户名或域名…", "Search name, username, or domain…"));
+        _filterAllBtn = CreateFilterRadio(I18n.S("全部", "All"), isChecked: true);
+        _filterFavBtn = CreateFilterRadio(I18n.S("★ 收藏", "★ Favorites"), isChecked: false);
+        _filterRulesBtn = CreateFilterRadio(I18n.S("已绑规则", "With Rules"), isChecked: false);
         _folderFilterCombo = new ComboBox { Height = 28, MinWidth = 105, FontSize = 12 };
         _folderFilterCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(FolderFilterItem.Label));
         _newEntryBtn = UiControls.ActionButton(I18n.S("新建", "New"), UiIcons.Plus, primary: true, padding: new Thickness(12, 6));
@@ -260,28 +260,33 @@ public sealed class MainWindow : Window
             IsHitTestVisible = false
         };
 
-        var winMinBtn = new Button
+        static Button CreateCaptionButton(Control icon, bool danger = false)
         {
-            Content = UiIcons.Create(UiIcons.WinMin, 12)
-        };
-        winMinBtn.Classes.Add("win-cap");
+            var b = new Button
+            {
+                Content = icon,
+                Width = 42,
+                Height = 34,
+                MinHeight = 34,
+                CornerRadius = new CornerRadius(0),
+                Padding = new Thickness(0),
+                HorizontalContentAlignment = HorizontalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+            UiControls.WithSemiTheme(b, "BorderlessButton");
+            b.Classes.Add(danger ? "Danger" : "Tertiary");
+            return b;
+        }
+
+        var winMinBtn = CreateCaptionButton(UiIcons.Create(UiIcons.WinMin, 12));
         winMinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
 
         _winMaxIcon = UiIcons.Create(UiIcons.WinMax, 11.5);
-        var winMaxBtn = new Button
-        {
-            Content = _winMaxIcon
-        };
-        winMaxBtn.Classes.Add("win-cap");
+        var winMaxBtn = CreateCaptionButton(_winMaxIcon);
         winMaxBtn.Click += (_, _) =>
             WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
-        var winCloseBtn = new Button
-        {
-            Content = UiIcons.Create(UiIcons.WinClose, 12)
-        };
-        winCloseBtn.Classes.Add("win-cap");
-        winCloseBtn.Classes.Add("win-cap-close");
+        var winCloseBtn = CreateCaptionButton(UiIcons.Create(UiIcons.WinClose, 12), danger: true);
         winCloseBtn.Click += (_, _) => Close();
 
         var captionButtons = new StackPanel
@@ -291,18 +296,80 @@ public sealed class MainWindow : Window
             Children = { winMinBtn, winMaxBtn, winCloseBtn }
         };
 
+        static RadioButton CreateThemeModeRadio(string iconData, string tip, string mode)
+        {
+            var rb = new RadioButton
+            {
+                Content = UiIcons.Create(iconData, 13),
+                GroupName = "TopBarThemeMode",
+                Padding = new Thickness(7, 3),
+                MinHeight = 24,
+                Cursor = new Cursor(StandardCursorType.Hand)
+            };
+            UiControls.WithSemiTheme(rb, "ButtonRadioButton");
+            rb.Classes.Add("Small");
+            ToolTip.SetTip(rb, tip);
+            rb.Tag = mode;
+            return rb;
+        }
+
+        _themeLightRadio = CreateThemeModeRadio(UiIcons.Sun, I18n.S("亮色模式", "Light Theme"), "light");
+        _themeDarkRadio = CreateThemeModeRadio(UiIcons.Moon, I18n.S("暗色模式", "Dark Theme"), "dark");
+        _themeSystemRadio = CreateThemeModeRadio(UiIcons.Monitor, I18n.S("跟随系统", "Follow System"), "system");
+
+        void OnQuickThemeChecked(string mode)
+        {
+            if (_suppressQuickThemeEvent) return;
+            _controller.ChangeTheme(mode);
+            RefreshSettingsThemeCombo();
+        }
+        _themeLightRadio.IsCheckedChanged += (_, _) => { if (_themeLightRadio.IsChecked == true) OnQuickThemeChecked("light"); };
+        _themeDarkRadio.IsCheckedChanged += (_, _) => { if (_themeDarkRadio.IsChecked == true) OnQuickThemeChecked("dark"); };
+        _themeSystemRadio.IsCheckedChanged += (_, _) => { if (_themeSystemRadio.IsChecked == true) OnQuickThemeChecked("system"); };
+
+        var quickThemeSwitcher = UiControls.WithSemiTheme(new Border
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, OperatingSystem.IsMacOS() ? 14 : 8, 0),
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { _themeLightRadio, _themeDarkRadio, _themeSystemRadio }
+            }
+        }, "RadioButtonGroupBorder");
+
+        var topRightControls = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { quickThemeSwitcher }
+        };
+        if (!OperatingSystem.IsMacOS())
+        {
+            topRightControls.Children.Add(new Border
+            {
+                Width = 1,
+                Height = 16,
+                Background = UiPalette.BorderSubtle,
+                Margin = new Thickness(0, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            topRightControls.Children.Add(captionButtons);
+        }
+
         var topChromeGrid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
             Background = Brushes.Transparent
         };
         topChromeGrid.Children.Add(_topBarBreadcrumb);
-        Grid.SetColumn(captionButtons, 1);
-        topChromeGrid.Children.Add(captionButtons);
+        Grid.SetColumn(topRightControls, 1);
+        topChromeGrid.Children.Add(topRightControls);
 
         topChromeGrid.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(topChromeGrid).Properties.IsLeftButtonPressed) return;
+            if (e.Source is Control src && HasInteractiveTopBarAncestor(src)) return;
             if (e.ClickCount == 2)
             {
                 WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -392,6 +459,7 @@ public sealed class MainWindow : Window
         };
 
         RefreshPrivilegeIndicator();
+        SyncQuickThemeRadios();
         SwitchPage(0);
     }
 
@@ -523,7 +591,6 @@ public sealed class MainWindow : Window
         vaultActionLabel = new TextBlock
         {
             Text = I18n.S("连接账号", "Connect Account"),
-            Foreground = Brushes.White,
             FontWeight = FontWeight.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
@@ -531,17 +598,14 @@ public sealed class MainWindow : Window
         vaultActionBtn = new Button
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            Background = UiPalette.Accent,
-            Foreground = Brushes.White,
-            BorderBrush = UiPalette.Accent,
-            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(7),
             Padding = new Thickness(10, 6),
             Cursor = new Cursor(StandardCursorType.Hand),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             Content = vaultActionLabel
         };
-        vaultActionBtn.Classes.Add("primary");
+        UiControls.WithSemiTheme(vaultActionBtn, "SolidButton");
+        vaultActionBtn.Classes.Add("Primary");
         vaultActionBtn.Click += async (_, _) => await PrimaryAccountOrUnlockActionAsync();
 
         privilegeBadgeLabel = new TextBlock
@@ -619,19 +683,19 @@ public sealed class MainWindow : Window
         changeHotkeyLabel = new TextBlock
         {
             Text = I18n.S("修改快捷键 →", "Change shortcut →"),
-            FontSize = 11,
-            Foreground = new SolidColorBrush(Color.Parse("#60A5FA"))
+            FontSize = 11.5
         };
 
         var changeHkBtn = new Button
         {
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
             Padding = new Thickness(0, 2),
+            MinHeight = 20,
+            HorizontalAlignment = HorizontalAlignment.Left,
             Cursor = new Cursor(StandardCursorType.Hand),
             Content = changeHotkeyLabel
         };
-        changeHkBtn.Classes.Add("rail-link");
+        UiControls.WithSemiTheme(changeHkBtn, "BorderlessButton");
+        changeHkBtn.Classes.Add("Primary");
         changeHkBtn.Click += (_, _) => SwitchPage(2);
 
         var bottomCard = new Border
@@ -667,20 +731,9 @@ public sealed class MainWindow : Window
         railGrid.Children.Add(navStack);
         railGrid.Children.Add(bottomCard);
 
-        var railGradient = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-            GradientStops =
-            {
-                new GradientStop(Color.Parse("#0A101E"), 0.0),
-                new GradientStop(Color.Parse("#0F172A"), 1.0)
-            }
-        };
-
         return new Border
         {
-            Background = railGradient,
+            Background = UiPalette.RailBg,
             BorderBrush = UiPalette.RailBorder,
             BorderThickness = new Thickness(0, 0, 1, 0),
             Padding = new Thickness(14, 14),
@@ -688,15 +741,59 @@ public sealed class MainWindow : Window
         };
     }
 
+    private static bool HasInteractiveTopBarAncestor(Control? c)
+    {
+        while (c != null)
+        {
+            if (c is Button or RadioButton) return true;
+            c = c.Parent as Control;
+        }
+        return false;
+    }
+
+    private void SyncQuickThemeRadios()
+    {
+        string mode = (_controller.Preferences.ThemeMode ?? "system").Trim().ToLowerInvariant();
+        _suppressQuickThemeEvent = true;
+        try
+        {
+            _themeLightRadio.IsChecked = mode == "light";
+            _themeDarkRadio.IsChecked = mode == "dark";
+            _themeSystemRadio.IsChecked = mode != "light" && mode != "dark";
+        }
+        finally
+        {
+            _suppressQuickThemeEvent = false;
+        }
+    }
+
+    private void RefreshSettingsThemeCombo()
+    {
+        if (_themeCombo == null) return;
+        _suppressThemeSelectionEvent = true;
+        try
+        {
+            _themeCombo.SelectedIndex = _controller.Preferences.ThemeMode switch
+            {
+                "light" => 1,
+                "dark" => 2,
+                _ => 0
+            };
+        }
+        finally
+        {
+            _suppressThemeSelectionEvent = false;
+        }
+    }
+
     private static Button CreateRailNavButton(string text, string iconData, Action onClick, out TextBlock labelControl)
     {
-        var icon = UiIcons.Create(iconData, 16, Brushes.White);
+        var icon = UiIcons.Create(iconData, 16);
         labelControl = new TextBlock
         {
             Text = text,
             FontSize = 13.5,
             FontWeight = FontWeight.Medium,
-            Foreground = Brushes.White,
             VerticalAlignment = VerticalAlignment.Center
         };
 
@@ -704,11 +801,8 @@ public sealed class MainWindow : Window
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
-            Background = Brushes.Transparent,
-            Foreground = Brushes.White,
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12, 9),
-            BorderThickness = new Thickness(0),
             Cursor = new Cursor(StandardCursorType.Hand),
             Content = new StackPanel
             {
@@ -717,7 +811,8 @@ public sealed class MainWindow : Window
                 Children = { icon, labelControl }
             }
         };
-        btn.Classes.Add("rail-nav");
+        UiControls.WithSemiTheme(btn, "BorderlessButton");
+        btn.Classes.Add("Tertiary");
         btn.Click += (_, _) => onClick();
         return btn;
     }
@@ -742,20 +837,14 @@ public sealed class MainWindow : Window
         toolbar.Children.Add(_vaultMasterHeaderTitle);
         toolbar.Children.Add(_vaultToolbarBtns);
 
-        var segmentedTrack = new Border
+        var segmentedTrack = UiControls.WithSemiTheme(new Border
         {
-            Background = UiPalette.SubtleSurfaceBg,
-            BorderBrush = UiPalette.BorderSubtle,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(9),
-            Padding = new Thickness(3),
             Child = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Spacing = 2,
                 Children = { _filterAllBtn, _filterFavBtn, _filterRulesBtn }
             }
-        };
+        }, "RadioButtonGroupBorder");
 
         var filterRow = new Grid
         {
@@ -795,9 +884,9 @@ public sealed class MainWindow : Window
 
         // Wire Master Events
         _vaultSearchBox.TextChanged += (_, _) => RefreshVaultMasterList();
-        _filterAllBtn.Click += (_, _) => SetFilterCategory(0);
-        _filterFavBtn.Click += (_, _) => SetFilterCategory(1);
-        _filterRulesBtn.Click += (_, _) => SetFilterCategory(2);
+        _filterAllBtn.IsCheckedChanged += (_, _) => { if (!_suppressFilterRadioEvent && _filterAllBtn.IsChecked == true) SetFilterCategory(0); };
+        _filterFavBtn.IsCheckedChanged += (_, _) => { if (!_suppressFilterRadioEvent && _filterFavBtn.IsChecked == true) SetFilterCategory(1); };
+        _filterRulesBtn.IsCheckedChanged += (_, _) => { if (!_suppressFilterRadioEvent && _filterRulesBtn.IsChecked == true) SetFilterCategory(2); };
         _folderFilterCombo.SelectionChanged += (_, _) =>
         {
             if (_suppressFolderFilterEvent) return;
@@ -888,13 +977,13 @@ public sealed class MainWindow : Window
         };
         if (item.DesktopRules.Count > 0)
         {
-            badges.Children.Add(UiControls.Pill(
+            badges.Children.Add(UiControls.SemiTag(
                 I18n.Format("{0} 规则", "{0} rules", item.DesktopRules.Count),
-                UiPalette.EmeraldBg, UiPalette.EmeraldBorder, UiPalette.EmeraldText, 10.5));
+                "Green", 10.5));
         }
         if (item.HasTotp)
         {
-            badges.Children.Add(UiControls.Pill("2FA", UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkSecondary, 10.5));
+            badges.Children.Add(UiControls.SemiTag("2FA", "Grey", 10.5));
         }
 
         var row = new Grid
@@ -1172,14 +1261,12 @@ public sealed class MainWindow : Window
             foreach (var rule in d.DesktopRules)
             {
                 var badgesRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-                badgesRow.Children.Add(UiControls.Pill(
+                badgesRow.Children.Add(UiControls.SemiTag(
                     rule.Platform == DesktopPlatform.Windows ? "Windows" : (rule.Platform == DesktopPlatform.MacOS ? "macOS" : "Linux"),
-                    UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkSecondary, 11));
-                badgesRow.Children.Add(UiControls.Pill(
-                    rule.FieldDisplayName,
-                    UiPalette.EmeraldBg, UiPalette.EmeraldBorder, UiPalette.EmeraldText, 11));
+                    "Grey", 11));
+                badgesRow.Children.Add(UiControls.SemiTag(rule.FieldDisplayName, "Green", 11));
                 if (rule.MatchKind == RuleMatchKind.Regex)
-                    badgesRow.Children.Add(UiControls.Pill(I18n.S("正则", "Regex"), UiPalette.PurpleBg, UiPalette.PurpleBorder, UiPalette.PurpleText, 11));
+                    badgesRow.Children.Add(UiControls.SemiTag(I18n.S("正则", "Regex"), "Purple", 11));
 
                 var editRuleBtn = UiControls.ActionButton(I18n.S("编辑", "Edit"), UiIcons.Edit, padding: new Thickness(10, 4));
                 editRuleBtn.Click += async (_, _) => await OpenRuleEditorForEntryAsync(d.Id!, initialWindow: null, existingRule: rule);
@@ -1632,6 +1719,13 @@ public sealed class MainWindow : Window
             _liveTotpProgressBar.Maximum = snap.PeriodSeconds;
             _liveTotpProgressBar.Value = snap.RemainingSeconds;
             _liveTotpCountdownText.Text = $"{snap.RemainingSeconds}s";
+
+            bool danger = snap.RemainingSeconds <= 5;
+            bool warning = !danger && snap.RemainingSeconds <= 10;
+            _liveTotpProgressBar.Classes.Set("Danger", danger);
+            _liveTotpProgressBar.Classes.Set("Warning", warning);
+            _liveTotpProgressBar.Classes.Set("Primary", !danger && !warning);
+            _liveTotpCodeText.Foreground = danger ? UiPalette.DangerText : (warning ? UiPalette.AmberText : UiPalette.Accent);
         }
         else
         {
@@ -2465,6 +2559,7 @@ public sealed class MainWindow : Window
                 _ => "system"
             };
             _controller.ChangeTheme(mode);
+            SyncQuickThemeRadios();
         };
 
         _autoStartCheck = new ToggleSwitch
@@ -2696,6 +2791,16 @@ public sealed class MainWindow : Window
         // 3. Auto-Type & Server Card
         _tabDelayInput = new NumericUpDown { Minimum = 50, Maximum = 3000, Increment = 20, Width = 150, FormatString = "0" };
         _charIntervalInput = new NumericUpDown { Minimum = 0, Maximum = 50, Increment = 1, Width = 150, FormatString = "0" };
+        _hideQuickAccessOnBlurCheck = new ToggleSwitch();
+        _hideQuickAccessOnBlurCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (_suppressThemeSelectionEvent) return;
+            _controller.Preferences.HideQuickAccessOnBlur = _hideQuickAccessOnBlurCheck.IsChecked == true;
+            _controller.Preferences.Save();
+            _footerStatusText.Text = _controller.Preferences.HideQuickAccessOnBlur
+                ? I18n.S("已开启：快捷填充面板失焦时自动隐藏。", "Enabled: Quick Access auto-hides when unfocused.")
+                : I18n.S("已关闭：快捷填充面板失焦后保持显示（按 Esc 关闭）。", "Disabled: Quick Access stays visible until dismissed with Esc.");
+        };
         _autoSubmitCheck = new ToggleSwitch();
         _copyTotpAfterFillCheck = new ToggleSwitch();
         _serverUrlBox = new TextBox { Watermark = "https://vault.bitwarden.com", Height = 36, CornerRadius = new CornerRadius(8) };
@@ -2780,6 +2885,10 @@ public sealed class MainWindow : Window
                 new TextBlock { Text = I18n.S("Auto-Type 行为与服务器", "Auto-Type Behavior & Server"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 timingGrid,
                 new Border { Height = 1, Background = UiPalette.BorderSubtle },
+                UiControls.SettingToggleRow(
+                    I18n.S("快捷填充面板失焦时自动隐藏", "Auto-Hide Quick Access on Blur"),
+                    I18n.S("点击面板外部或切换到其他窗口时自动关闭悬浮填充面板", "Automatically dismiss the floating Quick Access panel when clicking outside or switching windows"),
+                    _hideQuickAccessOnBlurCheck),
                 UiControls.SettingToggleRow(
                     I18n.S("填充密码后自动发送 Enter 提交登录", "Auto-Submit with Enter"),
                     I18n.S("默认在自动输入密码完毕后紧接按下回车键", "Automatically press Enter after typing password by default"),
@@ -2906,6 +3015,7 @@ public sealed class MainWindow : Window
                 _ => 0
             };
             _autoStartCheck.IsChecked = StartupAndElevationService.IsAutoStartEnabled();
+            _hideQuickAccessOnBlurCheck.IsChecked = p.HideQuickAccessOnBlur;
         }
         finally
         {
@@ -2963,6 +3073,7 @@ public sealed class MainWindow : Window
         p.ClipboardClearSeconds = (int)(_clipboardTtlInput.Value ?? 30);
         p.Delay = (int)(_tabDelayInput.Value ?? 120);
         p.KeyPressIntervalMs = (int)(_charIntervalInput.Value ?? 4);
+        p.HideQuickAccessOnBlur = _hideQuickAccessOnBlurCheck.IsChecked == true;
         p.AutoSubmitEnter = _autoSubmitCheck.IsChecked == true;
         p.CopyTotpAfterAutofill = _copyTotpAfterFillCheck.IsChecked == true;
         p.Save();
@@ -2980,7 +3091,10 @@ public sealed class MainWindow : Window
     {
         UpdateWindowTitle();
 
-        // 1. Update Navigation Rail
+        // 1. Update Navigation Rail & Quick Theme Switcher ToolTips
+        ToolTip.SetTip(_themeLightRadio, I18n.S("亮色模式", "Light Theme"));
+        ToolTip.SetTip(_themeDarkRadio, I18n.S("暗色模式", "Dark Theme"));
+        ToolTip.SetTip(_themeSystemRadio, I18n.S("跟随系统", "Follow System"));
         _navVaultLabel.Text = I18n.S("保管库", "Vault");
         _navCoreLabel.Text = I18n.S("核心管理", "Core CLI");
         _navShortcutsLabel.Text = I18n.S("快捷键", "Shortcuts");
@@ -2999,9 +3113,9 @@ public sealed class MainWindow : Window
         };
         _vaultMasterHeaderTitle.Text = I18n.S("登录条目", "Logins");
         _vaultSearchBox.Watermark = I18n.S("搜索名称、用户名或域名…", "Search name, username, or domain…");
-        _filterAllBtn.Content = new TextBlock { Text = I18n.S("全部", "All"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = _activeFilterCategory == 0 ? Brushes.White : UiPalette.InkSecondary };
-        _filterFavBtn.Content = new TextBlock { Text = I18n.S("★ 收藏", "★ Favorites"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = _activeFilterCategory == 1 ? Brushes.White : UiPalette.InkSecondary };
-        _filterRulesBtn.Content = new TextBlock { Text = I18n.S("已绑规则", "With Rules"), FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = _activeFilterCategory == 2 ? Brushes.White : UiPalette.InkSecondary };
+        _filterAllBtn.Content = I18n.S("全部", "All");
+        _filterFavBtn.Content = I18n.S("★ 收藏", "★ Favorites");
+        _filterRulesBtn.Content = I18n.S("已绑规则", "With Rules");
         RefreshFolderFilterItems();
         _newEntryBtn = UiControls.ActionButton(I18n.S("新建", "New"), UiIcons.Plus, primary: true, padding: new Thickness(12, 6));
         _newEntryBtn.Click += async (_, _) => await OpenEntryEditorAsync(existing: null);
@@ -3148,14 +3262,25 @@ public sealed class MainWindow : Window
         _shortcutsPage.IsVisible = index == 2;
         _settingsPage.IsVisible = index == 3;
 
-        _navVaultBtn.Classes.Set("active", index == 0);
-        _navCoreBtn.Classes.Set("active", index == 1);
-        _navShortcutsBtn.Classes.Set("active", index == 2);
-        _navSettingsBtn.Classes.Set("active", index == 3);
-        _navVaultBtn.Background = index == 0 ? UiPalette.RailActiveBg : Brushes.Transparent;
-        _navCoreBtn.Background = index == 1 ? UiPalette.RailActiveBg : Brushes.Transparent;
-        _navShortcutsBtn.Background = index == 2 ? UiPalette.RailActiveBg : Brushes.Transparent;
-        _navSettingsBtn.Background = index == 3 ? UiPalette.RailActiveBg : Brushes.Transparent;
+        static void SetRailNavActive(Button btn, TextBlock label, bool active)
+        {
+            if (active)
+            {
+                btn.ClearValue(StyledElement.ThemeProperty);
+            }
+            else
+            {
+                UiControls.WithSemiTheme(btn, "BorderlessButton");
+            }
+            btn.Classes.Set("Primary", active);
+            btn.Classes.Set("Tertiary", !active);
+            label.FontWeight = active ? FontWeight.SemiBold : FontWeight.Medium;
+        }
+
+        SetRailNavActive(_navVaultBtn, _navVaultLabel, index == 0);
+        SetRailNavActive(_navCoreBtn, _navCoreLabel, index == 1);
+        SetRailNavActive(_navShortcutsBtn, _navShortcutsLabel, index == 2);
+        SetRailNavActive(_navSettingsBtn, _navSettingsLabel, index == 3);
 
         _topBarBreadcrumb.Text = index switch
         {
@@ -3282,35 +3407,30 @@ public sealed class MainWindow : Window
         var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
         cancelBtn.Click += (_, _) => dlg.Close(false);
 
-        var confirmBtn = UiControls.ActionButton(I18n.S("回收站", "Trash"), UiIcons.Trash, danger: true);
+        var confirmBtn = UiControls.ActionButton(I18n.S("回收站", "Trash"), UiIcons.Trash, primary: true, danger: true);
         confirmBtn.Click += (_, _) => dlg.Close(true);
 
-        dlg.Content = new Border
+        var footer = new StackPanel
         {
-            Padding = new Thickness(20),
-            Child = new StackPanel
-            {
-                Spacing = 14,
-                Children =
-                {
-                    new TextBlock { Text = dlg.Title, FontSize = 16.5, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                    new TextBlock
-                    {
-                        Text = I18n.Format("确定要将「{0}」移至 Bitwarden 回收站吗？", "Are you sure you want to move '{0}' to the Bitwarden trash?", summary.Name),
-                        FontSize = 13,
-                        Foreground = UiPalette.InkSecondary,
-                        TextWrapping = TextWrapping.Wrap
-                    },
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        Spacing = 8,
-                        Children = { cancelBtn, confirmBtn }
-                    }
-                }
-            }
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Children = { cancelBtn, confirmBtn }
         };
+
+        dlg.Content = UiControls.WrapImmersiveDialogChrome(
+            dlg,
+            dlg.Title,
+            subtitle: null,
+            body: new TextBlock
+            {
+                Text = I18n.Format("确定要将「{0}」移至 Bitwarden 回收站吗？", "Are you sure you want to move '{0}' to the Bitwarden trash?", summary.Name),
+                FontSize = 13,
+                Foreground = UiPalette.InkSecondary,
+                TextWrapping = TextWrapping.Wrap
+            },
+            footer: footer,
+            onClose: () => dlg.Close(false));
         dlg.KeyDown += (_, e) => { if (e.Key == Key.Escape) dlg.Close(false); };
 
         _activeSensitiveDialog = dlg;
@@ -3324,30 +3444,35 @@ public sealed class MainWindow : Window
         }
     }
 
+    private static RadioButton CreateFilterRadio(string label, bool isChecked)
+    {
+        var rb = new RadioButton
+        {
+            Content = label,
+            GroupName = "VaultFilter",
+            IsChecked = isChecked,
+            FontSize = 12,
+            Padding = new Thickness(9, 4)
+        };
+        UiControls.WithSemiTheme(rb, "ButtonRadioButton");
+        rb.Classes.Add("Small");
+        return rb;
+    }
+
     private void SetFilterCategory(int category)
     {
         _activeFilterCategory = category;
-        void StyleBtn(Button b, bool active, string label)
+        _suppressFilterRadioEvent = true;
+        try
         {
-            b.Classes.Remove("primary");
-            b.Classes.Remove("neutral");
-            b.Classes.Add("seg-btn");
-            b.Classes.Set("active", active);
-            b.BorderThickness = new Thickness(0);
-            b.CornerRadius = new CornerRadius(6);
-            b.Background = active ? UiPalette.Accent : Brushes.Transparent;
-            b.Content = new TextBlock
-            {
-                Text = label,
-                Foreground = active ? Brushes.White : UiPalette.InkSecondary,
-                FontWeight = active ? FontWeight.SemiBold : FontWeight.Medium,
-                FontSize = 11.5
-            };
+            _filterAllBtn.IsChecked = category == 0;
+            _filterFavBtn.IsChecked = category == 1;
+            _filterRulesBtn.IsChecked = category == 2;
         }
-
-        StyleBtn(_filterAllBtn, category == 0, I18n.S("全部", "All"));
-        StyleBtn(_filterFavBtn, category == 1, I18n.S("★ 收藏", "★ Favorites"));
-        StyleBtn(_filterRulesBtn, category == 2, I18n.S("已绑规则", "With Rules"));
+        finally
+        {
+            _suppressFilterRadioEvent = false;
+        }
         RefreshVaultMasterList();
     }
 
@@ -3409,9 +3534,9 @@ public sealed class MainWindow : Window
         if (StartupAndElevationService.IsRunningAsAdministrator)
         {
             _railPrivilegeBadgeLabel.Text = I18n.S("管理员模式", "Administrator");
-            _railPrivilegeBadgeLabel.Foreground = new SolidColorBrush(Color.Parse("#FDE68A"));
-            _railPrivilegeBadgeBtn.Background = new SolidColorBrush(Color.Parse("#451A03"));
-            _railPrivilegeBadgeBtn.BorderBrush = new SolidColorBrush(Color.Parse("#B45309"));
+            _railPrivilegeBadgeLabel.Foreground = UiPalette.AmberText;
+            _railPrivilegeBadgeBtn.Background = UiPalette.AmberBg;
+            _railPrivilegeBadgeBtn.BorderBrush = UiPalette.AmberBorder;
             _railPrivilegeBadgeBtn.Cursor = Cursor.Default;
             _railPrivilegeBadgeBtn.IsVisible = true;
             ToolTip.SetTip(_railPrivilegeBadgeBtn, I18n.S(
@@ -3426,9 +3551,9 @@ public sealed class MainWindow : Window
             _railPrivilegeBadgeLabel.Text = trusted
                 ? I18n.S("辅助功能已授权", "Accessibility Ready")
                 : I18n.S("点击授权辅助功能", "Grant Accessibility");
-            _railPrivilegeBadgeLabel.Foreground = new SolidColorBrush(Color.Parse(trusted ? "#86EFAC" : "#FCA5A5"));
-            _railPrivilegeBadgeBtn.Background = new SolidColorBrush(Color.Parse(trusted ? "#052E16" : "#450A0A"));
-            _railPrivilegeBadgeBtn.BorderBrush = new SolidColorBrush(Color.Parse(trusted ? "#166534" : "#991B1B"));
+            _railPrivilegeBadgeLabel.Foreground = trusted ? UiPalette.EmeraldText : UiPalette.DangerText;
+            _railPrivilegeBadgeBtn.Background = trusted ? UiPalette.EmeraldBg : UiPalette.DangerBg;
+            _railPrivilegeBadgeBtn.BorderBrush = trusted ? UiPalette.EmeraldBorder : UiPalette.DangerBorder;
             _railPrivilegeBadgeBtn.Cursor = trusted ? Cursor.Default : new Cursor(StandardCursorType.Hand);
             _railPrivilegeBadgeBtn.IsVisible = true;
             ToolTip.SetTip(_railPrivilegeBadgeBtn, trusted

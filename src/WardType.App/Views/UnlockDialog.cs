@@ -78,13 +78,7 @@ public sealed class UnlockDialog : Window
             }
         };
 
-        _secretBox = new TextBox
-        {
-            PasswordChar = '●',
-            Height = 38,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            CornerRadius = new CornerRadius(8)
-        };
+        _secretBox = UiControls.PasswordBox(I18n.S("输入密码…", "Enter secret…"), height: 38);
 
         _errorText = new TextBlock
         {
@@ -153,15 +147,17 @@ public sealed class UnlockDialog : Window
         footer.Children.Add(cancelBtn);
         footer.Children.Add(_submitBtn);
 
-        Content = new Border
-        {
-            Padding = new Thickness(24),
-            Child = new StackPanel
+        Content = UiControls.WrapImmersiveDialogChrome(
+            this,
+            Title,
+            subtitle: null,
+            body: new StackPanel
             {
-                Spacing = 16,
-                Children = { headerRow, _secretBox, _errorText, footer }
-            }
-        };
+                Spacing = 14,
+                Children = { headerRow, _secretBox, _errorText }
+            },
+            footer: footer,
+            onClose: () => Close(false));
 
         _secretBox.KeyDown += async (_, e) =>
         {
@@ -285,8 +281,8 @@ public sealed class SetPinDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = UiPalette.CardBg;
 
-        var pin1 = new TextBox { PasswordChar = '●', Watermark = I18n.S("输入至少 4 位快捷 PIN", "At least 4 characters"), Height = 36, CornerRadius = new CornerRadius(8) };
-        var pin2 = new TextBox { PasswordChar = '●', Watermark = I18n.S("再次输入确认 PIN", "Confirm PIN"), Height = 36, CornerRadius = new CornerRadius(8) };
+        var pin1 = UiControls.PasswordBox(I18n.S("输入至少 4 位快捷 PIN", "At least 4 characters"));
+        var pin2 = UiControls.PasswordBox(I18n.S("再次输入确认 PIN", "Confirm PIN"));
         var err = new TextBlock { Foreground = UiPalette.DangerText, FontSize = 12, IsVisible = false, TextWrapping = TextWrapping.Wrap };
 
         var cancel = UiControls.ActionButton(I18n.S("取消", "Cancel"));
@@ -317,46 +313,32 @@ public sealed class SetPinDialog : Window
         pin2.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; TryCommit(); } };
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(false); };
 
-        Content = new Border
+        var pinFooter = new StackPanel
         {
-            Padding = new Thickness(24),
-            Child = new StackPanel
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Children = { cancel, save }
+        };
+
+        Content = UiControls.WrapImmersiveDialogChrome(
+            this,
+            I18n.S("启用本地快捷 PIN 解锁", "Enable Local Quick PIN Unlock"),
+            I18n.S(
+                "使用 PBKDF2-SHA256 与系统凭据保护加密当前解锁会话。闲置锁定后无需反复输入冗长主密码，连续输错 3 次自动销毁。",
+                "Encrypts the active session with PBKDF2-SHA256 + OS DPAPI. Automatically wiped after 3 failed attempts."),
+            body: new StackPanel
             {
-                Spacing = 12,
+                Spacing = 10,
                 Children =
                 {
-                    new TextBlock
-                    {
-                        Text = I18n.S("启用本地快捷 PIN 解锁", "Enable Local Quick PIN Unlock"),
-                        FontSize = 16,
-                        FontWeight = FontWeight.Bold,
-                        Foreground = UiPalette.InkPrimary
-                    },
-                    new TextBlock
-                    {
-                        Text = I18n.S(
-                            "使用 PBKDF2-SHA256 与系统凭据保护加密当前解锁会话。闲置锁定后无需反复输入冗长主密码，连续输错 3 次自动销毁。",
-                            "Encrypts the active session with PBKDF2-SHA256 + OS DPAPI. Automatically wiped after 3 failed attempts."),
-                        FontSize = 12,
-                        Foreground = UiPalette.InkMuted,
-                        TextWrapping = TextWrapping.Wrap
-                    },
-                    UiControls.SectionLabel(I18n.S("设置 PIN", "New PIN")),
-                    pin1,
-                    UiControls.SectionLabel(I18n.S("确认 PIN", "Confirm PIN")),
-                    pin2,
-                    err,
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        Spacing = 8,
-                        Margin = new Thickness(0, 6, 0, 0),
-                        Children = { cancel, save }
-                    }
+                    new StackPanel { Children = { UiControls.SectionLabel(I18n.S("设置 PIN", "New PIN")), pin1 } },
+                    new StackPanel { Children = { UiControls.SectionLabel(I18n.S("确认 PIN", "Confirm PIN")), pin2 } },
+                    err
                 }
-            }
-        };
+            },
+            footer: pinFooter,
+            onClose: () => Close(false));
 
         Opened += (_, _) => pin1.Focus();
     }

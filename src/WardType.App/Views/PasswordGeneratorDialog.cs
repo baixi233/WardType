@@ -61,10 +61,13 @@ public sealed class PasswordGeneratorDialog : Window
         };
 
         _passwordModeRadio = new RadioButton { Content = I18n.S("随机密码", "Password"), IsChecked = true, GroupName = "GenMode" };
+        UiControls.WithSemiTheme(_passwordModeRadio, "ButtonRadioButton");
         _passphraseModeRadio = new RadioButton { Content = I18n.S("随机短语 (Passphrase)", "Passphrase"), GroupName = "GenMode" };
+        UiControls.WithSemiTheme(_passphraseModeRadio, "ButtonRadioButton");
 
         // Password options
         _lengthSlider = new Slider { Minimum = 8, Maximum = 64, Value = 20, VerticalAlignment = VerticalAlignment.Center };
+        _lengthSlider.Classes.Add("ToolTip");
         _lengthLabel = new TextBlock { Text = "20", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Width = 30 };
         _upperCheck = new CheckBox { Content = "A-Z", IsChecked = true };
         _lowerCheck = new CheckBox { Content = "a-z", IsChecked = true };
@@ -92,6 +95,7 @@ public sealed class PasswordGeneratorDialog : Window
 
         // Passphrase options
         _wordCountSlider = new Slider { Minimum = 3, Maximum = 10, Value = 5, VerticalAlignment = VerticalAlignment.Center };
+        _wordCountSlider.Classes.Add("ToolTip");
         _wordCountLabel = new TextBlock { Text = "5", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Width = 30 };
         _separatorBox = new TextBox { Text = "-", Width = 60, MaxLength = 3, Height = 32, CornerRadius = new CornerRadius(7) };
         _capitalizeCheck = new CheckBox { Content = I18n.S("首字母大写", "Capitalize"), IsChecked = true };
@@ -190,51 +194,42 @@ public sealed class PasswordGeneratorDialog : Window
         WireUpdates();
         Regenerate();
 
-        Content = new Border
+        var modeSegment = UiControls.WithSemiTheme(new Border
         {
-            Padding = new Thickness(20),
+            HorizontalAlignment = HorizontalAlignment.Left,
             Child = new StackPanel
             {
-                Spacing = 14,
+                Orientation = Orientation.Horizontal,
+                Children = { _passwordModeRadio, _passphraseModeRadio }
+            }
+        }, "RadioButtonGroupBorder");
+
+        var genFooter = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Children = { regenBtn, copyOnlyBtn, copyBtn }
+        };
+
+        Content = UiControls.WrapImmersiveDialogChrome(
+            this,
+            Title,
+            I18n.S("密码学随机生成强密码或高熵短语（支持一键安全复制）。", "Generate cryptographically random passwords or passphrases with secure copy."),
+            body: UiControls.Card(new StackPanel
+            {
+                Spacing = 12,
                 Children =
                 {
-                    new StackPanel
-                    {
-                        Spacing = 3,
-                        Children =
-                        {
-                            new TextBlock { Text = Title, FontSize = 18, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                            new TextBlock
-                            {
-                                Text = I18n.S("密码学随机生成强密码或高熵短语（支持一键安全复制）。", "Generate cryptographically random passwords or passphrases with secure copy."),
-                                FontSize = 12.5,
-                                Foreground = UiPalette.InkMuted
-                            }
-                        }
-                    },
-                    UiControls.Card(new StackPanel
-                    {
-                        Spacing = 12,
-                        Children =
-                        {
-                            _outputBox,
-                            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { _passwordModeRadio, _passphraseModeRadio } },
-                            new Border { Height = 1, Background = UiPalette.BorderSubtle },
-                            _passwordOptionsPanel,
-                            _passphraseOptionsPanel,
-                            _statusLabel
-                        }
-                    }),
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        Spacing = 8,
-                        Children = { regenBtn, copyOnlyBtn, copyBtn }
-                    }
+                    _outputBox,
+                    modeSegment,
+                    new Border { Height = 1, Background = UiPalette.BorderSubtle },
+                    _passwordOptionsPanel,
+                    _passphraseOptionsPanel,
+                    _statusLabel
                 }
-            }
-        };
+            }),
+            footer: genFooter);
 
         KeyDown += (_, e) =>
         {
