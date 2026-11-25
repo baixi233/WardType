@@ -31,6 +31,7 @@ public sealed class AccountLoginDialog : Window
     private readonly TextBox _clientSecretBox;
 
     private readonly StackPanel _emailFieldsPanel;
+    private readonly StackPanel _totpFieldsPanel;
     private readonly TextBox _emailBox;
     private readonly TextBox _totpCodeBox;
 
@@ -67,15 +68,6 @@ public sealed class AccountLoginDialog : Window
         var usBtn = UiControls.ActionButton(I18n.S("官方美国云 (US)", "Official US"), padding: new Thickness(10, 4));
         var euBtn = UiControls.ActionButton(I18n.S("官方欧洲云 (EU)", "Official EU"), padding: new Thickness(10, 4));
         var selfBtn = UiControls.ActionButton(I18n.S("自建 Vaultwarden", "Self-Hosted"), padding: new Thickness(10, 4));
-        usBtn.Click += (_, _) => _serverBox.Text = "https://vault.bitwarden.com";
-        euBtn.Click += (_, _) => _serverBox.Text = "https://vault.bitwarden.eu";
-        selfBtn.Click += (_, _) =>
-        {
-            if (_serverBox.Text?.Contains("bitwarden.", StringComparison.OrdinalIgnoreCase) == true)
-                _serverBox.Text = "https://";
-            _serverBox.Focus();
-            _serverBox.CaretIndex = (_serverBox.Text ?? string.Empty).Length;
-        };
 
         bool startInApiKey = saved == null || saved.Mode == AccountLoginMode.ApiKey;
         _apiKeyModeRadio = new RadioButton
@@ -154,7 +146,16 @@ public sealed class AccountLoginDialog : Window
             IsVisible = !startInApiKey,
             Children =
             {
-                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("账号邮箱 *", "Email Address *")), _emailBox } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("账号邮箱 *", "Email Address *")), _emailBox } }
+            }
+        };
+
+        _totpFieldsPanel = new StackPanel
+        {
+            Spacing = 10,
+            IsVisible = !startInApiKey,
+            Children =
+            {
                 new StackPanel { Children = { UiControls.SectionLabel(I18n.S("两步验证码 (TOTP，未开启请留空)", "2FA TOTP Code (Optional)")), _totpCodeBox } }
             }
         };
@@ -199,12 +200,46 @@ public sealed class AccountLoginDialog : Window
         _connectBtn = UiControls.ActionButton(I18n.S("连接并解锁", "Connect & Unlock"), UiIcons.Unlock, primary: true);
         _connectBtn.Click += async (_, _) => await SubmitConnectAsync();
 
+        void ApplyAuthMode(bool apiKeyMode)
+        {
+            _apiKeyModeRadio.IsChecked = apiKeyMode;
+            _passwordModeRadio.IsChecked = !apiKeyMode;
+            _apiKeyFieldsPanel.IsVisible = apiKeyMode;
+            _emailFieldsPanel.IsVisible = !apiKeyMode;
+            _totpFieldsPanel.IsVisible = !apiKeyMode;
+            _errorText.IsVisible = false;
+        }
+
+        usBtn.Click += (_, _) =>
+        {
+            _serverBox.Text = "https://vault.bitwarden.com";
+            if (string.IsNullOrWhiteSpace(_emailBox.Text))
+                ApplyAuthMode(apiKeyMode: true);
+        };
+        euBtn.Click += (_, _) =>
+        {
+            _serverBox.Text = "https://vault.bitwarden.eu";
+            if (string.IsNullOrWhiteSpace(_emailBox.Text))
+                ApplyAuthMode(apiKeyMode: true);
+        };
+        selfBtn.Click += (_, _) =>
+        {
+            if (_serverBox.Text?.Contains("bitwarden.", StringComparison.OrdinalIgnoreCase) == true)
+                _serverBox.Text = "https://";
+            ApplyAuthMode(apiKeyMode: false);
+            _serverBox.Focus();
+            _serverBox.CaretIndex = (_serverBox.Text ?? string.Empty).Length;
+        };
+
         _apiKeyModeRadio.IsCheckedChanged += (_, _) =>
         {
-            bool apiMode = _apiKeyModeRadio.IsChecked == true;
-            _apiKeyFieldsPanel.IsVisible = apiMode;
-            _emailFieldsPanel.IsVisible = !apiMode;
-            _errorText.IsVisible = false;
+            if (_apiKeyModeRadio.IsChecked == true)
+                ApplyAuthMode(apiKeyMode: true);
+        };
+        _passwordModeRadio.IsCheckedChanged += (_, _) =>
+        {
+            if (_passwordModeRadio.IsChecked == true)
+                ApplyAuthMode(apiKeyMode: false);
         };
 
         var footerGrid = new Grid
@@ -253,6 +288,7 @@ public sealed class AccountLoginDialog : Window
                         _masterPasswordBox
                     }
                 },
+                _totpFieldsPanel,
                 _saveEncryptedCheck,
                 _errorText
             }
@@ -269,6 +305,14 @@ public sealed class AccountLoginDialog : Window
             onClose: () => Close(false));
 
         _masterPasswordBox.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await SubmitConnectAsync();
+            }
+        };
+        _totpCodeBox.KeyDown += async (_, e) =>
         {
             if (e.Key == Key.Enter)
             {

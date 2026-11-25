@@ -250,6 +250,21 @@ public sealed class CandidateRankerAndSecurityTests
             Assert.Equal("super_secret_api_key_token", loaded.ClientSecret);
             Assert.Equal("MyStrongMasterPassword!2026", loaded.MasterPassword);
 
+            // Also verify identity-only persistence (empty MasterPassword, as used by ConnectAndUnlockWithFormAsync)
+            store.Save(new SavedAccountCredentials
+            {
+                Mode = AccountLoginMode.Password,
+                Server = "https://vault.example.com",
+                Email = "alice@example.com",
+                MasterPassword = string.Empty
+            });
+            var loadedIdentityOnly = store.TryLoad();
+            Assert.NotNull(loadedIdentityOnly);
+            Assert.Equal(AccountLoginMode.Password, loadedIdentityOnly!.Mode);
+            Assert.Equal("https://vault.example.com", loadedIdentityOnly.Server);
+            Assert.Equal("alice@example.com", loadedIdentityOnly.Email);
+            Assert.Equal(string.Empty, loadedIdentityOnly.MasterPassword);
+
             store.Clear();
             Assert.False(store.HasSavedCredentials);
         }

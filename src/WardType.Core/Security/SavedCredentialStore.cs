@@ -54,8 +54,12 @@ public sealed class SavedCredentialStore
     public void Save(SavedAccountCredentials credentials)
     {
         ArgumentNullException.ThrowIfNull(credentials);
-        if (string.IsNullOrEmpty(credentials.MasterPassword))
-            throw new ArgumentException("主密码不能为空。", nameof(credentials));
+        if (string.IsNullOrWhiteSpace(credentials.Server))
+            throw new ArgumentException("服务器地址不能为空。", nameof(credentials));
+        if (credentials.Mode == AccountLoginMode.ApiKey && string.IsNullOrWhiteSpace(credentials.ClientId))
+            throw new ArgumentException("Client ID 不能为空。", nameof(credentials));
+        if (credentials.Mode == AccountLoginMode.Password && string.IsNullOrWhiteSpace(credentials.Email))
+            throw new ArgumentException("账号邮箱不能为空。", nameof(credentials));
 
         byte[] dek = RandomNumberGenerator.GetBytes(32);
         byte[] nonce = RandomNumberGenerator.GetBytes(12);
