@@ -72,6 +72,15 @@ public sealed class UiHeadlessRenderTests
         {
             Directory.CreateDirectory(previewDir);
             frame.Save(Path.Combine(previewDir, "preview-main-vault.png"));
+
+            // Also render Settings page in ja-JP to visually verify long Japanese labels do not overflow
+            WardType.Core.Localization.I18n.Configure(WardType.Core.Localization.I18n.JaJpCode, forceNotify: true);
+            mainWin.SwitchPage(3);
+            Dispatcher.UIThread.RunJobs();
+            mainWin.CaptureRenderedFrame()?.Save(Path.Combine(previewDir, "preview-settings-ja.png"));
+            WardType.Core.Localization.I18n.Configure(WardType.Core.Localization.I18n.ZhCnCode, forceNotify: true);
+            mainWin.SwitchPage(0);
+            Dispatcher.UIThread.RunJobs();
         }
 
         // Render RuleEditorDialog with pre-captured target window

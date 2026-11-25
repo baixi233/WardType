@@ -1814,6 +1814,7 @@ public sealed class MainWindow : Window
     {
         var viewer = new ScrollViewer
         {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             Padding = new Thickness(28, 22)
         };
         PopulateCoreManagerPage(viewer);
@@ -1972,8 +1973,8 @@ public sealed class MainWindow : Window
 
         viewer.Content = new StackPanel
         {
-            MaxWidth = 760,
-            HorizontalAlignment = HorizontalAlignment.Left,
+            MaxWidth = 840,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Spacing = 18,
             Children =
             {
@@ -2116,6 +2117,7 @@ public sealed class MainWindow : Window
     {
         var viewer = new ScrollViewer
         {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             Padding = new Thickness(28, 22)
         };
         PopulateShortcutsPage(viewer);
@@ -2533,6 +2535,7 @@ public sealed class MainWindow : Window
     {
         var viewer = new ScrollViewer
         {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             Padding = new Thickness(28, 22)
         };
         PopulateSettingsPage(viewer);
@@ -2544,7 +2547,7 @@ public sealed class MainWindow : Window
         // 0. Interface Language & Single-Language Pack Card
         _languageCombo = new ComboBox
         {
-            MinWidth = 280,
+            MinWidth = 180,
             Height = 36,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
@@ -2838,7 +2841,7 @@ public sealed class MainWindow : Window
 
         var lockGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("1.15*,12,1*,12,0.75*"),
+            ColumnDefinitions = new ColumnDefinitions("1.35*,12,1*,12,0.7*"),
             Children =
             {
                 new StackPanel { Children = { UiControls.SectionLabel(I18n.S("自动锁定策略", "Auto-Lock Policy")), _autoLockCombo } },
@@ -2849,14 +2852,41 @@ public sealed class MainWindow : Window
         Grid.SetColumn((Control)lockGrid.Children[1], 2);
         Grid.SetColumn((Control)lockGrid.Children[2], 4);
 
+        static Grid BuildSettingActionRow(TextBlock statusLabel, params Control[] actionButtons)
+        {
+            statusLabel.TextWrapping = TextWrapping.Wrap;
+            statusLabel.VerticalAlignment = VerticalAlignment.Center;
+
+            var btnWrap = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            foreach (var btn in actionButtons)
+            {
+                btn.Margin = new Thickness(0, 2, 8, 2);
+                btnWrap.Children.Add(btn);
+            }
+
+            var row = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,14,Auto")
+            };
+            Grid.SetColumn(statusLabel, 0);
+            Grid.SetColumn(btnWrap, 2);
+            row.Children.Add(statusLabel);
+            row.Children.Add(btnWrap);
+            return row;
+        }
+
         var securityCard = UiControls.Card(new StackPanel
         {
             Spacing = 12,
             Children =
             {
                 new TextBlock { Text = I18n.S("账号凭据、快捷解锁与安全防护", "Account Credentials, Quick Unlock & Security"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _savedCredStatusLabel, editCredFormBtn, _clearSavedCredBtn } },
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _pinStatusLabel, _setPinBtn, _clearPinBtn } },
+                BuildSettingActionRow(_savedCredStatusLabel, editCredFormBtn, _clearSavedCredBtn),
+                BuildSettingActionRow(_pinStatusLabel, _setPinBtn, _clearPinBtn),
                 lockGrid
             }
         });
@@ -2944,10 +2974,12 @@ public sealed class MainWindow : Window
         };
         Grid.SetColumn((Control)timingGrid.Children[1], 2);
 
-        var utilityRow = new StackPanel
+        elevateSelfBtn.Margin = new Thickness(0, 0, 8, 6);
+        macAccessibilityBtn.Margin = new Thickness(0, 0, 8, 6);
+        copyDiagBtn.Margin = new Thickness(0, 0, 8, 6);
+        var utilityRow = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 10,
             Children = { elevateSelfBtn, macAccessibilityBtn, copyDiagBtn }
         };
 
@@ -2993,8 +3025,8 @@ public sealed class MainWindow : Window
 
         viewer.Content = new StackPanel
         {
-            MaxWidth = 760,
-            HorizontalAlignment = HorizontalAlignment.Left,
+            MaxWidth = 840,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Spacing = 18,
             Children =
             {
@@ -3327,7 +3359,7 @@ public sealed class MainWindow : Window
         }
     }
 
-    private void SwitchPage(int index)
+    public void SwitchPage(int index)
     {
         if (_activePageIndex != index && _recordingShortcutActionId != null)
         {

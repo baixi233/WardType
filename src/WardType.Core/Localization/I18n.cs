@@ -983,6 +983,39 @@ public static class I18n
         Seed("检测到当前处于 macOS 安全输入模式（Secure Input，常见于系统密码框或开启安全键盘输入的终端），系统已屏蔽模拟按键，请使用安全复制粘贴。",
             "macOS Secure Event Input is active (e.g., system password prompt or Terminal Secure Keyboard Entry), which blocks simulated keystrokes. Use ephemeral Copy Password instead.",
             "macOS のセキュア入力モード（Secure Input）が有効なためキー送信がブロックされています。安全コピーをご利用ください。");
+
+        // Startup Loading, Theme Switcher, Lock/Unlock Policy, Blur-Hide & Sync Refresh
+        Seed("亮色模式", "Light Theme", "ライトテーマ");
+        Seed("暗色模式", "Dark Theme", "ダークテーマ");
+        Seed("跟随系统", "Follow System", "システムに従う");
+        Seed("正在加载保管库数据…", "Loading Vault Data…", "保管庫データを読み込み中…");
+        Seed("正在加载数据…", "Loading Vault…", "データを読み込み中…");
+        Seed("加载中…", "Loading…", "読み込み中…");
+        Seed("正在检测核心与加密会话", "Checking CLI & session", "CLI とセッションを確認中");
+        Seed("正在检测 Bitwarden 核心与登录会话…", "Checking Bitwarden CLI and vault session…", "Bitwarden CLI とログイン状態を確認中…");
+        Seed("正在检测核心并加载本地保管库会话，请稍候…", "Checking CLI core and restoring vault session, please wait…", "CLI と保管庫セッションを確認しています。しばらくお待ちください…");
+        Seed("核心就绪。请点击「连接账号」登录 Bitwarden / Vaultwarden。", "CLI ready. Click 'Connect Account' to sign in to Bitwarden / Vaultwarden.", "CLI 準備完了。「アカウント接続」をクリックしてログインしてください。");
+        Seed("账号已连接，请输入快捷 PIN 或主密码解锁保管库。", "Account connected. Enter Quick PIN or Master Password to unlock.", "アカウント接続済み。クイック PIN またはマスターパスワードを入力してロック解除してください。");
+        Seed("账号已连接，请输入主密码解锁保管库。", "Account connected. Enter your Master Password to unlock.", "アカウント接続済み。マスターパスワードを入力してロック解除してください。");
+        Seed("快捷 PIN 与自动锁定：请先登录 Bitwarden 账号", "Quick PIN & Auto-Lock: Sign in to enable", "クイック PIN・自動ロック: アカウントにログインすると有効になります");
+        Seed("快捷 PIN：未设置（解锁时输入服务端主密码）", "Quick PIN: Not set (Master Password required to unlock)", "クイック PIN: 未設定（解除時にマスターパスワードを入力）");
+        Seed("快捷填充面板失焦时自动隐藏", "Auto-Hide Quick Access on Blur", "フォーカス喪失時にクイック入力を自動で隠す");
+        Seed("点击面板外部或切换到其他窗口时自动关闭悬浮填充面板", "Automatically dismiss the floating Quick Access panel when clicking outside or switching windows", "パネル外をクリックするか他ウィンドウへ切り替えると自動で閉じます");
+        Seed("已开启：快捷填充面板失焦时自动隐藏。", "Enabled: Quick Access auto-hides when unfocused.", "有効化: フォーカス喪失時にクイック入力パネルを自動で閉じます。");
+        Seed("已关闭：快捷填充面板失焦后保持显示（按 Esc 关闭）。", "Disabled: Quick Access stays visible until dismissed with Esc.", "無効化: Esc で閉じるまでクイック入力パネルを表示し続けます。");
+        Seed("开机自动启动", "Launch at Windows Startup", "Windows 起動時に自動起動");
+        Seed("登录系统后静默最小化到系统托盘，不打扰桌面", "Start minimized to the system tray automatically", "サインイン後にタスクトレイへ静かに最小化して起動します");
+        Seed("填充密码后自动发送 Enter 提交登录", "Auto-Submit with Enter", "パスワード入力後に自動で Enter を送信");
+        Seed("默认在自动输入密码完毕后紧接按下回车键", "Automatically press Enter after typing password by default", "デフォルトでパスワード入力完了後に自動で Enter キーを押します");
+        Seed("自动填充后接力复制 2FA 验证码 (TOTP)", "Copy TOTP After Autofill", "自動入力後に 2FA コード (TOTP) をコピー");
+        Seed("若登录条目包含两步验证，填充后自动安全复制动态码", "Automatically copy live TOTP code to clipboard for 2FA entries", "2FA 付きの項目では自動入力後にワンタイムコードを自動で安全コピーします");
+        Seed("检测到保管库已同步，该条目内容在远端已有更新。", "Vault sync detected newer remote changes for this item.", "保管庫の同期により、この項目の最新データが検出されました。");
+        Seed("载入最新数据", "Load Latest", "最新データを読み込む");
+        Seed("加密记住服务器与账号连接信息到本机（重新登录时免重复填写；解锁保管库仍需输入主密码或快捷 PIN）",
+            "Remember encrypted server & account details locally (unlocking still requires Master Password or Quick PIN)",
+            "サーバーとアカウント接続情報を暗号化して保存（ロック解除時は引き続きマスターパスワードまたは PIN が必要）");
+        Seed("尚未登录 Bitwarden 账号", "Not Signed In to Bitwarden", "Bitwarden アカウントに未ログイン");
+        Seed("输入密码…", "Enter secret…", "パスワードを入力…");
     }
 
     private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>
