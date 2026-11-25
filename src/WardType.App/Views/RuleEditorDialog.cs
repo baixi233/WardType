@@ -265,6 +265,13 @@ public sealed class RuleEditorDialog : Window
             if (idx == 1) _customSequenceBox.Text = "{USERNAME}{TAB}{PASSWORD}{ENTER}";
             else if (idx == 2) _customSequenceBox.Text = "{USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER}";
             else if (idx == 3) _customSequenceBox.Text = "{PASSWORD}{ENTER}";
+            else if (idx == 4)
+            {
+                if (string.IsNullOrWhiteSpace(_customSequenceBox.Text))
+                    _customSequenceBox.Text = "{USERNAME}{TAB}{PASSWORD}";
+                _customSequenceBox.Focus();
+                _customSequenceBox.SelectAll();
+            }
             UpdatePreview();
         };
         _customSequenceBox.TextChanged += (_, _) => UpdatePreview();
@@ -618,7 +625,8 @@ public sealed class RuleEditorDialog : Window
             SetMatchBadge(I18n.S("序列语法有误", "Invalid Sequence"), UiPalette.DangerBg, UiPalette.DangerBorder, UiPalette.DangerText);
             _validationErrorText.Text = seqErr ?? I18n.S("自定义填充序列无效。", "Invalid custom keystroke sequence.");
             _validationErrorText.IsVisible = true;
-            _generatedUriBox.Text = string.Empty;
+            // Preserve the base desktop rule URI preview while the user edits an incomplete/invalid custom sequence
+            _generatedUriBox.Text = DesktopUriRule.BuildUri(_platform, pattern, selectedField, matchKind, customSequence: null);
             _saveButton.IsEnabled = false;
             return;
         }
