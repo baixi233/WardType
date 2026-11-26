@@ -160,6 +160,7 @@ public sealed partial class MainWindow : Window
     private ToggleSwitch _hideQuickAccessOnBlurCheck = null!;
     private ToggleSwitch _autoSubmitCheck = null!;
     private ToggleSwitch _copyTotpAfterFillCheck = null!;
+    private ToggleSwitch _privateCliPipeCheck = null!;
     private TextBox _serverUrlBox = null!;
     private TextBox _mirrorUrlBox = null!;
     private Button _resetAppBtn = null!;
@@ -3213,6 +3214,12 @@ public sealed partial class MainWindow : Window
                 ? I18n.S("已开启：自动填充后接力复制 2FA 验证码 (TOTP)。", "Enabled: Copy 2FA TOTP code automatically after autofill.")
                 : I18n.S("已关闭：自动填充后不再自动复制 2FA 验证码。", "Disabled: Do not copy 2FA TOTP code after autofill."));
         };
+        _privateCliPipeCheck = new ToggleSwitch();
+        _privateCliPipeCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (!_suppressThemeSelectionEvent)
+                _controller.SetPrivateCliMode(_privateCliPipeCheck.IsChecked == true);
+        };
         _serverUrlBox = new TextBox { Watermark = "https://vault.bitwarden.com", Height = 36, CornerRadius = new CornerRadius(8) };
         _mirrorUrlBox = new TextBox
         {
@@ -3518,6 +3525,20 @@ public sealed partial class MainWindow : Window
                     I18n.S("若登录条目包含两步验证，填充后自动安全复制动态码", "Automatically copy live TOTP code to clipboard for 2FA entries"),
                     _copyTotpAfterFillCheck),
                 new Border { Height = 1, Background = UiPalette.BorderSubtle },
+                new StackPanel
+                {
+                    IsVisible = OperatingSystem.IsWindows(),
+                    Children =
+                    {
+                        UiControls.SettingToggleRow(
+                            I18n.S("保管库极速模式", "Vault Fast Mode", "保管庫極速模式", "保管庫の高速モード"),
+                            I18n.S("用专用管道复用 Bitwarden CLI。不支持时按次调用。",
+                                "Reuse Bitwarden CLI over a private pipe. Fall back to individual commands when unavailable.",
+                                "使用專用管道重複使用 Bitwarden CLI。不支援時按次呼叫。",
+                                "専用パイプで Bitwarden CLI を再利用します。利用できない場合はコマンドごとに実行します。"),
+                            _privateCliPipeCheck)
+                    }
+                },
                 _singleServerUrlSection,
                 new StackPanel
                 {
@@ -3651,6 +3672,7 @@ public sealed partial class MainWindow : Window
             _autoSubmitCheck.IsChecked = p.AutoSubmitEnter;
             _copyTotpAfterFillCheck.IsEnabled = _controller.IsProActive;
             _copyTotpAfterFillCheck.IsChecked = _controller.IsProActive && p.CopyTotpAfterAutofill;
+            _privateCliPipeCheck.IsChecked = p.UsePrivateCliPipe;
             _clipboardTtlInput.Value = p.ClipboardClearSeconds;
             _tabDelayInput.Value = p.Delay;
             _charIntervalInput.Value = p.KeyPressIntervalMs;

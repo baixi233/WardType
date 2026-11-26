@@ -45,8 +45,8 @@
 - **📋 Custom Fields (`{FIELD:Name}`), Folders, Favorites & Silent Auto-Sync**
   - Inspect, reveal, securely copy, and edit Bitwarden custom fields directly; reference them inside custom Auto-Type sequences via `{FIELD:FieldName}` (ideal for enterprise ERP/VPN tenant codes or secondary PINs).
   - Filter logins by **All / ★ Favorites / With Rules** or Bitwarden **Folders**, with optional silent background auto-sync every 15/30/60 minutes while unlocked.
-- **Isolated Bitwarden CLI commands**
-  - Runs individual Bitwarden CLI processes for vault operations and cancels in-flight operations on lock.
+- **Vault Fast Mode on Windows**
+  - Enabled by default with Bitwarden CLI 2025.9.0 or newer. Each unlocked account reuses its own process over a preconnected private pipe, with no TCP listener. Locking, suspend, and exit end the worker. Settings can disable the mode. Unsupported configurations and connection failures use individual CLI commands.
 - **🔐 Built-in Cross-Platform Quick PIN & Strict Unlock Policy**
   - Supports built-in Quick PIN (`PBKDF2-SHA256` 210,000 iterations + `AES-256-GCM`, ASCII alphanumeric only, automatically wiped after 3 failed attempts) alongside Master Password unlock—consistent across platforms without OS biometric lock-in, supporting inline unlock inside Quick Access without losing target window focus. Local saved credentials remember server and account identity only and never persist your Master Password for silent unlock bypass.
 - **🛡️ Modern Desktop Framework Compatibility & Input Safety Guards**
@@ -141,7 +141,7 @@ flowchart LR
 
     UI --> Core
     UI --> OS
-    Vault -->|"One-shot bw CLI commands"| BW["Official Bitwarden CLI"]
+    Vault -->|"Private Windows pipe / one-shot CLI"| BW["Official Bitwarden CLI"]
 ```
 
 ### Security Boundaries (see [SECURITY.md](SECURITY.md))

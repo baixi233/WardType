@@ -161,7 +161,20 @@ public sealed class AppController : IDisposable
         if (_customVaultFactory != null)
             return _customVaultFactory(profile, _cliPath);
 
-        return new BitwardenCliVault(_cliPath, Preferences.GetAccountVaultDirectory(profile.Id, _dataDirectory));
+        return new BitwardenCliVault(_cliPath, Preferences.GetAccountVaultDirectory(profile.Id, _dataDirectory),
+            Preferences.UsePrivateCliPipe);
+    }
+
+    public void SetPrivateCliMode(bool enabled)
+    {
+        if (Preferences.UsePrivateCliPipe == enabled) return;
+        Preferences.UsePrivateCliPipe = enabled;
+        foreach (var account in _accounts)
+        {
+            if (account.Vault is BitwardenCliVault vault)
+                vault.SetPrivatePipeEnabled(enabled);
+        }
+        Preferences.Save();
     }
 
     private AccountSession CreateSession(AccountProfile profile, IVault? vault = null) =>

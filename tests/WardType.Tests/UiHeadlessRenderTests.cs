@@ -100,6 +100,8 @@ public sealed class UiHeadlessRenderTests
 
         mainWin.SwitchPage(3);
         Dispatcher.UIThread.RunJobs();
+        Assert.Equal(OperatingSystem.IsWindows(), mainWin.GetVisualDescendants().OfType<TextBlock>()
+            .Any(text => text.IsEffectivelyVisible && text.Text == "保管库极速模式"));
         Button ButtonWithLabel(Window window, string label) => Assert.Single(window.GetVisualDescendants()
             .OfType<Button>(), button => button.IsEffectivelyVisible &&
                 button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == label));

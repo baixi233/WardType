@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace WardType.Core.Vault;
 
@@ -33,6 +34,11 @@ internal static class WindowsChildProcessJob
             // Process may already have exited or host environment restricts nested jobs.
         }
     }
+
+    internal static SafeFileHandle CreateWorkerJob() => new(CreateKillOnCloseJob(), ownsHandle: true);
+
+    internal static bool TryAttach(SafeFileHandle job, SafeProcessHandle process) =>
+        !job.IsInvalid && AssignProcessToJobObject(job.DangerousGetHandle(), process.DangerousGetHandle());
 
     private static nint CreateKillOnCloseJob()
     {

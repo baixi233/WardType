@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -12,23 +13,32 @@ namespace WardType.Core.Vault;
 
 /// <summary>
 /// Bitwarden CLI vault adapter with:
-/// One-shot CLI processes, lossless vault JSON updates, and concurrency checks for desktop rules.
+/// Bitwarden CLI commands, private Windows IPC for reads and sync, and concurrency checks for desktop rules.
 /// </summary>
 public sealed class BitwardenCliVault : IVault
 {
     private readonly string? _cliPath;
     private readonly string _profileDirectory;
     private readonly ConcurrentDictionary<int, Process> _activeCliProcesses = new();
+    private readonly SemaphoreSlim _commandGate = new(1, 1);
+    private readonly object _pipeState = new();
+    private static readonly Version PrivatePipeMinimumVersion = new(2025, 9, 0);
+    private Version? _knownVersion;
+    private BitwardenPrivatePipe? _privatePipe;
+    private bool _privatePipeEnabled;
+    private bool _pipeFailed;
+    private long _pipeGeneration;
 
     private string? _sessionKey;
     private List<VaultFolder>? _cachedFolders;
     private DateTimeOffset _cachedFoldersAt = DateTimeOffset.MinValue;
     private bool _disposed;
 
-    public BitwardenCliVault(string? cliPath, string profileDirectory)
+    public BitwardenCliVault(string? cliPath, string profileDirectory, bool usePrivatePipe = false)
     {
         _cliPath = cliPath;
         _profileDirectory = profileDirectory;
+        _privatePipeEnabled = usePrivatePipe;
     }
 
     public bool Unlocked => Volatile.Read(ref _sessionKey) != null;
@@ -71,19 +81,145 @@ public sealed class BitwardenCliVault : IVault
 
     public void Lock()
     {
-        Interlocked.Exchange(ref _sessionKey, null);
+        lock (_pipeState)
+        {
+            Volatile.Write(ref _sessionKey, null);
+            StopPrivatePipe();
+            _pipeFailed = false;
+        }
         _cachedFolders = null;
         _cachedFoldersAt = DateTimeOffset.MinValue;
     }
 
     public async Task<Version> GetVersionAsync(CancellationToken token)
     {
-        string raw = (await RunCliAsync(new[] { "--version" }, token)).Trim();
+        string raw = await RunCliAsync(new[] { "--version" }, token);
+        var version = ParseVersion(raw);
+        Volatile.Write(ref _knownVersion, version);
+        return version;
+    }
+
+    private static Version ParseVersion(string text)
+    {
+        string raw = text.Trim();
         int dash = raw.IndexOf('-');
         if (dash > 0) raw = raw.Substring(0, dash);
         if (!Version.TryParse(raw, out var version))
             throw new CoreException(I18n.S("无法识别 Bitwarden CLI 的版本号。", "Unable to parse Bitwarden CLI version number."));
         return version;
+    }
+
+    public void SetPrivatePipeEnabled(bool enabled)
+    {
+        lock (_pipeState)
+        {
+            if (_privatePipeEnabled == enabled) return;
+            _privatePipeEnabled = enabled;
+            _pipeFailed = false;
+            StopPrivatePipe();
+        }
+    }
+
+    private void SetSessionKey(string key, CancellationToken token)
+    {
+        lock (_pipeState)
+        {
+            token.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            StopPrivatePipe();
+            _pipeFailed = false;
+            Volatile.Write(ref _sessionKey, key);
+        }
+    }
+
+    // Called while _pipeState is held. A launch that hasn't published its job checks this generation.
+    private void StopPrivatePipe()
+    {
+        _pipeGeneration++;
+        _privatePipe?.Dispose();
+        _privatePipe = null;
+    }
+
+    private async Task<(bool Success, JsonNode? Data)> TryPrivateRequestAsync(
+        HttpMethod method, string path, string key, CancellationToken token)
+    {
+        if (!OperatingSystem.IsWindows()) return (false, null);
+
+        await _commandGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            BitwardenPrivatePipe? pipe;
+            long generation;
+            lock (_pipeState)
+            {
+                if (_disposed || !_privatePipeEnabled || _pipeFailed || !ReferenceEquals(_sessionKey, key))
+                    return (false, null);
+                generation = _pipeGeneration;
+                pipe = _privatePipe;
+            }
+
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
+            budget.CancelAfter(pipe == null ? TimeSpan.FromSeconds(10) : TimeSpan.FromSeconds(5));
+            try
+            {
+                if (pipe == null)
+                {
+                    var version = Volatile.Read(ref _knownVersion) ?? ParseVersion(
+                        await RunCliCoreAsync(new[] { "--version" }, budget.Token).ConfigureAwait(false));
+                    Volatile.Write(ref _knownVersion, version);
+                    if (version < PrivatePipeMinimumVersion)
+                    {
+                        lock (_pipeState)
+                            if (_pipeGeneration == generation) _pipeFailed = true;
+                        return (false, null);
+                    }
+
+                    var startInfo = CreateCliStartInfo(Array.Empty<string>());
+                    startInfo.Environment["BW_SESSION"] = key;
+                    startInfo.Environment["BW_NOINTERACTION"] = "true";
+                    // Keep the environment out of diagnostics and discard our extra reference after launch.
+                    try
+                    {
+                        pipe = await BitwardenPrivatePipe.StartAsync(startInfo.FileName, startInfo.Environment, budget.Token)
+                            .ConfigureAwait(false);
+                    }
+                    finally { startInfo.Environment.Remove("BW_SESSION"); }
+
+                    lock (_pipeState)
+                    {
+                        if (_pipeGeneration != generation || budget.IsCancellationRequested)
+                        {
+                            pipe.Dispose();
+                            token.ThrowIfCancellationRequested();
+                            return (false, null);
+                        }
+                        _privatePipe = pipe;
+                    }
+
+                    var status = await pipe.SendAsync(HttpMethod.Get, "/status", budget.Token).ConfigureAwait(false);
+                    if (!status.Success || status.Data is not JsonObject value || GetString(value, "status") != "unlocked")
+                        throw new IOException("The private Bitwarden worker could not open the active session.");
+                }
+
+                return await pipe.SendAsync(method, path, budget.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or HttpRequestException or Win32Exception or
+                JsonException or InvalidOperationException or UnauthorizedAccessException or
+                OperationCanceledException or CoreException or VaultException)
+            {
+                lock (_pipeState)
+                {
+                    if (_pipeGeneration == generation)
+                    {
+                        StopPrivatePipe();
+                        _pipeFailed = !token.IsCancellationRequested;
+                    }
+                }
+                token.ThrowIfCancellationRequested();
+                return (false, null);
+            }
+        }
+        finally { _commandGate.Release(); }
     }
 
     public async Task<VaultStatus> StatusAsync(CancellationToken token)
@@ -219,7 +355,7 @@ public sealed class BitwardenCliVault : IVault
             // (so Quick PIN session wrapping is guaranteed to work after lock/restart); otherwise run 'bw unlock --raw'.
             if (await IsSessionAcceptedByCliAsync(rawSession, token))
             {
-                Interlocked.Exchange(ref _sessionKey, rawSession);
+                SetSessionKey(rawSession, token);
                 return;
             }
         }
@@ -267,9 +403,7 @@ public sealed class BitwardenCliVault : IVault
             passwordEnvValue: masterPassword)).Trim();
 
         ValidateSessionFormat(key);
-        token.ThrowIfCancellationRequested();
-        Interlocked.Exchange(ref _sessionKey, key);
-
+        SetSessionKey(key, token);
     }
 
     public async Task UnlockWithSessionAsync(string sessionKey, CancellationToken token)
@@ -291,8 +425,7 @@ public sealed class BitwardenCliVault : IVault
                 throw new VaultException(I18n.S("快捷解锁会话已失效，请使用主密码重新解锁。", "Quick unlock session expired. Please unlock with your master password."));
         }
 
-        token.ThrowIfCancellationRequested();
-        Interlocked.Exchange(ref _sessionKey, sessionKey);
+        SetSessionKey(sessionKey, token);
     }
 
     private async Task<bool> IsSessionAcceptedByCliAsync(string sessionKey, CancellationToken token)
@@ -334,14 +467,16 @@ public sealed class BitwardenCliVault : IVault
         string key = RequireSession();
         _cachedFolders = null;
         _cachedFoldersAt = DateTimeOffset.MinValue;
+        if ((await TryPrivateRequestAsync(HttpMethod.Post, "/sync", key, token)).Success)
+            return;
         await RunCliAsync(new[] { "sync" }, token, sessionKey: key);
     }
 
     public async Task<List<VaultFolder>> ListFoldersAsync(CancellationToken token)
     {
         string key = RequireSession();
-        string raw = await RunCliAsync(new[] { "list", "folders" }, token, sessionKey: key);
-        var foldersArray = JsonNode.Parse(raw) as JsonArray;
+        var foldersArray = (await TryPrivateRequestAsync(HttpMethod.Get, "/list/object/folders", key, token)).Data as JsonArray;
+        foldersArray ??= JsonNode.Parse(await RunCliAsync(new[] { "list", "folders" }, token, sessionKey: key)) as JsonArray;
 
         var folders = new List<VaultFolder>();
         if (foldersArray != null)
@@ -377,8 +512,8 @@ public sealed class BitwardenCliVault : IVault
             // Non-fatal if folders fail to enumerate
         }
 
-        string raw = await RunCliAsync(new[] { "list", "items" }, token, sessionKey: key);
-        var itemsArray = JsonNode.Parse(raw) as JsonArray
+        var itemsArray = (await TryPrivateRequestAsync(HttpMethod.Get, "/list/object/items", key, token)).Data as JsonArray;
+        itemsArray ??= JsonNode.Parse(await RunCliAsync(new[] { "list", "items" }, token, sessionKey: key)) as JsonArray
             ?? throw new VaultException("无法解析保管库条目列表。");
 
         var list = new List<LoginSummary>(itemsArray.Count);
@@ -429,7 +564,9 @@ public sealed class BitwardenCliVault : IVault
     public async Task<string> GetTotpAsync(string id, CancellationToken token)
     {
         string key = RequireSession();
-
+        var fast = await TryPrivateRequestAsync(HttpMethod.Get, $"/object/totp/{Uri.EscapeDataString(id)}", key, token);
+        if (fast.Data is JsonValue value && value.TryGetValue<string>(out var result) && !string.IsNullOrWhiteSpace(result))
+            return result.Trim();
         string code = (await RunCliAsync(new[] { "get", "totp", id }, token, sessionKey: key)).Trim();
         if (string.IsNullOrEmpty(code))
             throw new VaultException(I18n.S("这个条目没有可用的动态验证码 (TOTP)。", "This item does not have a valid TOTP verification code."));
@@ -560,6 +697,9 @@ public sealed class BitwardenCliVault : IVault
 
     private async Task<JsonObject> FetchItemObjectAsync(string id, string key, CancellationToken token)
     {
+        var fast = await TryPrivateRequestAsync(HttpMethod.Get, $"/object/item/{Uri.EscapeDataString(id)}", key, token);
+        if (fast.Data is JsonObject item && item["login"] is JsonObject)
+            return item;
         string raw = await RunCliAsync(new[] { "get", "item", id }, token, sessionKey: key);
         return ParseObject(raw);
     }
@@ -602,6 +742,8 @@ public sealed class BitwardenCliVault : IVault
         {
             using var shortCts = CancellationTokenSource.CreateLinkedTokenSource(token);
             shortCts.CancelAfter(TimeSpan.FromSeconds(10));
+            if ((await TryPrivateRequestAsync(HttpMethod.Post, "/sync", key, shortCts.Token)).Success)
+                return;
             await RunCliAsync(new[] { "sync" }, shortCts.Token, sessionKey: key);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
@@ -752,6 +894,26 @@ public sealed class BitwardenCliVault : IVault
     }
 
     private async Task<string> RunCliAsync(
+        string[] args, CancellationToken token, string? sessionKey = null, string? passwordEnvValue = null,
+        string? standardInput = null, IReadOnlyDictionary<string, string>? extraEnv = null)
+    {
+        await _commandGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (sessionKey != null && args[0] is ("sync" or "list" or "get" or "create" or "edit" or "delete") &&
+                !ReferenceEquals(Volatile.Read(ref _sessionKey), sessionKey))
+                throw new VaultException(I18n.S("保管库已锁定，请先解锁。", "Vault is locked. Please unlock first."));
+            if (args[0] is "login" or "logout" or "unlock" or "lock" or "config" or "sync" or "create" or "edit" or "delete")
+            {
+                lock (_pipeState) StopPrivatePipe();
+            }
+            return await RunCliCoreAsync(args, token, sessionKey, passwordEnvValue, standardInput, extraEnv)
+                .ConfigureAwait(false);
+        }
+        finally { _commandGate.Release(); }
+    }
+
+    private async Task<string> RunCliCoreAsync(
         string[] args,
         CancellationToken token,
         string? sessionKey = null,

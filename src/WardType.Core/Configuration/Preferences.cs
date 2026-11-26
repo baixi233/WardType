@@ -107,6 +107,7 @@ public sealed class Preferences
     public int AutoLockMinutes { get; set; } = 15;
     public int AutoSyncMinutes { get; set; } = 15;
     public int ClipboardClearSeconds { get; set; } = 30;
+    public bool UsePrivateCliPipe { get; set; } = true;
     public bool AlwaysRunAsAdmin { get; set; } = false;
     public bool AutoCheckUpdates { get; set; } = true;
     public DateTimeOffset? LastUpdateCheckUtc { get; set; }
@@ -514,6 +515,7 @@ public sealed class Preferences
         AutoLockMinutes = 15;
         AutoSyncMinutes = 15;
         ClipboardClearSeconds = 30;
+        UsePrivateCliPipe = true;
         AlwaysRunAsAdmin = false;
         AutoCheckUpdates = true;
         LastUpdateCheckUtc = null;
