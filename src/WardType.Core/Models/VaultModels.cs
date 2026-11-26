@@ -54,7 +54,11 @@ public sealed record VaultUriEntry(string Uri, int? Match = null);
 /// <summary>
 /// Represents a Bitwarden vault folder used for organizing and filtering login items.
 /// </summary>
-public sealed record VaultFolder(string Id, string Name);
+public sealed record VaultFolder(
+    string Id,
+    string Name,
+    string AccountId = "default",
+    string AccountLabel = "");
 
 /// <summary>
 /// Represents a user-defined custom field stored on a Bitwarden cipher item.
@@ -68,6 +72,9 @@ public sealed record CustomFieldEntry(string Name, string Value, int Type = 0, i
 public sealed class LoginSummary
 {
     public required string Id { get; init; }
+    public string AccountId { get; init; } = "default";
+    public string AccountLabel { get; init; } = string.Empty;
+    public string AccountBadgeColor { get; init; } = "Blue";
     public required string Name { get; init; }
     public string Username { get; init; } = string.Empty;
     public bool HasPassword { get; init; }
@@ -78,6 +85,29 @@ public sealed class LoginSummary
     public string RevisionDate { get; init; } = string.Empty;
     public IReadOnlyList<VaultUriEntry> WebsiteUris { get; init; } = Array.Empty<VaultUriEntry>();
     public IReadOnlyList<Rules.DesktopUriRule> DesktopRules { get; init; } = Array.Empty<Rules.DesktopUriRule>();
+
+    public string CompositeKey => FormatCompositeKey(AccountId, Id);
+
+    public static string FormatCompositeKey(string? accountId, string itemId) =>
+        $"{(string.IsNullOrWhiteSpace(accountId) ? "default" : accountId)}:{itemId}";
+
+    public LoginSummary WithAccount(string accountId, string accountLabel, string badgeColor) => new()
+    {
+        Id = Id,
+        AccountId = accountId,
+        AccountLabel = accountLabel,
+        AccountBadgeColor = badgeColor,
+        Name = Name,
+        Username = Username,
+        HasPassword = HasPassword,
+        HasTotp = HasTotp,
+        Favorite = Favorite,
+        FolderId = FolderId,
+        FolderName = FolderName,
+        RevisionDate = RevisionDate,
+        WebsiteUris = WebsiteUris,
+        DesktopRules = DesktopRules
+    };
 
     /// <summary>
     /// Extracts the host name of the first valid website URI (e.g., "github.com") for subtitle display and search.
@@ -120,6 +150,7 @@ public sealed class LoginSummary
 public sealed class LoginDetails
 {
     public string? Id { get; set; }
+    public string AccountId { get; set; } = "default";
     public string Name { get; set; } = string.Empty;
     public string Username { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;

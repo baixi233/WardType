@@ -1,0 +1,381 @@
+using WardType.App.Platform;
+using WardType.App.Services;
+using WardType.Core.AutoType;
+using WardType.Core.Configuration;
+using WardType.Core.Models;
+using WardType.Core.Platform;
+using WardType.Core.Rules;
+using WardType.Core.Security;
+using Xunit;
+
+namespace WardType.Tests;
+
+public sealed class MultiAccountVaultTests
+{
+    [Fact]
+    public void Preferences_MigrateLegacySingleAccount_MovesVaultAndCredentialsIntoDefaultAccount()
+    {
+        string tempData = Path.Combine(Path.GetTempPath(), "vt-migrate-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string legacyVault = Path.Combine(tempData, "vault");
+            Directory.CreateDirectory(legacyVault);
+            File.WriteAllText(Path.Combine(legacyVault, "data.json"), "{\"migrated\":true}");
+            File.WriteAllBytes(Path.Combine(tempData, "credentials.bin"), new byte[] { 1, 2, 3, 4 });
+
+            Preferences.MigrateLegacySingleAccountIfNeeded(tempData);
+
+            string newVaultFile = Path.Combine(Preferences.GetAccountVaultDirectory(AccountProfile.DefaultAccountId, tempData), "data.json");
+            string newCredFile = Path.Combine(Preferences.GetAccountDirectory(AccountProfile.DefaultAccountId, tempData), "credentials.bin");
+
+            Assert.True(File.Exists(newVaultFile));
+            Assert.True(File.Exists(newCredFile));
+            Assert.False(Directory.Exists(legacyVault));
+            Assert.False(File.Exists(Path.Combine(tempData, "credentials.bin")));
+        }
+        finally
+        {
+            if (Directory.Exists(tempData)) Directory.Delete(tempData, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void QuickUnlockStore_MultiAccountPin_WrapsAndRestoresMultipleSessions()
+    {
+        string tempData = Path.Combine(Path.GetTempPath(), "vt-mpin-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempData);
+            var store = new QuickUnlockStore(tempData);
+
+            store.EnrollPin("a1b2c3", new Dictionary<string, string>
+            {
+                ["default"] = "SESSION_PERSONAL_111",
+                ["acc-work"] = "SESSION_WORK_222"
+            });
+
+            Assert.True(store.HasPinConfigured);
+            Assert.Equal(2, store.EnrolledAccountCount);
+
+            var unlocked = store.UnlockAllWithPin("a1b2c3");
+            Assert.Equal(2, unlocked.Count);
+            Assert.Equal("SESSION_PERSONAL_111", unlocked["default"]);
+            Assert.Equal("SESSION_WORK_222", unlocked["acc-work"]);
+
+            // Backward-compatible single-session API returns primary
+            Assert.Equal("SESSION_PERSONAL_111", store.UnlockWithPin("a1b2c3"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempData)) Directory.Delete(tempData, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CandidateRanker_MatchesAccountLabelAndCompositeLocalBinding()
+    {
+        var entries = new[]
+        {
+            new LoginSummary
+            {
+                Id = "item-1",
+                AccountId = "default",
+                AccountLabel = "个人云库",
+                AccountBadgeColor = "Blue",
+                Name = "GitHub",
+                Username = "personal@example.com"
+            },
+            new LoginSummary
+            {
+                Id = "item-1", // Same raw item ID in a second vault!
+                AccountId = "acc-corp",
+                AccountLabel = "公司自建",
+                AccountBadgeColor = "Green",
+                Name = "GitHub",
+                Username = "work@corp.internal"
+            }
+        };
+
+        var ctx = new WindowContext
+        {
+            Platform = DesktopPlatform.Windows,
+            ExecutablePath = @"C:\Tools\git-gui.exe",
+            ExecutableName = "git-gui.exe",
+            WindowTitle = "Git GUI"
+        };
+
+        var bindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [ctx.ExecutablePath] = "acc-corp:item-1"
+        };
+
+        // Composite binding pins specifically the corporate account item
+        var ranked = CandidateRanker.RankAndFilter(entries, ctx, bindings, searchQuery: null);
+        Assert.Equal(2, ranked.Count);
+        Assert.Equal("acc-corp", ranked[0].Entry.AccountId);
+        Assert.Equal(MatchTier.LocalMemory, ranked[0].Tier);
+        Assert.Equal("default", ranked[1].Entry.AccountId);
+        Assert.Equal(MatchTier.Unmatched, ranked[1].Tier);
+
+        // Search query filters by vault alias ("公司自建")
+        var byVault = CandidateRanker.RankAndFilter(entries, ctx, bindings, searchQuery: "公司自建 github");
+        Assert.Single(byVault);
+        Assert.Equal("acc-corp", byVault[0].Entry.AccountId);
+    }
+
+    [Fact]
+    public async Task AppController_ParallelMultiVault_UnlockPinSyncAndErrorIsolation()
+    {
+        string tempData = Path.Combine(Path.GetTempPath(), "vt-ctrl-multi-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempData);
+
+        var vaultsByAccount = new Dictionary<string, InMemoryTestVault>(StringComparer.OrdinalIgnoreCase);
+
+        var prefs = new Preferences
+        {
+            Accounts = new List<AccountProfile>
+            {
+                new() { Id = "default", Label = "个人云库", Server = "https://vault.bitwarden.com", BadgeColor = "Blue" },
+                new() { Id = "acc-work", Label = "公司自建", Server = "https://vw.corp.example", BadgeColor = "Green" }
+            }
+        };
+        prefs.Normalize();
+
+        var dummyPlatform = new PlatformServices
+        {
+            WindowPlatform = new DummyWindowPlatform(),
+            AutoTypeInjector = new DummyAutoTypeInjector(),
+            HotkeyService = new DummyHotkeyService(),
+            SessionMonitor = new DummySessionMonitor(),
+            SignatureVerifier = null
+        };
+
+        try
+        {
+            using var controller = new AppController(
+                customPlatform: dummyPlatform,
+                customVault: null,
+                customPreferences: prefs,
+                customVaultFactory: (profile, _) =>
+                {
+                    var v = new InMemoryTestVault(
+                        expectedMasterPassword: profile.Id == "default" ? "personal-pw" : "corp-pw",
+                        sessionToken: "SESSION_" + profile.Id,
+                        initialItems: new List<LoginSummary>
+                        {
+                            new()
+                            {
+                                Id = "id-" + profile.Id,
+                                Name = profile.Id == "default" ? "Steam" : "Jira Corp",
+                                Username = profile.Id == "default" ? "me@home.com" : "me@corp.com"
+                            }
+                        });
+                    vaultsByAccount[profile.Id] = v;
+                    return v;
+                },
+                customDataDirectory: tempData);
+
+            await controller.InitializeStatusAsync();
+            Assert.Equal(2, controller.Accounts.Count);
+            Assert.Equal(2, controller.SignedInAccountCount);
+            Assert.False(controller.IsUnlocked);
+
+            // 1. Partial unlock: unlock only personal vault using its own Master Password
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("personal-pw", "default"));
+            Assert.True(controller.IsUnlocked);
+            Assert.Equal(1, controller.UnlockedAccountCount);
+            Assert.Single(controller.Entries);
+            Assert.Equal("个人云库", controller.Entries[0].AccountLabel);
+
+            // 2. Unlock second vault with its own Master Password -> merged view!
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("corp-pw", "acc-work"));
+            Assert.Equal(2, controller.UnlockedAccountCount);
+            Assert.Equal(2, controller.Entries.Count);
+
+            // 3. Enroll single global Quick PIN covering BOTH unlocked vaults
+            controller.EnrollQuickPin("2026");
+            Assert.Equal(2, controller.QuickUnlock.EnrolledAccountCount);
+
+            // 4. Lock all vaults and unlock BOTH in parallel with one PIN
+            controller.LockVault();
+            Assert.False(controller.IsUnlocked);
+            Assert.Empty(controller.Entries);
+
+            Assert.True(await controller.UnlockWithPinAsync("2026"));
+            Assert.Equal(2, controller.UnlockedAccountCount);
+            Assert.Equal(2, controller.Entries.Count);
+
+            // 5. Isolation: corporate vault sync throws network error, personal vault still syncs cleanly
+            vaultsByAccount["acc-work"].ThrowOnSync = true;
+            await controller.SyncVaultAsync();
+            Assert.Equal(2, controller.Entries.Count);
+            Assert.NotNull(controller.FindAccount("acc-work")!.LastError);
+            Assert.Null(controller.FindAccount("default")!.LastError);
+
+            // 6. Routing: save a new item specifically to corporate vault
+            var created = await controller.SaveLoginDetailsAsync(
+                "acc-work",
+                id: null,
+                new LoginDetails { AccountId = "acc-work", Name = "GitLab Corp", Username = "dev@corp.com", Password = "secret" },
+                expectedRevisionDate: null);
+            Assert.NotNull(created);
+            Assert.Equal("acc-work", created!.AccountId);
+            Assert.Equal(3, controller.Entries.Count);
+            Assert.Equal(2, controller.FindAccount("acc-work")!.Entries.Count);
+            Assert.Single(controller.FindAccount("default")!.Entries);
+
+            // 7. Auto-refresh Quick PIN when a stale vault is re-unlocked via Master Password:
+            // Simulate corporate vault rotating its session token so PIN unlock partially fails for acc-work
+            vaultsByAccount["acc-work"].RotateSessionToken("SESSION_acc-work_ROTATED");
+            controller.LockVault();
+            Assert.True(await controller.UnlockWithPinAsync("2026"));
+            Assert.Equal(1, controller.UnlockedAccountCount); // personal unlocked, corp expired
+
+            // User unlocks corp with its master password -> automatically refreshes Quick PIN!
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("corp-pw", "acc-work"));
+            Assert.Equal(2, controller.UnlockedAccountCount);
+
+            // Lock all and unlock with PIN again -> BOTH vaults unlock cleanly now!
+            controller.LockVault();
+            Assert.True(await controller.UnlockWithPinAsync("2026"));
+            Assert.Equal(2, controller.UnlockedAccountCount);
+
+            // 8. Profile edit persists through Preferences.Save() (verifies Normalize mutates in place!)
+            controller.UpdateAccountProfile("acc-work", "研发内网", "Purple");
+            Assert.Equal("研发内网", prefs.Accounts.First(a => a.Id == "acc-work").Label);
+            Assert.Equal("Purple", prefs.Accounts.First(a => a.Id == "acc-work").BadgeColor);
+            // Save again to confirm live AccountSession.Profile is NOT detached by Normalize()
+            prefs.Save(Path.Combine(tempData, "settings-check.json"));
+            controller.UpdateAccountProfile("acc-work", "研发内网V2", "Orange");
+            Assert.Equal("研发内网V2", prefs.Accounts.First(a => a.Id == "acc-work").Label);
+
+            // 9. Remove one account prunes PIN to 1 vault; removing the LAST account succeeds cleanly (0-account state + PIN wiped!)
+            await controller.RemoveAccountAsync("acc-work");
+            Assert.Single(controller.Accounts);
+            Assert.Equal(1, controller.QuickUnlock.EnrolledAccountCount);
+
+            await controller.RemoveAccountAsync("default");
+            Assert.Empty(controller.Accounts);
+            Assert.False(controller.QuickUnlock.HasPinConfigured);
+            Assert.False(controller.IsUnlocked);
+        }
+        finally
+        {
+            if (Directory.Exists(tempData)) Directory.Delete(tempData, recursive: true);
+        }
+    }
+
+    private sealed class InMemoryTestVault : IVault
+    {
+        private readonly string _expectedPassword;
+        private string _sessionToken;
+        private readonly List<LoginSummary> _items;
+        private string? _activeSession;
+
+        public bool ThrowOnSync { get; set; }
+        public void RotateSessionToken(string nextToken) => _sessionToken = nextToken;
+
+        public InMemoryTestVault(string expectedMasterPassword, string sessionToken, List<LoginSummary> initialItems)
+        {
+            _expectedPassword = expectedMasterPassword;
+            _sessionToken = sessionToken;
+            _items = initialItems;
+        }
+
+        public bool Unlocked => _activeSession != null;
+        public void Lock() => _activeSession = null;
+        public string? ExportSessionKey() => _activeSession;
+        public Task<VaultStatus> StatusAsync(CancellationToken token) => Task.FromResult(VaultStatus.SignedIn);
+        public Task SetServerAsync(string server, CancellationToken token) => Task.CompletedTask;
+        public Task SignInAsync(CancellationToken token) => Task.CompletedTask;
+        public Task SignInAndUnlockWithPasswordAsync(string email, string masterPassword, string? totpCode, CancellationToken token) => UnlockAsync(masterPassword, token);
+        public Task SignInAndUnlockWithApiKeyAsync(string clientId, string clientSecret, string masterPassword, CancellationToken token) => UnlockAsync(masterPassword, token);
+
+        public Task UnlockAsync(string masterPassword, CancellationToken token)
+        {
+            if (!string.Equals(masterPassword, _expectedPassword, StringComparison.Ordinal))
+                throw new VaultException("Invalid master password.");
+            _activeSession = _sessionToken;
+            return Task.CompletedTask;
+        }
+
+        public Task UnlockWithSessionAsync(string sessionKey, CancellationToken token)
+        {
+            if (!string.Equals(sessionKey, _sessionToken, StringComparison.Ordinal))
+                throw new VaultException("Session expired.");
+            _activeSession = sessionKey;
+            return Task.CompletedTask;
+        }
+
+        public Task LogoutAsync(CancellationToken token)
+        {
+            _activeSession = null;
+            return Task.CompletedTask;
+        }
+
+        public Task SyncAsync(CancellationToken token)
+        {
+            if (ThrowOnSync) throw new HttpRequestException("Corporate VPN unreachable");
+            return Task.CompletedTask;
+        }
+
+        public Task<List<LoginSummary>> ListAsync(CancellationToken token) => Task.FromResult(_items.ToList());
+
+        public Task<LoginDetails> GetLoginAsync(string id, CancellationToken token)
+        {
+            var item = _items.First(i => i.Id == id);
+            return Task.FromResult(new LoginDetails { Id = item.Id, Name = item.Name, Username = item.Username, Password = "pw" });
+        }
+
+        public Task<string> GetTotpAsync(string id, CancellationToken token) => Task.FromResult("123456");
+
+        public Task<LoginDetails> SaveAsync(string? id, LoginDetails details, string? expectedRevisionDate, CancellationToken token)
+        {
+            string finalId = id ?? "new-" + Guid.NewGuid().ToString("N")[..6];
+            _items.RemoveAll(i => i.Id == finalId);
+            _items.Add(new LoginSummary { Id = finalId, Name = details.Name, Username = details.Username });
+            details.Id = finalId;
+            return Task.FromResult(details);
+        }
+
+        public Task<LoginDetails> MutateDesktopRulesAsync(string id, IReadOnlyList<DesktopUriRule> rulesToAdd, IReadOnlyList<string> rawUrisToRemove, CancellationToken token) =>
+            GetLoginAsync(id, token);
+
+        public Task TrashAsync(string id, CancellationToken token)
+        {
+            _items.RemoveAll(i => i.Id == id);
+            return Task.CompletedTask;
+        }
+
+        public void Dispose() { }
+    }
+
+    private sealed class DummyWindowPlatform : IWindowPlatform
+    {
+        public DesktopPlatform Platform => DesktopPlatform.Windows;
+        public CapturedWindowTarget? CaptureForegroundTarget(ISet<nint>? ignoredWindows = null) => null;
+        public InspectedWindowInfo? InspectWindowAtCursor(ISet<nint>? ignoredWindows = null) => null;
+        public bool RestoreTargetWindow(CapturedWindowTarget target, nint? pickerWindowHandle) => true;
+    }
+
+    private sealed class DummyAutoTypeInjector : IAutoTypeInjector
+    {
+        public Task ExecuteAsync(CapturedWindowTarget target, IReadOnlyList<AutoTypeStep> steps, AutoTypeExecutionOptions options, CancellationToken token) => Task.CompletedTask;
+    }
+
+    private sealed class DummyHotkeyService : IGlobalHotkeyPlatform
+    {
+        public bool IsRegistered => true;
+        public event Action? HotkeyPressed { add { } remove { } }
+        public bool TryRegister(HotkeyModifiers modifiers, uint virtualKey) => true;
+        public void Unregister() { }
+        public void Dispose() { }
+    }
+
+    private sealed class DummySessionMonitor : ISessionLockMonitor
+    {
+        public event Action? SessionLockedOrSuspended { add { } remove { } }
+        public void Start() { }
+        public void Dispose() { }
+    }
+}

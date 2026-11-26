@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
-using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using WardType.App.Platform;
@@ -23,28 +22,30 @@ using WardType.Core.Vault;
 namespace WardType.App.Services;
 
 /// <summary>
-/// Central application coordinator managing vault session lifecycle, idle/system-lock auto-locking,
-/// global hotkey registration, Quick Unlock enrollment, and serialized async vault/Auto-Type operations.
+/// Central application coordinator managing one or more parallel Bitwarden / Vaultwarden account sessions,
+/// unified global Quick PIN unlocking, idle/system-lock auto-locking, global hotkey registration,
+/// and per-account isolated async vault/Auto-Type operations.
 /// </summary>
 public sealed class AppController : IDisposable
 {
     public Preferences Preferences { get; }
     public QuickUnlockStore QuickUnlock { get; }
-    public SavedCredentialStore SavedCredentials { get; }
     public PlatformServices Platform { get; }
     public ClipboardGuard ClipboardGuard { get; } = new();
 
-    private IVault _vault;
+    private readonly string _dataDirectory;
+    private readonly Func<AccountProfile, string?, IVault>? _customVaultFactory;
+    private readonly List<AccountSession> _accounts = new();
+    private readonly object _snapshotLock = new();
+    private IReadOnlyList<LoginSummary> _entriesSnapshot = Array.Empty<LoginSummary>();
+    private IReadOnlyList<VaultFolder> _foldersSnapshot = Array.Empty<VaultFolder>();
+
     private string? _cliPath;
     private Version? _coreVersion;
-    private VaultStatus _accountStatus = VaultStatus.Unknown;
-    private readonly List<LoginSummary> _entries = new();
-    private readonly List<VaultFolder> _folders = new();
     private readonly Stopwatch _activityWatch = Stopwatch.StartNew();
     private readonly Stopwatch _syncWatch = Stopwatch.StartNew();
     private readonly DispatcherTimer _idleTimer;
-    private CancellationTokenSource _vaultLifetime = new();
-    private bool _busy;
+    private int _globalBusyCount;
     private bool _initializing;
     private bool _disposed;
     private bool _hotkeyAvailable;
@@ -59,21 +60,64 @@ public sealed class AppController : IDisposable
     public event Action? UpdateCheckChanged;
     public event Action? QuickAccessRequested;
 
-    public AppController(PlatformServices? customPlatform = null, IVault? customVault = null, Preferences? customPreferences = null)
+    public AppController(
+        PlatformServices? customPlatform = null,
+        IVault? customVault = null,
+        Preferences? customPreferences = null,
+        Func<AccountProfile, string?, IVault>? customVaultFactory = null,
+        string? customDataDirectory = null)
     {
+        _dataDirectory = string.IsNullOrWhiteSpace(customDataDirectory)
+            ? Preferences.DataDirectory
+            : customDataDirectory;
+        _customVaultFactory = customVaultFactory;
+
+        if (customVault == null && customVaultFactory == null)
+        {
+            Preferences.MigrateLegacySingleAccountIfNeeded(_dataDirectory);
+        }
+
         Preferences = customPreferences ?? Preferences.Load();
+        Preferences.Normalize();
+
+        // Preserve existing single-account profiles after legacy upgrade or when injecting a single customVault in tests.
+        if (Preferences.Accounts.Count == 0)
+        {
+            string defaultAccDir = Preferences.GetAccountDirectory(AccountProfile.DefaultAccountId, _dataDirectory);
+            bool hasExistingDefaultData = Directory.Exists(Path.Combine(defaultAccDir, "vault")) ||
+                                          File.Exists(Path.Combine(defaultAccDir, "credentials.bin"));
+            if (customVault != null || hasExistingDefaultData)
+            {
+                Preferences.Accounts.Add(new AccountProfile
+                {
+                    Id = AccountProfile.DefaultAccountId,
+                    Label = string.Empty,
+                    Server = Preferences.Server,
+                    BadgeColor = "Blue"
+                });
+            }
+        }
+
         InitializeLanguagePacksOnStartup();
         I18n.Configure(Preferences.Language);
-        QuickUnlock = new QuickUnlockStore(Preferences.DataDirectory);
-        SavedCredentials = new SavedCredentialStore(Preferences.DataDirectory);
+        QuickUnlock = new QuickUnlockStore(_dataDirectory);
         Platform = customPlatform ?? PlatformServices.CreateDefault();
 
         _cliPath = !string.IsNullOrWhiteSpace(Preferences.Cli) && File.Exists(Preferences.Cli)
             ? Preferences.Cli
             : BitwardenCliVault.LocateCli();
 
-        _initializing = !string.IsNullOrEmpty(_cliPath) && customVault == null;
-        _vault = customVault ?? new BitwardenCliVault(_cliPath, Preferences.CliDataDirectory);
+        _initializing = !string.IsNullOrEmpty(_cliPath) && customVault == null && customVaultFactory == null;
+
+        for (int i = 0; i < Preferences.Accounts.Count; i++)
+        {
+            var profile = Preferences.Accounts[i];
+            IVault vault = (i == 0 && customVault != null)
+                ? customVault
+                : CreateVaultForProfile(profile);
+            var creds = new SavedCredentialStore(Preferences.GetAccountDirectory(profile.Id, _dataDirectory));
+            _accounts.Add(new AccountSession(profile, vault, creds));
+        }
 
         Platform.HotkeyService.HotkeyPressed += () =>
             Dispatcher.UIThread.Post(() => QuickAccessRequested?.Invoke());
@@ -81,21 +125,21 @@ public sealed class AppController : IDisposable
         Platform.SessionMonitor.SessionLockedOrSuspended += () =>
             Dispatcher.UIThread.Post(() =>
             {
-                if (_accountStatus == VaultStatus.SignedIn && _vault.Unlocked)
+                if (IsUnlocked)
                     LockVault(I18n.S("系统锁屏或挂起，保管库已自动锁定。", "System locked or suspended; vault locked automatically."));
             });
 
         _idleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _idleTimer.Tick += (_, _) =>
         {
-            if (_accountStatus == VaultStatus.SignedIn && _vault.Unlocked && Preferences.AutoLockMinutes > 0 &&
+            if (IsUnlocked && Preferences.AutoLockMinutes > 0 &&
                 _activityWatch.Elapsed >= TimeSpan.FromMinutes(Preferences.AutoLockMinutes))
             {
                 LockVault(I18n.S("保管库闲置超时，已自动锁定。", "Vault auto-locked due to inactivity."));
                 return;
             }
 
-            if (_vault.Unlocked && !_busy && Preferences.AutoSyncMinutes > 0 &&
+            if (IsUnlocked && !IsBusy && Preferences.AutoSyncMinutes > 0 &&
                 _syncWatch.Elapsed >= TimeSpan.FromMinutes(Preferences.AutoSyncMinutes))
             {
                 _ = TrySilentBackgroundSyncAsync();
@@ -104,22 +148,187 @@ public sealed class AppController : IDisposable
         _idleTimer.Start();
     }
 
-    public bool IsBusy => _busy;
+    private IVault CreateVaultForProfile(AccountProfile profile)
+    {
+        if (_customVaultFactory != null)
+            return _customVaultFactory(profile, _cliPath);
+
+        return new BitwardenCliVault(
+            _cliPath,
+            Preferences.GetAccountVaultDirectory(profile.Id, _dataDirectory));
+    }
+
+    public IReadOnlyList<AccountSession> Accounts => _accounts;
+    public AccountSession? PrimaryAccount => _accounts.Count > 0 ? _accounts[0] : null;
+    public SavedCredentialStore? SavedCredentials => PrimaryAccount?.SavedCredentials;
+
+    public bool HasMultipleAccounts => _accounts.Count > 1;
+    public int SignedInAccountCount => _accounts.Count(a => a.Status == VaultStatus.SignedIn);
+    public int UnlockedAccountCount => _accounts.Count(a => a.IsUnlocked);
+    public IReadOnlyList<AccountSession> UnlockedAccounts => _accounts.Where(a => a.IsUnlocked).ToList();
+    public IReadOnlyList<AccountSession> LockedSignedInAccounts => _accounts.Where(a => a.Status == VaultStatus.SignedIn && !a.IsUnlocked).ToList();
+    public bool AreAllSignedInUnlocked => SignedInAccountCount > 0 && UnlockedAccountCount >= SignedInAccountCount;
+
+    public bool IsBusy => Volatile.Read(ref _globalBusyCount) > 0 || _accounts.Any(a => a.IsBusy);
     public bool IsInitializing => _initializing;
-    public bool IsUnlocked => _vault.Unlocked;
+    public bool IsUnlocked => _accounts.Any(a => a.IsUnlocked);
     public long VaultDataVersion => _vaultDataVersion;
     public string LastStatusMessage => _lastStatusMessage;
     public AppUpdateCheckResult? LatestUpdateCheck => _latestUpdateCheck;
     public bool HasAvailableUpdate => _latestUpdateCheck?.HasUpdate == true;
-    public VaultStatus AccountStatus => _accountStatus;
+    public VaultStatus AccountStatus
+    {
+        get
+        {
+            if (_accounts.Count == 0)
+                return string.IsNullOrEmpty(_cliPath) && _customVaultFactory == null ? VaultStatus.Unknown : VaultStatus.SignedOut;
+            if (_accounts.Any(a => a.Status == VaultStatus.SignedIn)) return VaultStatus.SignedIn;
+            if (_accounts.Any(a => a.Status == VaultStatus.SignedOut)) return VaultStatus.SignedOut;
+            return VaultStatus.Unknown;
+        }
+    }
+
     public string? CliPath => _cliPath;
     public Version? CoreVersion => _coreVersion;
     public bool HotkeyAvailable => _hotkeyAvailable;
-    public IReadOnlyList<LoginSummary> Entries => _entries;
-    public IReadOnlyList<VaultFolder> Folders => _folders;
+    public IReadOnlyList<LoginSummary> Entries
+    {
+        get { lock (_snapshotLock) return _entriesSnapshot; }
+    }
+    public IReadOnlyList<VaultFolder> Folders
+    {
+        get { lock (_snapshotLock) return _foldersSnapshot; }
+    }
+
+    public AccountSession? FindAccount(string? accountId)
+    {
+        if (string.IsNullOrWhiteSpace(accountId))
+            return _accounts.Count > 0 ? _accounts[0] : null;
+        return _accounts.FirstOrDefault(a => string.Equals(a.Id, accountId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public AccountSession? ResolveAccountOrPrimary(string? accountId) =>
+        FindAccount(accountId) ?? PrimaryAccount;
+
+    public IReadOnlyList<VaultFolder> GetFoldersForAccount(string? accountId)
+    {
+        if (string.IsNullOrWhiteSpace(accountId))
+            return Folders;
+        var session = FindAccount(accountId);
+        if (session == null || !session.IsUnlocked)
+            return Array.Empty<VaultFolder>();
+        lock (_snapshotLock)
+            return session.Folders.ToList();
+    }
 
     public void TouchActivity() => _activityWatch.Restart();
 
+    private void RebuildAggregatedSnapshots(bool bumpVersion = true)
+    {
+        lock (_snapshotLock)
+        {
+            var mergedEntries = new List<LoginSummary>();
+            var mergedFolders = new List<VaultFolder>();
+            foreach (var acc in _accounts)
+            {
+                if (!acc.IsUnlocked) continue;
+                mergedEntries.AddRange(acc.Entries);
+                mergedFolders.AddRange(acc.Folders);
+            }
+            _entriesSnapshot = mergedEntries;
+            _foldersSnapshot = mergedFolders;
+            if (bumpVersion) _vaultDataVersion++;
+        }
+    }
+
+    // =========================================================================
+    // Account Profile Management (Add / Update / Remove)
+    // =========================================================================
+    public AccountSession AddAccountProfile(string? label, string server, string? badgeColor = null)
+    {
+        string normalizedServer = string.IsNullOrWhiteSpace(server)
+            ? "https://vault.bitwarden.com"
+            : server.Trim().TrimEnd('/');
+
+        var profile = new AccountProfile
+        {
+            Id = AccountProfile.CreateNewId(),
+            Label = (label ?? string.Empty).Trim(),
+            Server = normalizedServer,
+            BadgeColor = string.IsNullOrWhiteSpace(badgeColor)
+                ? AccountProfile.PickNextBadgeColor(Preferences.Accounts)
+                : AccountProfile.NormalizeBadgeColor(badgeColor)
+        };
+
+        Preferences.Accounts.Add(profile);
+        Preferences.Save();
+
+        var session = new AccountSession(
+            profile,
+            CreateVaultForProfile(profile),
+            new SavedCredentialStore(Preferences.GetAccountDirectory(profile.Id, _dataDirectory)))
+        {
+            Status = string.IsNullOrEmpty(_cliPath) ? VaultStatus.Unknown : VaultStatus.SignedOut
+        };
+        _accounts.Add(session);
+        StateChanged?.Invoke();
+        return session;
+    }
+
+    public void UpdateAccountProfile(string accountId, string? label, string badgeColor, string? serverIfSignedOut = null)
+    {
+        var session = FindAccount(accountId);
+        if (session == null) return;
+
+        session.Profile.Label = (label ?? string.Empty).Trim();
+        session.Profile.BadgeColor = AccountProfile.NormalizeBadgeColor(badgeColor);
+        if (session.Status != VaultStatus.SignedIn && !string.IsNullOrWhiteSpace(serverIfSignedOut))
+        {
+            session.Profile.Server = serverIfSignedOut.Trim().TrimEnd('/');
+            if (ReferenceEquals(session, PrimaryAccount))
+                Preferences.Server = session.Profile.Server;
+        }
+        Preferences.Save();
+
+        lock (_snapshotLock)
+        {
+            session.RetagCachedItems();
+        }
+        RebuildAggregatedSnapshots(bumpVersion: true);
+        VaultDataReloaded?.Invoke();
+        StateChanged?.Invoke();
+    }
+
+    public async Task RemoveAccountAsync(string accountId)
+    {
+        var session = FindAccount(accountId);
+        if (session == null) return;
+
+        await LogoutAccountAsync(accountId);
+
+        _accounts.Remove(session);
+        Preferences.Accounts.RemoveAll(a => string.Equals(a.Id, session.Id, StringComparison.OrdinalIgnoreCase));
+        Preferences.Normalize();
+        Preferences.Save();
+
+        string accountDir = Preferences.GetAccountDirectory(session.Id, _dataDirectory);
+        session.Dispose();
+        TryDeleteDirectory(accountDir);
+
+        if (_accounts.Count == 0)
+            QuickUnlock.ClearAll();
+        else
+            QuickUnlock.TryPruneAccount(session.Id);
+
+        RebuildAggregatedSnapshots(bumpVersion: true);
+        VaultDataReloaded?.Invoke();
+        ReportStatus(I18n.Format("已移除保管库「{0}」。", "Removed vault '{0}'.", session.DisplayLabel));
+        StateChanged?.Invoke();
+    }
+
+    // =========================================================================
+    // Hotkeys, Shortcuts, Theme, Language & Updates
+    // =========================================================================
     public void AttachMainWindowHandle(nint hwnd)
     {
         Platform.BindMainWindowHandle?.Invoke(hwnd);
@@ -134,7 +343,6 @@ public sealed class AppController : IDisposable
 
         if (!Platform.HotkeyService.TryRegister(modifiers, virtualKey))
         {
-            // Previous hotkey was automatically restored by Win32HotkeyAndSessionService
             _hotkeyAvailable = Platform.HotkeyService.IsRegistered;
             StateChanged?.Invoke();
             return false;
@@ -327,23 +535,13 @@ public sealed class AppController : IDisposable
         sb.AppendLine($"Language: config={Preferences.Language}, active={I18n.ActiveCode}");
         sb.AppendLine($"ThemeMode: {Preferences.ThemeMode} (isDark={UiPalette.IsDarkMode})");
         sb.AppendLine($"CliConfigured: {!string.IsNullOrEmpty(_cliPath)}, Version={_coreVersion?.ToString() ?? "N/A"}");
-        sb.AppendLine($"AccountStatus: {_accountStatus}, Unlocked={IsUnlocked}, Entries={_entries.Count}, Folders={_folders.Count}");
+        sb.AppendLine($"Accounts: total={_accounts.Count}, signedIn={SignedInAccountCount}, unlocked={UnlockedAccountCount}, entries={Entries.Count}, folders={Folders.Count}");
         sb.AppendLine($"CustomMirrorConfigured: {!string.IsNullOrEmpty(Preferences.GitHubMirror)}");
         sb.AppendLine($"AutoLockMinutes: {Preferences.AutoLockMinutes}, AutoSyncMinutes: {Preferences.AutoSyncMinutes}, ClipboardClearSeconds: {Preferences.ClipboardClearSeconds}");
         sb.AppendLine($"TabDelayMs: {Preferences.Delay}, CharIntervalMs: {Preferences.KeyPressIntervalMs}, AutoSubmit: {Preferences.AutoSubmitEnter}, CopyTotpAfterFill: {Preferences.CopyTotpAfterAutofill}");
         sb.AppendLine($"Hotkey: {Preferences.HotkeyLabel} (registered={_hotkeyAvailable})");
-        sb.AppendLine($"QuickUnlock: pin={QuickUnlock.HasPinConfigured}, savedCred={SavedCredentials.HasSavedCredentials}");
+        sb.AppendLine($"QuickUnlock: pin={QuickUnlock.HasPinConfigured} (accounts={QuickUnlock.EnrolledAccountCount}), savedCreds={_accounts.Count(a => a.SavedCredentials.HasSavedCredentials)}");
         return sb.ToString();
-    }
-
-    private async Task TrySilentBackgroundSyncAsync()
-    {
-        _syncWatch.Restart();
-        await RunExclusiveAsync(async token =>
-        {
-            await _vault.SyncAsync(token);
-            await ReloadVaultEntriesCoreAsync(token);
-        }, silentStatus: true);
     }
 
     public int ReloadExternalLanguagePacks()
@@ -390,12 +588,15 @@ public sealed class AppController : IDisposable
         }
     }
 
+    // =========================================================================
+    // Initialization & Parallel Status Check
+    // =========================================================================
     public async Task InitializeStatusAsync()
     {
-        if (string.IsNullOrEmpty(_cliPath))
+        if (string.IsNullOrEmpty(_cliPath) && _customVaultFactory == null && (PrimaryAccount == null || PrimaryAccount.Vault is BitwardenCliVault))
         {
             _initializing = false;
-            _accountStatus = VaultStatus.Unknown;
+            foreach (var acc in _accounts) acc.Status = VaultStatus.Unknown;
             ReportStatus(I18n.S("首次使用：请前往「核心管理」一键下载或选择本地 bw.exe。", "Welcome! Open 'Core CLI' to download or select bw.exe."));
             StateChanged?.Invoke();
             return;
@@ -407,22 +608,45 @@ public sealed class AppController : IDisposable
 
         try
         {
-            await RunExclusiveAsync(async token =>
+            if (_coreVersion == null && !string.IsNullOrEmpty(_cliPath))
             {
-                if (_vault is BitwardenCliVault cliVault && _coreVersion == null)
+                if (PrimaryAccount?.Vault is BitwardenCliVault cliVault)
                 {
-                    try { _coreVersion = await cliVault.GetVersionAsync(token); }
+                    try { _coreVersion = await cliVault.GetVersionAsync(PrimaryAccount.LifetimeToken); }
                     catch { }
                 }
+                else
+                {
+                    using var probe = new BitwardenCliVault(_cliPath, Path.Combine(_dataDirectory, "vault"));
+                    try { _coreVersion = await probe.GetVersionAsync(CancellationToken.None); }
+                    catch { }
+                }
+            }
 
-                _accountStatus = await _vault.StatusAsync(token);
+            var tasks = _accounts.Select(acc => RunForAccountAsync(acc, async token =>
+            {
+                acc.Status = await acc.Vault.StatusAsync(token);
+                acc.LastError = null;
+            }, silentStatus: true)).ToList();
 
-                ReportStatus(_accountStatus == VaultStatus.SignedOut
-                    ? I18n.S("核心就绪。请点击「连接账号」登录 Bitwarden / Vaultwarden。", "CLI ready. Click 'Connect Account' to sign in to Bitwarden / Vaultwarden.")
-                    : (QuickUnlock.HasPinConfigured
-                        ? I18n.S("账号已连接，请输入快捷 PIN 或主密码解锁保管库。", "Account connected. Enter Quick PIN or Master Password to unlock.")
-                        : I18n.S("账号已连接，请输入主密码解锁保管库。", "Account connected. Enter your Master Password to unlock.")));
-            }, silentStatus: true);
+            await Task.WhenAll(tasks);
+
+            if (SignedInAccountCount == 0)
+            {
+                ReportStatus(I18n.S("核心就绪。请点击「连接账号」登录 Bitwarden / Vaultwarden。", "CLI ready. Click 'Connect Account' to sign in to Bitwarden / Vaultwarden."));
+            }
+            else if (QuickUnlock.HasPinConfigured)
+            {
+                ReportStatus(HasMultipleAccounts
+                    ? I18n.Format("已连接 {0} 个保管库，请输入快捷 PIN 一键并行解锁，或选择单个保管库输入主密码。", "Connected {0} vaults. Enter Quick PIN to unlock all in parallel, or unlock individually with Master Password.", SignedInAccountCount)
+                    : I18n.S("账号已连接，请输入快捷 PIN 或主密码解锁保管库。", "Account connected. Enter Quick PIN or Master Password to unlock."));
+            }
+            else
+            {
+                ReportStatus(HasMultipleAccounts
+                    ? I18n.Format("已连接 {0} 个保管库，请选择保管库输入主密码解锁。", "Connected {0} vaults. Select a vault and enter its Master Password to unlock.", SignedInAccountCount)
+                    : I18n.S("账号已连接，请输入主密码解锁保管库。", "Account connected. Enter your Master Password to unlock."));
+            }
         }
         finally
         {
@@ -431,27 +655,43 @@ public sealed class AppController : IDisposable
         }
     }
 
-    public async Task<bool> ConnectAndUnlockWithFormAsync(
+    // =========================================================================
+    // Connect, Unlock (Master Password & Unified Multi-Account Quick PIN), Lock
+    // =========================================================================
+    public Task<bool> ConnectAndUnlockWithFormAsync(
         SavedAccountCredentials credentials,
         string? totpCode,
         bool saveEncryptedLocally)
     {
+        var target = PrimaryAccount ?? AddAccountProfile(label: null, credentials.Server);
+        return ConnectAndUnlockWithFormAsync(target.Id, credentials, totpCode, saveEncryptedLocally);
+    }
+
+    public async Task<bool> ConnectAndUnlockWithFormAsync(
+        string accountId,
+        SavedAccountCredentials credentials,
+        string? totpCode,
+        bool saveEncryptedLocally)
+    {
+        var session = ResolveAccountOrPrimary(accountId) ?? AddAccountProfile(label: null, credentials.Server);
         bool ok = false;
-        await RunExclusiveAsync(async token =>
+
+        await RunForAccountAsync(session, async token =>
         {
             ReportStatus(I18n.S("正在配置服务器并向 Bitwarden CLI 验证凭据…", "Configuring server and verifying credentials with Bitwarden CLI…"));
-            Preferences.Server = credentials.Server;
+            session.Profile.Server = credentials.Server.Trim().TrimEnd('/');
+            if (ReferenceEquals(session, PrimaryAccount))
+                Preferences.Server = session.Profile.Server;
             Preferences.Save();
 
-            await AuthenticateOrUnlockWithSavedCoreAsync(credentials, totpCode, forceFreshLogin: true, token);
+            await AuthenticateOrUnlockWithSavedCoreAsync(session, credentials, totpCode, forceFreshLogin: true, token);
 
             if (saveEncryptedLocally)
             {
-                // Only remember server & account identity locally; never persist Master Password for silent unlock bypass.
-                SavedCredentials.Save(new SavedAccountCredentials
+                session.SavedCredentials.Save(new SavedAccountCredentials
                 {
                     Mode = credentials.Mode,
-                    Server = credentials.Server,
+                    Server = session.Profile.Server,
                     ClientId = credentials.ClientId,
                     ClientSecret = credentials.ClientSecret,
                     Email = credentials.Email,
@@ -459,15 +699,24 @@ public sealed class AppController : IDisposable
                 });
             }
             else
-                SavedCredentials.Clear();
+            {
+                session.SavedCredentials.Clear();
+            }
 
             ok = true;
-            ReportStatus(I18n.Format("账号已连接并解锁（共 {0} 条登录记录）。", "Account connected and unlocked ({0} logins).", _entries.Count));
+            bool pinRefreshed = TryAutoRefreshQuickPinWithUnlockedSessions();
+            ReportStatus(HasMultipleAccounts
+                ? (pinRefreshed
+                    ? I18n.Format("「{0}」已连接并解锁，且已自动同步至快捷 PIN（共 {1} 条登录记录）。", "'{0}' connected and unlocked; Quick PIN synced automatically ({1} total logins).", session.DisplayLabel, Entries.Count)
+                    : I18n.Format("「{0}」已连接并解锁（{1} 条，共 {2} 条登录记录）。", "'{0}' connected and unlocked ({1} items, {2} total).", session.DisplayLabel, session.Entries.Count, Entries.Count))
+                : I18n.Format("账号已连接并解锁（共 {0} 条登录记录）。", "Account connected and unlocked ({0} logins).", Entries.Count));
         });
+
         return ok;
     }
 
     private async Task AuthenticateOrUnlockWithSavedCoreAsync(
+        AccountSession session,
         SavedAccountCredentials creds,
         string? totpCode,
         bool forceFreshLogin,
@@ -475,213 +724,378 @@ public sealed class AppController : IDisposable
     {
         if (forceFreshLogin)
         {
-            await _vault.SetServerAsync(creds.Server, token);
+            await session.Vault.SetServerAsync(creds.Server, token);
             if (creds.Mode == AccountLoginMode.ApiKey)
-            {
-                await _vault.SignInAndUnlockWithApiKeyAsync(creds.ClientId, creds.ClientSecret, creds.MasterPassword, token);
-            }
+                await session.Vault.SignInAndUnlockWithApiKeyAsync(creds.ClientId, creds.ClientSecret, creds.MasterPassword, token);
             else
-            {
-                await _vault.SignInAndUnlockWithPasswordAsync(creds.Email, creds.MasterPassword, totpCode, token);
-            }
+                await session.Vault.SignInAndUnlockWithPasswordAsync(creds.Email, creds.MasterPassword, totpCode, token);
         }
         else
         {
             try
             {
-                await _vault.UnlockAsync(creds.MasterPassword, token);
+                await session.Vault.UnlockAsync(creds.MasterPassword, token);
             }
             catch (VaultException)
             {
-                // Session on CLI may have expired; fall back to full silent re-login once
-                await _vault.SetServerAsync(creds.Server, token);
+                await session.Vault.SetServerAsync(creds.Server, token);
                 if (creds.Mode == AccountLoginMode.ApiKey)
-                    await _vault.SignInAndUnlockWithApiKeyAsync(creds.ClientId, creds.ClientSecret, creds.MasterPassword, token);
+                    await session.Vault.SignInAndUnlockWithApiKeyAsync(creds.ClientId, creds.ClientSecret, creds.MasterPassword, token);
                 else
-                    await _vault.SignInAndUnlockWithPasswordAsync(creds.Email, creds.MasterPassword, totpCode, token);
+                    await session.Vault.SignInAndUnlockWithPasswordAsync(creds.Email, creds.MasterPassword, totpCode, token);
             }
         }
 
-        _accountStatus = VaultStatus.SignedIn;
-        try
-        {
-            await _vault.SyncAsync(token);
-        }
-        catch
-        {
-            // Allow offline cached vault access if sync cannot reach server transiently
-        }
-        await ReloadVaultEntriesCoreAsync(token);
+        session.Status = VaultStatus.SignedIn;
+        session.LastError = null;
+        try { await session.Vault.SyncAsync(token); } catch { }
+        await ReloadAccountEntriesCoreAsync(session, token);
     }
 
-    public async Task InteractiveTerminalSignInAsync()
+    public async Task InteractiveTerminalSignInAsync(string? accountId = null)
     {
-        await RunExclusiveAsync(async token =>
+        var session = ResolveAccountOrPrimary(accountId);
+        if (session == null) return;
+        await RunForAccountAsync(session, async token =>
         {
-            await _vault.SetServerAsync(Preferences.Server, token);
+            await session.Vault.SetServerAsync(session.Server, token);
             ReportStatus(I18n.S("请在弹出的官方 Bitwarden CLI 终端窗口完成登录…", "Please complete sign-in in the official Bitwarden CLI terminal window…"));
-            await _vault.SignInAsync(token);
-            _accountStatus = await _vault.StatusAsync(token);
-            ReportStatus(_accountStatus == VaultStatus.SignedIn
+            await session.Vault.SignInAsync(token);
+            session.Status = await session.Vault.StatusAsync(token);
+            ReportStatus(session.Status == VaultStatus.SignedIn
                 ? I18n.S("登录成功！请解锁保管库。", "Signed in! Please unlock your vault.")
                 : I18n.S("登录尚未完成。", "Sign-in was not completed."));
         });
     }
 
-    public async Task<bool> UnlockWithMasterPasswordAsync(string masterPassword)
+    public async Task<bool> UnlockWithMasterPasswordAsync(string masterPassword, string? accountId = null)
     {
+        var session = !string.IsNullOrWhiteSpace(accountId)
+            ? ResolveAccountOrPrimary(accountId)
+            : (LockedSignedInAccounts.FirstOrDefault() ?? PrimaryAccount);
+        if (session == null) return false;
+
         bool ok = false;
-        await RunExclusiveAsync(async token =>
+        await RunForAccountAsync(session, async token =>
         {
-            await _vault.UnlockAsync(masterPassword, token);
-            _accountStatus = VaultStatus.SignedIn;
+            await session.Vault.UnlockAsync(masterPassword, token);
+            session.Status = VaultStatus.SignedIn;
+            session.LastError = null;
             try
             {
-                await ReloadVaultEntriesCoreAsync(token);
+                await ReloadAccountEntriesCoreAsync(session, token);
             }
             catch
             {
-                _vault.Lock();
+                session.Lock();
+                RebuildAggregatedSnapshots(bumpVersion: true);
                 throw;
             }
 
             ok = true;
-            ReportStatus(I18n.Format("保管库已解锁（共 {0} 条登录记录）。", "Vault unlocked ({0} logins).", _entries.Count));
+            bool pinRefreshed = TryAutoRefreshQuickPinWithUnlockedSessions();
+            ReportStatus(HasMultipleAccounts
+                ? (pinRefreshed
+                    ? I18n.Format("「{0}」已解锁并自动更新快捷 PIN 会话（共 {1} 条登录记录）。", "'{0}' unlocked and Quick PIN session updated ({1} total logins).", session.DisplayLabel, Entries.Count)
+                    : I18n.Format("「{0}」已解锁（{1} 条，共 {2} 条登录记录）。", "'{0}' unlocked ({1} items, {2} total).", session.DisplayLabel, session.Entries.Count, Entries.Count))
+                : I18n.Format("保管库已解锁（共 {0} 条登录记录）。", "Vault unlocked ({0} logins).", Entries.Count));
         });
         return ok;
     }
 
+    /// <summary>
+    /// Decrypts the unified global Quick PIN and unlocks all enrolled accounts in parallel.
+    /// If one vault's cached session expired (e.g. remote master password change), other valid vaults still unlock cleanly.
+    /// </summary>
     public async Task<bool> UnlockWithPinAsync(string pin)
     {
-        bool ok = false;
-        await RunExclusiveAsync(async token =>
+        if (_disposed) return false;
+        TouchActivity();
+
+        IReadOnlyDictionary<string, string> sessionMap;
+        try
         {
-            string sessionKey;
-            try
+            sessionMap = QuickUnlock.UnlockAllWithPin(pin);
+        }
+        catch (InvalidOperationException ex)
+        {
+            ReportStatus(ex.Message);
+            StateChanged?.Invoke();
+            return false;
+        }
+
+        var targets = new List<(AccountSession Session, string SessionKey)>();
+        foreach (var acc in _accounts)
+        {
+            if (acc.IsUnlocked) continue;
+            if (sessionMap.TryGetValue(acc.Id, out var key) && !string.IsNullOrWhiteSpace(key))
             {
-                sessionKey = QuickUnlock.UnlockWithPin(pin);
+                targets.Add((acc, key));
             }
-            catch (InvalidOperationException ex)
+        }
+
+        if (targets.Count == 0 && IsUnlocked)
+        {
+            ReportStatus(I18n.S("所有已绑定保管库均已解锁。", "All enrolled vaults are already unlocked."));
+            return true;
+        }
+
+        if (targets.Count == 0)
+        {
+            ReportStatus(I18n.S("快捷 PIN 未包含当前账号的会话，请使用主密码解锁后重新设置 PIN。", "Quick PIN does not cover the current account(s). Unlock with Master Password and re-enroll PIN."));
+            return false;
+        }
+
+        Interlocked.Increment(ref _globalBusyCount);
+        StateChanged?.Invoke();
+        int unlockedNow = 0;
+        var failedLabels = new List<string>();
+        string? firstFailureMsg = null;
+
+        try
+        {
+            var tasks = targets.Select(async pair =>
             {
-                throw new VaultException(ex.Message);
+                var acc = pair.Session;
+                await acc.OperationLock.WaitAsync();
+                acc.IsBusy = true;
+                try
+                {
+                    var token = acc.LifetimeToken;
+                    await acc.Vault.UnlockWithSessionAsync(pair.SessionKey, token);
+                    acc.Status = VaultStatus.SignedIn;
+                    acc.LastError = null;
+                    await ReloadAccountEntriesCoreAsync(acc, token, emitEvents: false);
+                    Interlocked.Increment(ref unlockedNow);
+                }
+                catch (Exception ex)
+                {
+                    acc.Lock();
+                    acc.LastError = ex.Message;
+                    lock (failedLabels)
+                    {
+                        failedLabels.Add(acc.DisplayLabel);
+                        firstFailureMsg ??= ex.Message;
+                    }
+                }
+                finally
+                {
+                    acc.IsBusy = false;
+                    acc.OperationLock.Release();
+                }
+            }).ToList();
+
+            await Task.WhenAll(tasks);
+
+            RebuildAggregatedSnapshots(bumpVersion: true);
+            VaultDataReloaded?.Invoke();
+
+            if (unlockedNow > 0)
+            {
+                if (failedLabels.Count > 0)
+                {
+                    ReportStatus(I18n.Format(
+                        "已通过快捷 PIN 解锁 {0} 个保管库；「{1}」会话已失效，请使用该库主密码解锁。",
+                        "Unlocked {0} vault(s) with Quick PIN; '{1}' session expired, please unlock it with its Master Password.",
+                        unlockedNow,
+                        string.Join(" / ", failedLabels)));
+                }
+                else
+                {
+                    ReportStatus(unlockedNow > 1
+                        ? I18n.Format("已通过快捷 PIN 并行解锁 {0} 个保管库（共 {1} 条登录记录）。", "Unlocked {0} vaults in parallel with Quick PIN ({1} logins).", unlockedNow, Entries.Count)
+                        : I18n.S("已通过快捷 PIN 解锁保管库。", "Vault unlocked with Quick PIN."));
+                }
+                return true;
             }
 
-            await _vault.UnlockWithSessionAsync(sessionKey, token);
-            _accountStatus = VaultStatus.SignedIn;
-            try
-            {
-                await ReloadVaultEntriesCoreAsync(token);
-            }
-            catch
-            {
-                _vault.Lock();
-                _entries.Clear();
-                _folders.Clear();
-                throw;
-            }
-            ok = true;
-            ReportStatus(I18n.S("已通过快捷 PIN 解锁保管库。", "Vault unlocked with Quick PIN."));
-        });
-        return ok;
+            ReportStatus(firstFailureMsg ?? I18n.S("快捷 PIN 会话已失效，请使用主密码重新解锁。", "Quick PIN session expired. Please unlock with your master password."));
+            return false;
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _globalBusyCount);
+            if (!_disposed) StateChanged?.Invoke();
+        }
     }
 
+    /// <summary>
+    /// Enrolls a single global Quick PIN wrapping the active session keys of ALL currently unlocked accounts.
+    /// </summary>
     public void EnrollQuickPin(string pin)
     {
-        string? session = _vault.ExportSessionKey()
-            ?? throw new VaultException(I18n.S("请先解锁保管库，再设置快捷 PIN。", "Please unlock the vault before setting a Quick PIN."));
-        QuickUnlock.EnrollPin(pin, session);
-        ReportStatus(I18n.S("本地快捷 PIN 已启用。", "Local Quick PIN enabled."));
+        var sessions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var acc in _accounts)
+        {
+            if (!acc.IsUnlocked) continue;
+            string? key = acc.Vault.ExportSessionKey();
+            if (!string.IsNullOrWhiteSpace(key))
+                sessions[acc.Id] = key;
+        }
+
+        if (sessions.Count == 0)
+            throw new VaultException(I18n.S("请先解锁至少一个保管库，再设置快捷 PIN。", "Please unlock at least one vault before setting a Quick PIN."));
+
+        QuickUnlock.EnrollPin(pin, sessions);
+        ReportStatus(sessions.Count > 1
+            ? I18n.Format("本地快捷 PIN 已启用（已绑定 {0} 个已解锁保管库，后续输一次即可并行解锁）。", "Local Quick PIN enabled (covers {0} unlocked vaults for one-step parallel unlock).", sessions.Count)
+            : I18n.S("本地快捷 PIN 已启用。", "Local Quick PIN enabled."));
+        StateChanged?.Invoke();
+    }
+
+    public void ClearQuickPin()
+    {
+        QuickUnlock.ClearPin();
+        StateChanged?.Invoke();
+    }
+
+    private bool TryAutoRefreshQuickPinWithUnlockedSessions()
+    {
+        if (!QuickUnlock.HasPinConfigured || !QuickUnlock.HasActiveSessionPin)
+            return false;
+
+        var fresh = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var validIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var acc in _accounts)
+        {
+            validIds.Add(acc.Id);
+            if (!acc.IsUnlocked) continue;
+            string? key = acc.Vault.ExportSessionKey();
+            if (!string.IsNullOrWhiteSpace(key))
+                fresh[acc.Id] = key;
+        }
+        return QuickUnlock.TryRefreshSessions(fresh, validIds);
+    }
+
+    public void LockAccount(string accountId, string? reason = null)
+    {
+        var session = FindAccount(accountId);
+        if (session == null || !session.IsUnlocked) return;
+
+        session.Lock();
+        RebuildAggregatedSnapshots(bumpVersion: true);
+        ReportStatus(reason ?? I18n.Format("保管库「{0}」已锁定。", "Vault '{0}' locked.", session.DisplayLabel));
+        VaultDataReloaded?.Invoke();
+        if (!IsUnlocked)
+            VaultLocked?.Invoke();
         StateChanged?.Invoke();
     }
 
     public void LockVault(string? reason = null, IClipboard? clipboardToScrub = null)
     {
-        if (_accountStatus != VaultStatus.SignedIn && !_vault.Unlocked)
+        if (!IsUnlocked && AccountStatus != VaultStatus.SignedIn)
             return;
 
         reason ??= I18n.S("保管库已锁定。", "Vault locked.");
-        var prior = _vaultLifetime;
-        _vaultLifetime = new CancellationTokenSource();
-        try { prior.Cancel(); } catch { }
-        try { prior.Dispose(); } catch { }
+        QuickUnlock.WipeMemoryCache();
+        foreach (var acc in _accounts)
+        {
+            acc.Lock();
+        }
+        RebuildAggregatedSnapshots(bumpVersion: true);
 
-        _vault.Lock();
-        _entries.Clear();
-        _folders.Clear();
         if (clipboardToScrub != null)
             _ = ClipboardGuard.ScrubImmediatelyAsync(clipboardToScrub);
 
         ReportStatus(reason);
         VaultLocked?.Invoke();
+        VaultDataReloaded?.Invoke();
         StateChanged?.Invoke();
     }
 
-    public async Task LogoutAsync()
+    public Task LogoutAsync() => PrimaryAccount != null ? LogoutAccountAsync(PrimaryAccount.Id) : Task.CompletedTask;
+
+    public async Task LogoutAccountAsync(string accountId)
     {
-        LockVault(I18n.S("正在退出登录…", "Signing out…"));
-        await RunExclusiveAsync(async token =>
+        var session = ResolveAccountOrPrimary(accountId);
+        if (session == null) return;
+        session.Lock();
+        RebuildAggregatedSnapshots(bumpVersion: true);
+        if (!IsUnlocked) VaultLocked?.Invoke();
+        StateChanged?.Invoke();
+
+        await RunForAccountAsync(session, async token =>
         {
-            if (_accountStatus == VaultStatus.SignedIn && !string.IsNullOrEmpty(_cliPath))
+            if (session.Status == VaultStatus.SignedIn && (!string.IsNullOrEmpty(_cliPath) || _customVaultFactory != null || session.Vault is not BitwardenCliVault))
             {
-                try { await _vault.LogoutAsync(token); } catch { }
+                try { await session.Vault.LogoutAsync(token); } catch { }
             }
-            _accountStatus = VaultStatus.SignedOut;
-            _entries.Clear();
-            _folders.Clear();
-            _vaultDataVersion++;
-            Preferences.Bindings.Clear();
+            session.Status = VaultStatus.SignedOut;
+            session.LastError = null;
+            session.Entries.Clear();
+            session.Folders.Clear();
+            session.SavedCredentials.Clear();
+
+            // Clean up local bindings referencing this account (both composite and legacy primary keys)
+            string prefix = session.Id + ":";
+            var keysToRemove = Preferences.Bindings
+                .Where(kv => kv.Value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                             (ReferenceEquals(session, PrimaryAccount) && !kv.Value.Contains(':')))
+                .Select(kv => kv.Key)
+                .ToList();
+            foreach (var k in keysToRemove) Preferences.Bindings.Remove(k);
             Preferences.Save();
-            QuickUnlock.ClearAll();
-            SavedCredentials.Clear();
+
+            if (SignedInAccountCount == 0)
+            {
+                QuickUnlock.ClearAll();
+            }
+            else
+            {
+                QuickUnlock.TryPruneAccount(session.Id);
+            }
+
+            RebuildAggregatedSnapshots(bumpVersion: true);
             VaultDataReloaded?.Invoke();
-            ReportStatus(I18n.S("已退出登录并清除本机账号凭据与快捷 PIN。", "Signed out and cleared saved local credentials and Quick PIN."));
+            ReportStatus(HasMultipleAccounts
+                ? I18n.Format("「{0}」已退出登录并清除本机账号凭据。", "Signed out of '{0}' and cleared its saved credentials.", session.DisplayLabel)
+                : I18n.S("已退出登录并清除本机账号凭据与快捷 PIN。", "Signed out and cleared saved local credentials and Quick PIN."));
         });
     }
 
     public async Task ResetApplicationAsync(bool deleteDownloadedCores)
     {
         LockVault(I18n.S("正在重置应用…", "Resetting application…"));
-        await RunExclusiveAsync(async token =>
-        {
-            if (_accountStatus == VaultStatus.SignedIn && !string.IsNullOrEmpty(_cliPath))
-            {
-                try { await _vault.LogoutAsync(token); } catch { }
-            }
+        Interlocked.Increment(ref _globalBusyCount);
+        StateChanged?.Invoke();
 
-            _accountStatus = VaultStatus.SignedOut;
-            _entries.Clear();
-            _folders.Clear();
-            _vaultDataVersion++;
+        try
+        {
+            foreach (var acc in _accounts)
+            {
+                if (acc.Status == VaultStatus.SignedIn && !string.IsNullOrEmpty(_cliPath))
+                {
+                    try { await acc.Vault.LogoutAsync(acc.LifetimeToken); } catch { }
+                }
+                acc.Status = VaultStatus.SignedOut;
+                acc.SavedCredentials.Clear();
+                acc.Dispose();
+            }
+            _accounts.Clear();
 
             QuickUnlock.ClearAll();
-            SavedCredentials.Clear();
 
             if (StartupAndElevationService.IsSupported)
             {
                 try { StartupAndElevationService.SetAutoStartEnabled(false); } catch { }
             }
 
-            // Release CLI processes before cleaning local runtime folders
-            var oldVault = _vault;
             if (deleteDownloadedCores)
             {
                 _cliPath = null;
                 _coreVersion = null;
-                _vault = new BitwardenCliVault(null, Preferences.CliDataDirectory);
             }
-            else
-            {
-                _vault = new BitwardenCliVault(_cliPath, Preferences.CliDataDirectory);
-            }
-            oldVault.Dispose();
 
-            TryDeleteDirectory(Preferences.CliDataDirectory);
-            TryDeleteDirectory(Preferences.UpdatesDirectory);
+            TryDeleteDirectory(Path.Combine(_dataDirectory, "accounts"));
+            TryDeleteDirectory(Path.Combine(_dataDirectory, "vault"));
+            TryDeleteDirectory(Path.Combine(_dataDirectory, "updates"));
             if (deleteDownloadedCores)
-                TryDeleteDirectory(Preferences.CoreDirectory);
+                TryDeleteDirectory(Path.Combine(_dataDirectory, "core"));
 
             Preferences.ResetToDefaults(clearCliPath: deleteDownloadedCores);
             Preferences.Save();
+
+            RebuildAggregatedSnapshots(bumpVersion: true);
 
             I18n.Configure(Preferences.Language, forceNotify: true);
             UI.UiPalette.ApplyTheme(Preferences.ThemeMode);
@@ -691,7 +1105,12 @@ public sealed class AppController : IDisposable
             ReportStatus(deleteDownloadedCores
                 ? I18n.S("应用已彻底重置（含已下载的 Bitwarden CLI 核心）。", "Application reset complete (including downloaded Bitwarden CLI cores).")
                 : I18n.S("应用已重置为默认状态（保留已下载的 Bitwarden CLI 核心）。", "Application reset to factory defaults (downloaded Bitwarden CLI core preserved)."));
-        });
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _globalBusyCount);
+            if (!_disposed) StateChanged?.Invoke();
+        }
     }
 
     private static void TryDeleteDirectory(string path)
@@ -701,31 +1120,98 @@ public sealed class AppController : IDisposable
             if (Directory.Exists(path))
                 Directory.Delete(path, recursive: true);
         }
-        catch
-        {
-            // Best-effort cleanup; ignore locked files.
-        }
+        catch { }
     }
 
-    public async Task SyncVaultAsync()
+    // =========================================================================
+    // Sync, Item CRUD & Auto-Type (Parallel & Account-Routed)
+    // =========================================================================
+    private async Task TrySilentBackgroundSyncAsync()
     {
-        await RunExclusiveAsync(async token =>
+        _syncWatch.Restart();
+        await SyncVaultInternalAsync(silentStatus: true);
+    }
+
+    public Task SyncVaultAsync() => SyncVaultInternalAsync(silentStatus: false);
+
+    public async Task SyncAccountAsync(string accountId)
+    {
+        var session = FindAccount(accountId);
+        if (session == null || !session.IsUnlocked) return;
+
+        await RunForAccountAsync(session, async token =>
         {
-            ReportStatus(I18n.S("正在与服务器同步保管库…", "Syncing vault with server…"));
-            await _vault.SyncAsync(token);
-            await ReloadVaultEntriesCoreAsync(token);
-            ReportStatus(I18n.Format("同步完成（共 {0} 条登录记录）。", "Sync complete ({0} logins).", _entries.Count));
+            ReportStatus(I18n.Format("正在同步「{0}」…", "Syncing '{0}'…", session.DisplayLabel));
+            await session.Vault.SyncAsync(token);
+            await ReloadAccountEntriesCoreAsync(session, token);
+            ReportStatus(I18n.Format("「{0}」同步完成（{1} 条，共 {2} 条登录记录）。", "'{0}' sync complete ({1} items, {2} total).", session.DisplayLabel, session.Entries.Count, Entries.Count));
         });
     }
 
-    public async Task<LoginDetails?> LoadLoginDetailsAsync(string id)
+    private async Task SyncVaultInternalAsync(bool silentStatus)
     {
-        if (_disposed || !_vault.Unlocked) return null;
+        var unlocked = UnlockedAccounts;
+        if (unlocked.Count == 0 || _disposed) return;
+
+        if (!silentStatus)
+            ReportStatus(I18n.S("正在与服务器同步保管库…", "Syncing vault with server…"));
+
+        int succeeded = 0;
+        var failedLabels = new List<string>();
+
+        var tasks = unlocked.Select(acc => RunForAccountAsync(acc, async token =>
+        {
+            await acc.Vault.SyncAsync(token);
+            await ReloadAccountEntriesCoreAsync(acc, token, emitEvents: false);
+            Interlocked.Increment(ref succeeded);
+        }, silentStatus: true, onError: _ =>
+        {
+            lock (failedLabels) failedLabels.Add(acc.DisplayLabel);
+        })).ToList();
+
+        await Task.WhenAll(tasks);
+
+        RebuildAggregatedSnapshots(bumpVersion: true);
+        _syncWatch.Restart();
+        VaultDataReloaded?.Invoke();
+
+        if (!silentStatus)
+        {
+            if (failedLabels.Count > 0 && succeeded > 0)
+            {
+                ReportStatus(I18n.Format(
+                    "已完成 {0} 个保管库同步（共 {1} 条）；「{2}」同步失败。",
+                    "Synced {0} vault(s) ({1} logins); failed to sync '{2}'.",
+                    succeeded,
+                    Entries.Count,
+                    string.Join(" / ", failedLabels)));
+            }
+            else if (failedLabels.Count == 0)
+            {
+                ReportStatus(I18n.Format("同步完成（共 {0} 条登录记录）。", "Sync complete ({0} logins).", Entries.Count));
+            }
+        }
+        StateChanged?.Invoke();
+    }
+
+    public Task<LoginDetails?> LoadLoginDetailsAsync(string id)
+    {
+        var match = Entries.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.Ordinal));
+        string? accId = match?.AccountId ?? PrimaryAccount?.Id;
+        return accId != null ? LoadLoginDetailsAsync(accId, id) : Task.FromResult<LoginDetails?>(null);
+    }
+
+    public async Task<LoginDetails?> LoadLoginDetailsAsync(string accountId, string id)
+    {
+        var session = ResolveAccountOrPrimary(accountId);
+        if (_disposed || session == null || !session.IsUnlocked) return null;
         TouchActivity();
-        CancellationToken token = _vaultLifetime.Token;
+        CancellationToken token = session.LifetimeToken;
         try
         {
-            return await _vault.GetLoginAsync(id, token);
+            var details = await session.Vault.GetLoginAsync(id, token);
+            details.AccountId = session.Id;
+            return details;
         }
         catch (OperationCanceledException)
         {
@@ -739,30 +1225,56 @@ public sealed class AppController : IDisposable
         }
     }
 
-    public async Task<LoginDetails?> SaveLoginDetailsAsync(string? id, LoginDetails details, string? expectedRevisionDate)
+    public Task<LoginDetails?> SaveLoginDetailsAsync(string? id, LoginDetails details, string? expectedRevisionDate) =>
+        SaveLoginDetailsAsync(details.AccountId, id, details, expectedRevisionDate);
+
+    public async Task<LoginDetails?> SaveLoginDetailsAsync(
+        string accountId,
+        string? id,
+        LoginDetails details,
+        string? expectedRevisionDate)
     {
+        var session = ResolveAccountOrPrimary(accountId);
+        if (session == null) return null;
         LoginDetails? saved = null;
-        await RunExclusiveAsync(async token =>
+        await RunForAccountAsync(session, async token =>
         {
             ReportStatus(I18n.S("正在加密保存条目…", "Encrypting and saving item…"));
-            saved = await _vault.SaveAsync(id, details, expectedRevisionDate, token);
-            await ReloadVaultEntriesCoreAsync(token);
+            saved = await session.Vault.SaveAsync(id, details, expectedRevisionDate, token);
+            saved.AccountId = session.Id;
+            await ReloadAccountEntriesCoreAsync(session, token);
             ReportStatus(I18n.S("条目已保存到保管库。", "Item saved to vault."));
         });
         return saved;
     }
 
-    public async Task<LoginDetails?> MutateDesktopRulesAsync(
+    public Task<LoginDetails?> MutateDesktopRulesAsync(
         string entryId,
         IReadOnlyList<DesktopUriRule> toAdd,
         IReadOnlyList<string> rawUrisToRemove)
     {
+        var match = Entries.FirstOrDefault(e => string.Equals(e.Id, entryId, StringComparison.Ordinal));
+        string? accId = match?.AccountId ?? PrimaryAccount?.Id;
+        return accId != null
+            ? MutateDesktopRulesAsync(accId, entryId, toAdd, rawUrisToRemove)
+            : Task.FromResult<LoginDetails?>(null);
+    }
+
+    public async Task<LoginDetails?> MutateDesktopRulesAsync(
+        string accountId,
+        string entryId,
+        IReadOnlyList<DesktopUriRule> toAdd,
+        IReadOnlyList<string> rawUrisToRemove)
+    {
+        var session = ResolveAccountOrPrimary(accountId);
+        if (session == null) return null;
         LoginDetails? updated = null;
-        await RunExclusiveAsync(async token =>
+        await RunForAccountAsync(session, async token =>
         {
             ReportStatus(I18n.S("正在同步最新条目并合并桌面规则…", "Syncing latest item and merging desktop rules…"));
-            updated = await _vault.MutateDesktopRulesAsync(entryId, toAdd, rawUrisToRemove, token);
-            await ReloadVaultEntriesCoreAsync(token);
+            updated = await session.Vault.MutateDesktopRulesAsync(entryId, toAdd, rawUrisToRemove, token);
+            updated.AccountId = session.Id;
+            await ReloadAccountEntriesCoreAsync(session, token);
             ReportStatus(I18n.S("桌面匹配规则已更新并同步。", "Desktop Auto-Type rules updated and synced."));
         });
         return updated;
@@ -770,11 +1282,16 @@ public sealed class AppController : IDisposable
 
     public async Task TrashEntryAsync(LoginSummary entry)
     {
-        await RunExclusiveAsync(async token =>
+        var session = ResolveAccountOrPrimary(entry.AccountId);
+        if (session == null) return;
+        await RunForAccountAsync(session, async token =>
         {
-            await _vault.TrashAsync(entry.Id, token);
-            _entries.RemoveAll(x => x.Id == entry.Id);
-            _vaultDataVersion++;
+            await session.Vault.TrashAsync(entry.Id, token);
+            lock (_snapshotLock)
+            {
+                session.Entries.RemoveAll(x => string.Equals(x.Id, entry.Id, StringComparison.Ordinal));
+            }
+            RebuildAggregatedSnapshots(bumpVersion: true);
             VaultDataReloaded?.Invoke();
             ReportStatus(I18n.Format("已将「{0}」移至回收站。", "Moved '{0}' to trash.", entry.Name));
         });
@@ -786,21 +1303,20 @@ public sealed class AppController : IDisposable
         if (!File.Exists(exePath) || !string.Equals(Path.GetFileName(exePath), expectedName, StringComparison.OrdinalIgnoreCase))
             throw new CoreException(I18n.Format("请选择有效的 {0} 文件。", "Please select a valid {0} file.", expectedName));
 
-        var candidateVault = new BitwardenCliVault(exePath, Preferences.CliDataDirectory);
+        string probeDir = PrimaryAccount != null
+            ? Preferences.GetAccountVaultDirectory(PrimaryAccount.Id, _dataDirectory)
+            : Path.Combine(_dataDirectory, "vault");
+        var probeVault = new BitwardenCliVault(exePath, probeDir);
         Version actualVersion;
-        VaultStatus nextStatus;
         try
         {
-            actualVersion = await candidateVault.GetVersionAsync(_vaultLifetime.Token);
+            actualVersion = await probeVault.GetVersionAsync(PrimaryAccount?.LifetimeToken ?? CancellationToken.None);
             if (expectedVersion != null && actualVersion != expectedVersion)
                 throw new CoreException(I18n.S("核心报告的版本与 GitHub 发布版本不一致，已拒绝启用。", "CLI reported version does not match the GitHub release; activation refused."));
-
-            nextStatus = await candidateVault.StatusAsync(_vaultLifetime.Token);
         }
-        catch
+        finally
         {
-            candidateVault.Dispose();
-            throw;
+            probeVault.Dispose();
         }
 
         string? previousCli = Preferences.Cli;
@@ -812,26 +1328,21 @@ public sealed class AppController : IDisposable
         catch
         {
             Preferences.Cli = previousCli;
-            candidateVault.Dispose();
             throw;
         }
 
-        var priorLifetime = _vaultLifetime;
-        _vaultLifetime = new CancellationTokenSource();
-        try { priorLifetime.Cancel(); } catch { }
-        try { priorLifetime.Dispose(); } catch { }
-
-        bool wasUnlocked = _vault.Unlocked;
-        var oldVault = _vault;
-        _entries.Clear();
-        _folders.Clear();
-        _vaultDataVersion++;
-        _vault = candidateVault;
-        oldVault.Dispose();
-
+        bool wasUnlocked = IsUnlocked;
         _cliPath = exePath;
         _coreVersion = actualVersion;
-        _accountStatus = nextStatus;
+
+        foreach (var acc in _accounts)
+        {
+            acc.ReplaceVault(CreateVaultForProfile(acc.Profile));
+            try { acc.Status = await acc.Vault.StatusAsync(acc.LifetimeToken); }
+            catch { acc.Status = VaultStatus.Unknown; }
+        }
+
+        RebuildAggregatedSnapshots(bumpVersion: true);
         ReportStatus(I18n.Format("已启用 Bitwarden CLI v{0}。", "Activated Bitwarden CLI v{0}.", actualVersion));
         if (wasUnlocked)
             VaultLocked?.Invoke();
@@ -841,12 +1352,13 @@ public sealed class AppController : IDisposable
 
     public void RebuildVaultForSettings()
     {
-        if (_busy || _disposed) return;
-        if (_vault is BitwardenCliVault && !_vault.Unlocked)
+        if (IsBusy || _disposed) return;
+        foreach (var acc in _accounts)
         {
-            var old = _vault;
-            _vault = new BitwardenCliVault(_cliPath, Preferences.CliDataDirectory);
-            old.Dispose();
+            if (acc.Vault is BitwardenCliVault && !acc.IsUnlocked)
+            {
+                acc.ReplaceVault(CreateVaultForProfile(acc.Profile));
+            }
         }
     }
 
@@ -859,8 +1371,11 @@ public sealed class AppController : IDisposable
         CancellationToken externalCancel,
         IClipboard? clipboard = null)
     {
+        var session = ResolveAccountOrPrimary(candidate.Entry.AccountId);
+        if (session == null) return false;
         bool succeeded = false;
-        await RunExclusiveAsync(async token =>
+
+        await RunForAccountAsync(session, async token =>
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, externalCancel);
             CancellationToken ct = linked.Token;
@@ -871,7 +1386,7 @@ public sealed class AppController : IDisposable
 
             if (preset != FillPreset.TotpOnly)
             {
-                var details = await _vault.GetLoginAsync(candidate.Entry.Id, ct);
+                var details = await session.Vault.GetLoginAsync(candidate.Entry.Id, ct);
                 username = details.Username;
                 password = details.Password;
                 if (details.CustomFields.Count > 0)
@@ -893,7 +1408,7 @@ public sealed class AppController : IDisposable
                 new ResolvedCredentials(
                     username,
                     password,
-                    t => _vault.GetTotpAsync(candidate.Entry.Id, t),
+                    t => session.Vault.GetTotpAsync(candidate.Entry.Id, t),
                     customFieldsMap),
                 ct,
                 globalDefaultSeq);
@@ -914,13 +1429,12 @@ public sealed class AppController : IDisposable
 
             if (rememberLocalExe && !target.Context.IsBrowser && !string.IsNullOrWhiteSpace(target.Context.ExecutablePath))
             {
-                Preferences.Bindings[target.Context.ExecutablePath] = candidate.Entry.Id;
+                Preferences.Bindings[target.Context.ExecutablePath] = candidate.Entry.CompositeKey;
                 try { Preferences.Save(); } catch { }
             }
 
             succeeded = true;
 
-            // Post-Autofill 2FA TOTP Handoff: copy live TOTP to clipboard so 2nd-step verification screens take 1 Ctrl+V!
             string activeSeq = !string.IsNullOrWhiteSpace(candidate.CustomSequence)
                 ? candidate.CustomSequence!
                 : globalDefaultSeq;
@@ -930,7 +1444,7 @@ public sealed class AppController : IDisposable
             {
                 try
                 {
-                    string totp = await _vault.GetTotpAsync(candidate.Entry.Id, ct);
+                    string totp = await session.Vault.GetTotpAsync(candidate.Entry.Id, ct);
                     if (!string.IsNullOrWhiteSpace(totp))
                     {
                         await ClipboardGuard.CopyEphemeralAsync(clipboard, totp, Preferences.ClipboardClearSeconds);
@@ -941,10 +1455,7 @@ public sealed class AppController : IDisposable
                         return;
                     }
                 }
-                catch
-                {
-                    // Non-fatal: Auto-Type itself succeeded.
-                }
+                catch { }
             }
 
             ReportStatus(I18n.Format("已完成向「{0}」的自动填充。", "Completed Auto-Type into '{0}'.", target.DisplayApp));
@@ -952,15 +1463,104 @@ public sealed class AppController : IDisposable
         return succeeded;
     }
 
-    public async Task RunExclusiveAsync(Func<CancellationToken, Task> action, bool silentStatus = false)
+    private async Task RunForAccountAsync(
+        AccountSession session,
+        Func<CancellationToken, Task> action,
+        bool silentStatus = false,
+        Action<Exception>? onError = null)
     {
-        if (_busy || _disposed) return;
-        _busy = true;
+        if (_disposed) return;
+        if (!await session.OperationLock.WaitAsync(0))
+            return;
+
+        session.IsBusy = true;
         TouchActivity();
         if (!silentStatus) ReportStatus(I18n.S("处理中…", "Working…"));
         StateChanged?.Invoke();
 
-        CancellationToken token = _vaultLifetime.Token;
+        CancellationToken token = session.LifetimeToken;
+        try
+        {
+            await action(token);
+            session.LastError = null;
+        }
+        catch (OperationCanceledException ex)
+        {
+            onError?.Invoke(ex);
+            if (!token.IsCancellationRequested)
+            {
+                session.LastError = I18n.S("操作已取消或超时。", "Operation canceled or timed out.");
+                ReportStatus(session.LastError);
+            }
+        }
+        catch (ConcurrencyConflictException conflict)
+        {
+            onError?.Invoke(conflict);
+            session.LastError = conflict.Message;
+            ReportStatus(conflict.Message);
+        }
+        catch (VaultException vex)
+        {
+            onError?.Invoke(vex);
+            if (!token.IsCancellationRequested)
+            {
+                session.LastError = vex.Message;
+                ReportStatus(vex.Message);
+            }
+        }
+        catch (AutoTypeException aex)
+        {
+            onError?.Invoke(aex);
+            if (!token.IsCancellationRequested)
+            {
+                session.LastError = aex.Message;
+                ReportStatus(aex.Message);
+            }
+        }
+        catch (CoreException cex)
+        {
+            onError?.Invoke(cex);
+            if (!token.IsCancellationRequested)
+            {
+                session.LastError = cex.Message;
+                ReportStatus(cex.Message);
+            }
+        }
+        catch (HttpRequestException hex)
+        {
+            onError?.Invoke(hex);
+            if (!token.IsCancellationRequested)
+            {
+                session.LastError = I18n.S("网络连接失败，请检查网络或加速地址配置。", "Network error. Please check your connection or mirror URL.");
+                ReportStatus(session.LastError);
+            }
+        }
+        catch (Exception ex)
+        {
+            onError?.Invoke(ex);
+            if (!token.IsCancellationRequested)
+            {
+                session.LastError = I18n.Format("操作未能完成：{0}", "Operation failed: {0}", ex.Message);
+                ReportStatus(session.LastError);
+            }
+        }
+        finally
+        {
+            session.IsBusy = false;
+            session.OperationLock.Release();
+            if (!_disposed) StateChanged?.Invoke();
+        }
+    }
+
+    public async Task RunExclusiveAsync(Func<CancellationToken, Task> action, bool silentStatus = false)
+    {
+        if (_disposed || IsBusy) return;
+        Interlocked.Increment(ref _globalBusyCount);
+        TouchActivity();
+        if (!silentStatus) ReportStatus(I18n.S("处理中…", "Working…"));
+        StateChanged?.Invoke();
+
+        CancellationToken token = PrimaryAccount?.LifetimeToken ?? CancellationToken.None;
         try
         {
             await action(token);
@@ -1001,7 +1601,7 @@ public sealed class AppController : IDisposable
         }
         finally
         {
-            _busy = false;
+            Interlocked.Decrement(ref _globalBusyCount);
             if (!_disposed) StateChanged?.Invoke();
         }
     }
@@ -1012,37 +1612,41 @@ public sealed class AppController : IDisposable
         StatusMessageChanged?.Invoke(message);
     }
 
-    private async Task ReloadVaultEntriesCoreAsync(CancellationToken token)
+    private async Task ReloadAccountEntriesCoreAsync(AccountSession session, CancellationToken token, bool emitEvents = true)
     {
         List<VaultFolder> folders = new();
         try
         {
-            folders = await _vault.ListFoldersAsync(token);
+            folders = await session.Vault.ListFoldersAsync(token);
         }
-        catch
+        catch { }
+
+        var list = await session.Vault.ListAsync(token);
+        token.ThrowIfCancellationRequested();
+
+        lock (_snapshotLock)
         {
-            // Non-fatal
+            session.ApplyEntriesAndFolders(list, folders);
         }
 
-        var list = await _vault.ListAsync(token);
-        token.ThrowIfCancellationRequested();
-        _folders.Clear();
-        _folders.AddRange(folders);
-        _entries.Clear();
-        _entries.AddRange(list);
-        _vaultDataVersion++;
-        _syncWatch.Restart();
-        VaultDataReloaded?.Invoke();
+        if (emitEvents)
+        {
+            RebuildAggregatedSnapshots(bumpVersion: true);
+            _syncWatch.Restart();
+            VaultDataReloaded?.Invoke();
+        }
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        QuickUnlock.WipeMemoryCache();
         _idleTimer.Stop();
-        _vaultLifetime.Cancel();
-        _vaultLifetime.Dispose();
-        _vault.Dispose();
+        foreach (var acc in _accounts)
+        {
+            acc.Dispose();
+        }
         ClipboardGuard.Dispose();
         Platform.Dispose();
     }

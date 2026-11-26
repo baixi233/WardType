@@ -4,6 +4,73 @@ using System.Text.Json.Serialization;
 
 namespace WardType.Core.Configuration;
 
+/// <summary>
+/// Metadata describing a connected Bitwarden / Vaultwarden account profile stored inside <see cref="Preferences.Accounts"/>.
+/// Each account owns an isolated runtime directory under <c>WardTypeData/accounts/&lt;Id&gt;/</c>.
+/// </summary>
+public sealed class AccountProfile
+{
+    public const string DefaultAccountId = "default";
+
+    public static readonly string[] AvailableBadgeColors =
+    {
+        "Blue", "Green", "Purple", "Amber", "Cyan", "Orange"
+    };
+
+    public string Id { get; set; } = DefaultAccountId;
+    public string Label { get; set; } = string.Empty;
+    public string Server { get; set; } = "https://vault.bitwarden.com";
+    public string BadgeColor { get; set; } = "Blue";
+
+    public string GetDisplayLabel()
+    {
+        if (!string.IsNullOrWhiteSpace(Label))
+            return Label.Trim();
+        if (Uri.TryCreate(Server, UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host))
+            return uri.Host;
+        return Localization.I18n.S("主保管库", "Primary Vault");
+    }
+
+    public static string SanitizeId(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return DefaultAccountId;
+        var sb = new StringBuilder(raw.Length);
+        foreach (char ch in raw.Trim())
+        {
+            if (char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_')
+                sb.Append(char.ToLowerInvariant(ch));
+        }
+        return sb.Length > 0 ? sb.ToString() : DefaultAccountId;
+    }
+
+    public static string NormalizeBadgeColor(string? color)
+    {
+        if (!string.IsNullOrWhiteSpace(color))
+        {
+            foreach (var c in AvailableBadgeColors)
+            {
+                if (string.Equals(c, color.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return c;
+            }
+        }
+        return "Blue";
+    }
+
+    public static string CreateNewId() => "acc-" + Guid.NewGuid().ToString("N")[..8];
+
+    public static string PickNextBadgeColor(IEnumerable<AccountProfile> existing)
+    {
+        var used = new HashSet<string>(
+            existing.Select(a => NormalizeBadgeColor(a.BadgeColor)),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var c in AvailableBadgeColors)
+        {
+            if (!used.Contains(c)) return c;
+        }
+        return AvailableBadgeColors[used.Count % AvailableBadgeColors.Length];
+    }
+}
+
 [Flags]
 public enum HotkeyModifiers : uint
 {
@@ -26,6 +93,7 @@ public sealed class Preferences
     public string Language { get; set; } = Localization.I18n.AutoCode;
     public string ThemeMode { get; set; } = "system";
     public string Server { get; set; } = "https://vault.bitwarden.com";
+    public List<AccountProfile> Accounts { get; set; } = new();
     public string GitHubMirror { get; set; } = string.Empty;
 
     /// <summary>Delay after Tab in milliseconds (kept as 'Delay' for 0.2.1 compatibility).</summary>
@@ -122,6 +190,89 @@ public sealed class Preferences
 
     public static string CliDataDirectory => Path.Combine(DataDirectory, "vault");
 
+    public static string AccountsDirectory => Path.Combine(DataDirectory, "accounts");
+
+    public static string GetAccountDirectory(string accountId, string? customDataDirectory = null)
+    {
+        string baseData = string.IsNullOrWhiteSpace(customDataDirectory) ? DataDirectory : customDataDirectory;
+        string safeId = AccountProfile.SanitizeId(accountId);
+        return Path.Combine(baseData, "accounts", safeId);
+    }
+
+    public static string GetAccountVaultDirectory(string accountId, string? customDataDirectory = null) =>
+        Path.Combine(GetAccountDirectory(accountId, customDataDirectory), "vault");
+
+    /// <summary>
+    /// Seamlessly migrates a legacy single-account layout (<c>WardTypeData/vault/</c> and
+    /// <c>WardTypeData/credentials.bin</c>) into <c>WardTypeData/accounts/default/</c> on first launch
+    /// after upgrading to multi-account support, without requiring re-login or losing local cache.
+    /// </summary>
+    public static void MigrateLegacySingleAccountIfNeeded(string? customDataDirectory = null)
+    {
+        string baseData = string.IsNullOrWhiteSpace(customDataDirectory) ? DataDirectory : customDataDirectory;
+        string defaultAccDir = GetAccountDirectory(AccountProfile.DefaultAccountId, baseData);
+        string defaultVaultDir = Path.Combine(defaultAccDir, "vault");
+        string defaultCredFile = Path.Combine(defaultAccDir, "credentials.bin");
+
+        string legacyVaultDir = Path.Combine(baseData, "vault");
+        string legacyCredFile = Path.Combine(baseData, "credentials.bin");
+
+        bool hasLegacyVault = Directory.Exists(legacyVaultDir) && !Directory.Exists(defaultVaultDir);
+        bool hasLegacyCred = File.Exists(legacyCredFile) && !File.Exists(defaultCredFile);
+        if (!hasLegacyVault && !hasLegacyCred)
+            return;
+
+        try
+        {
+            Directory.CreateDirectory(defaultAccDir);
+
+            if (hasLegacyVault)
+            {
+                try
+                {
+                    Directory.Move(legacyVaultDir, defaultVaultDir);
+                }
+                catch
+                {
+                    CopyDirectoryRecursive(legacyVaultDir, defaultVaultDir);
+                    try { Directory.Delete(legacyVaultDir, recursive: true); } catch { }
+                }
+            }
+
+            if (hasLegacyCred)
+            {
+                try
+                {
+                    File.Move(legacyCredFile, defaultCredFile, overwrite: false);
+                }
+                catch
+                {
+                    File.Copy(legacyCredFile, defaultCredFile, overwrite: false);
+                    try { File.Delete(legacyCredFile); } catch { }
+                }
+            }
+        }
+        catch
+        {
+            // Non-fatal: best-effort migration; do not block startup.
+        }
+    }
+
+    private static void CopyDirectoryRecursive(string sourceDir, string destinationDir)
+    {
+        Directory.CreateDirectory(destinationDir);
+        foreach (string file in Directory.GetFiles(sourceDir))
+        {
+            string destFile = Path.Combine(destinationDir, Path.GetFileName(file));
+            File.Copy(file, destFile, overwrite: true);
+        }
+        foreach (string subDir in Directory.GetDirectories(sourceDir))
+        {
+            string destSub = Path.Combine(destinationDir, Path.GetFileName(subDir));
+            CopyDirectoryRecursive(subDir, destSub);
+        }
+    }
+
     public static string CoreDirectory => Path.Combine(DataDirectory, "core");
 
     public static string LocalesDirectory => Path.Combine(DataDirectory, "locales");
@@ -210,6 +361,34 @@ public sealed class Preferences
             Server = "https://vault.bitwarden.com";
         else
             Server = Server.Trim().TrimEnd('/');
+
+        // Normalize AccountProfile objects IN PLACE so live AccountSession.Profile references never detach on Save()!
+        Accounts ??= new List<AccountProfile>();
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = Accounts.Count - 1; i >= 0; i--)
+        {
+            var acc = Accounts[i];
+            if (acc == null)
+            {
+                Accounts.RemoveAt(i);
+                continue;
+            }
+            string safeId = AccountProfile.SanitizeId(acc.Id);
+            if (!seenIds.Add(safeId))
+            {
+                Accounts.RemoveAt(i);
+                continue;
+            }
+            acc.Id = safeId;
+            acc.Label = (acc.Label ?? string.Empty).Trim();
+            acc.Server = string.IsNullOrWhiteSpace(acc.Server)
+                ? "https://vault.bitwarden.com"
+                : acc.Server.Trim().TrimEnd('/');
+            acc.BadgeColor = AccountProfile.NormalizeBadgeColor(acc.BadgeColor);
+        }
+
+        if (Accounts.Count > 0)
+            Server = Accounts[0].Server;
 
         GitHubMirror ??= string.Empty;
         Delay = Math.Clamp(Delay, 50, 3000);
@@ -324,6 +503,7 @@ public sealed class Preferences
         Language = Localization.I18n.AutoCode;
         ThemeMode = "system";
         Server = "https://vault.bitwarden.com";
+        Accounts.Clear();
         GitHubMirror = string.Empty;
         Delay = 120;
         KeyPressIntervalMs = 4;

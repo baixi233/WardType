@@ -34,13 +34,20 @@ public sealed class QuickAccessWindow : Window
 
     private readonly Border _lockedPane;
     private readonly TextBlock _unlockTitle;
+    private readonly ComboBox _unlockAccountCombo;
     private readonly TextBox _unlockSecretBox;
     private readonly Button _unlockTogglePinBtn;
+    private readonly Button _unlockBackToSearchBtn;
     private readonly Button _unlockSubmitBtn;
     private bool _unlockUsingPin;
+    private bool _showingAdditionalUnlock;
 
     private readonly StackPanel _unlockedPane;
+    private readonly Border _partialLockBanner;
+    private readonly TextBlock _partialLockText;
     private readonly TextBox _searchBox;
+
+    private sealed record UnlockAccountChoice(string Id, string Label);
     private readonly ListBox _candidatesList;
     private readonly TextBlock _emptyResultsText;
     private readonly ComboBox _presetCombo;
@@ -225,8 +232,22 @@ public sealed class QuickAccessWindow : Window
 
         // --- Inline Locked Pane ---
         _unlockTitle = new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = 14, Foreground = UiPalette.InkPrimary };
+        _unlockAccountCombo = new ComboBox
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Height = 35,
+            IsVisible = false,
+            DisplayMemberBinding = new Avalonia.Data.Binding(nameof(UnlockAccountChoice.Label))
+        };
+        _unlockAccountCombo.SelectionChanged += (_, _) =>
+        {
+            if (!_unlockUsingPin) SyncInlineUnlockTitleForAccount();
+        };
+
         _unlockSecretBox = UiControls.PasswordBox(I18n.S("输入主密码按 Enter…", "Enter Master Password and press Enter…"), height: 38);
         _unlockTogglePinBtn = UiControls.ActionButton(I18n.S("切换主密码", "Master Password"));
+        _unlockBackToSearchBtn = UiControls.ActionButton(I18n.S("返回检索", "Back to Search"));
+        _unlockBackToSearchBtn.IsVisible = false;
         _unlockSubmitBtn = UiControls.ActionButton(I18n.S("解锁并继续", "Unlock"), UiIcons.Unlock, primary: true);
 
         _unlockTogglePinBtn.Click += (_, _) =>
@@ -235,6 +256,12 @@ public sealed class QuickAccessWindow : Window
             _unlockSecretBox.Text = string.Empty;
             SyncInlineUnlockLabels();
             _unlockSecretBox.Focus();
+        };
+        _unlockBackToSearchBtn.Click += (_, _) =>
+        {
+            _showingAdditionalUnlock = false;
+            SyncFullViewState();
+            _searchBox?.Focus();
         };
         _unlockSubmitBtn.Click += async (_, _) => await InlineSecretUnlockAsync();
         _unlockSecretBox.KeyDown += async (_, e) =>
@@ -246,10 +273,12 @@ public sealed class QuickAccessWindow : Window
             }
         };
 
-        var unlockActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        var unlockActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,8,Auto") };
         Grid.SetColumn(_unlockTogglePinBtn, 0);
-        Grid.SetColumn(_unlockSubmitBtn, 2);
+        Grid.SetColumn(_unlockBackToSearchBtn, 2);
+        Grid.SetColumn(_unlockSubmitBtn, 4);
         unlockActions.Children.Add(_unlockTogglePinBtn);
+        unlockActions.Children.Add(_unlockBackToSearchBtn);
         unlockActions.Children.Add(_unlockSubmitBtn);
 
         _lockedPane = new Border
@@ -262,11 +291,41 @@ public sealed class QuickAccessWindow : Window
             Child = new StackPanel
             {
                 Spacing = 10,
-                Children = { _unlockTitle, _unlockSecretBox, unlockActions }
+                Children = { _unlockTitle, _unlockAccountCombo, _unlockSecretBox, unlockActions }
             }
         };
 
         // --- Unlocked Search & Candidates Pane ---
+        _partialLockText = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = UiPalette.AmberText,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var unlockRemainingBtn = UiControls.ActionButton(I18n.S("解锁更多", "Unlock More"), UiIcons.Unlock, padding: new Thickness(10, 4));
+        unlockRemainingBtn.Click += (_, _) =>
+        {
+            _showingAdditionalUnlock = true;
+            _unlockUsingPin = false; // Master password by default for unlocking remaining locked vault
+            SyncFullViewState();
+            _unlockSecretBox.Focus();
+        };
+        var partialGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
+        partialGrid.Children.Add(_partialLockText);
+        Grid.SetColumn(unlockRemainingBtn, 2);
+        partialGrid.Children.Add(unlockRemainingBtn);
+        _partialLockBanner = new Border
+        {
+            Background = UiPalette.AmberBg,
+            BorderBrush = UiPalette.AmberBorder,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10, 6),
+            IsVisible = false,
+            Child = partialGrid
+        };
+
         _searchBox = UiControls.SearchBox(I18n.S("搜索名称、用户名或网站域名…", "Search name, username, or website domain…"), height: 40);
         _searchBox.FontSize = 14;
         _searchBox.CornerRadius = new CornerRadius(10);
@@ -371,7 +430,7 @@ public sealed class QuickAccessWindow : Window
         _unlockedPane = new StackPanel
         {
             Spacing = 10,
-            Children = { _searchBox, listContainer, controlsRow, shortcutHintBar }
+            Children = { _partialLockBanner, _searchBox, listContainer, controlsRow, shortcutHintBar }
         };
 
         _statusText = new TextBlock
@@ -445,13 +504,14 @@ public sealed class QuickAccessWindow : Window
         Deactivated += (_, _) =>
         {
             if (!_controller.Preferences.HideQuickAccessOnBlur) return;
-            if (_submittingOrModal || _isClosing || _presetCombo.IsDropDownOpen) return;
+            if (_submittingOrModal || _isClosing || _presetCombo.IsDropDownOpen || _unlockAccountCombo.IsDropDownOpen) return;
             if ((DateTime.UtcNow - _openedUtc).TotalMilliseconds < 180) return;
 
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 if (!IsActive && IsVisible && !_submittingOrModal && !_isClosing &&
-                    !_presetCombo.IsDropDownOpen && _controller.Preferences.HideQuickAccessOnBlur)
+                    !_presetCombo.IsDropDownOpen && !_unlockAccountCombo.IsDropDownOpen &&
+                    _controller.Preferences.HideQuickAccessOnBlur)
                 {
                     Close();
                 }
@@ -495,10 +555,14 @@ public sealed class QuickAccessWindow : Window
     private void SyncFullViewState()
     {
         bool unlocked = _controller.IsUnlocked;
-        _lockedPane.IsVisible = !unlocked;
-        _unlockedPane.IsVisible = unlocked;
+        if (!unlocked || _controller.LockedSignedInAccounts.Count == 0)
+            _showingAdditionalUnlock = false;
 
-        if (!unlocked)
+        bool showLocked = !unlocked || _showingAdditionalUnlock;
+        _lockedPane.IsVisible = showLocked;
+        _unlockedPane.IsVisible = !showLocked;
+
+        if (showLocked)
         {
             SyncInlineUnlockLabels();
             _statusText.Text = _controller.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn
@@ -507,6 +571,14 @@ public sealed class QuickAccessWindow : Window
         }
         else
         {
+            var remainingLocked = _controller.LockedSignedInAccounts;
+            _partialLockBanner.IsVisible = remainingLocked.Count > 0;
+            if (remainingLocked.Count > 0)
+            {
+                string names = string.Join(" / ", remainingLocked.Select(a => a.DisplayLabel));
+                _partialLockText.Text = I18n.Format("仍有未解锁保管库：{0}", "Locked vault(s): {0}", names);
+            }
+
             RefreshCandidateList();
             _statusText.Text = _target.Context.IsElevated
                 ? I18n.S("提示：目标窗口为管理员权限，建议使用 Ctrl+Shift+C 安全复制密码。", "Note: Target runs as Administrator. Use Ctrl+Shift+C to copy password.")
@@ -514,24 +586,55 @@ public sealed class QuickAccessWindow : Window
         }
     }
 
+    private void SyncInlineUnlockTitleForAccount()
+    {
+        if (_unlockAccountCombo.SelectedItem is UnlockAccountChoice choice && _controller.FindAccount(choice.Id) is { } acc)
+        {
+            _unlockTitle.Text = _controller.HasMultipleAccounts
+                ? I18n.Format("输入「{0}」主密码解锁", "Unlock '{0}' with Master Password", acc.DisplayLabel)
+                : I18n.S("输入 Bitwarden 主密码解锁", "Unlock with Master Password");
+        }
+    }
+
     private void SyncInlineUnlockLabels()
     {
-        bool signedIn = _controller.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn;
+        var locked = _controller.LockedSignedInAccounts;
+        bool signedIn = _controller.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn && locked.Count > 0;
         _unlockSecretBox.IsVisible = signedIn;
         _unlockSubmitBtn.IsVisible = signedIn;
+        _unlockBackToSearchBtn.IsVisible = _showingAdditionalUnlock && _controller.IsUnlocked;
+
         if (!signedIn)
         {
+            _unlockAccountCombo.IsVisible = false;
             _unlockTitle.Text = I18n.S("尚未登录 Bitwarden 账号", "Not Signed In to Bitwarden");
             _unlockTogglePinBtn.IsVisible = false;
             return;
         }
 
+        string? prevAccId = (_unlockAccountCombo.SelectedItem as UnlockAccountChoice)?.Id;
+        var choices = locked.Select(a => new UnlockAccountChoice(a.Id, $"{a.DisplayLabel}  ({a.Server})")).ToList();
+        _unlockAccountCombo.ItemsSource = choices;
+        int idx = prevAccId != null ? choices.FindIndex(c => string.Equals(c.Id, prevAccId, StringComparison.OrdinalIgnoreCase)) : 0;
+        _unlockAccountCombo.SelectedIndex = idx >= 0 ? idx : 0;
+
         bool hasPin = _controller.QuickUnlock.HasPinConfigured;
         if (!hasPin) _unlockUsingPin = false;
 
-        _unlockTitle.Text = _unlockUsingPin
-            ? I18n.S("输入快捷 PIN 解锁", "Unlock with Quick PIN")
-            : I18n.S("输入 Bitwarden 主密码解锁", "Unlock with Master Password");
+        _unlockAccountCombo.IsVisible = !_unlockUsingPin && choices.Count > 1;
+
+        if (_unlockUsingPin)
+        {
+            int pinCount = _controller.QuickUnlock.EnrolledAccountCount;
+            _unlockTitle.Text = pinCount > 1
+                ? I18n.Format("输入快捷 PIN 并行解锁（{0} 个保管库）", "Enter Quick PIN to Unlock {0} Vaults", pinCount)
+                : I18n.S("输入快捷 PIN 解锁", "Unlock with Quick PIN");
+        }
+        else
+        {
+            SyncInlineUnlockTitleForAccount();
+        }
+
         _unlockSecretBox.Watermark = _unlockUsingPin
             ? I18n.S("输入快捷 PIN 按 Enter…", "Enter Quick PIN and press Enter…")
             : I18n.S("输入主密码按 Enter…", "Enter Master Password and press Enter…");
@@ -546,7 +649,7 @@ public sealed class QuickAccessWindow : Window
 
     private void RefreshCandidateList()
     {
-        string? priorId = SelectedCandidate?.Entry.Id;
+        string? priorKey = SelectedCandidate?.Entry.CompositeKey;
         _ranked = CandidateRanker.RankAndFilter(
             _controller.Entries,
             _target.Context,
@@ -558,7 +661,7 @@ public sealed class QuickAccessWindow : Window
 
         if (_ranked.Count > 0)
         {
-            int idx = priorId != null ? _ranked.FindIndex(x => x.Entry.Id == priorId) : 0;
+            int idx = priorKey != null ? _ranked.FindIndex(x => x.Entry.CompositeKey == priorKey) : 0;
             _candidatesList.SelectedIndex = idx >= 0 ? idx : 0;
         }
         UpdateActionButtonsState();
@@ -572,7 +675,7 @@ public sealed class QuickAccessWindow : Window
         _copyPasswordBtn.IsEnabled = hasSelection;
     }
 
-    private static Control BuildCandidateRow(RankedCandidate? item, INameScope _)
+    private Control BuildCandidateRow(RankedCandidate? item, INameScope _)
     {
         if (item == null) return new Panel();
 
@@ -633,6 +736,11 @@ public sealed class QuickAccessWindow : Window
             VerticalAlignment = VerticalAlignment.Center
         };
 
+        if (_controller.HasMultipleAccounts && !string.IsNullOrEmpty(item.Entry.AccountLabel))
+        {
+            badges.Children.Add(UiControls.SemiTag(item.Entry.AccountLabel, item.Entry.AccountBadgeColor, 10.5));
+        }
+
         if (item.PrimaryBadge != null)
         {
             string semiColor = item.Tier switch
@@ -675,11 +783,18 @@ public sealed class QuickAccessWindow : Window
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
+            if (_showingAdditionalUnlock && _controller.IsUnlocked)
+            {
+                _showingAdditionalUnlock = false;
+                SyncFullViewState();
+                _searchBox.Focus();
+                return;
+            }
             Close();
             return;
         }
 
-        if (!_controller.IsUnlocked) return;
+        if (!_controller.IsUnlocked || _showingAdditionalUnlock) return;
 
         if (e.Key == Key.Down && _ranked.Count > 0)
         {
@@ -759,13 +874,15 @@ public sealed class QuickAccessWindow : Window
         _unlockSubmitBtn.IsEnabled = false;
         try
         {
+            string? selectedAccountId = (_unlockAccountCombo.SelectedItem as UnlockAccountChoice)?.Id;
             bool ok = _unlockUsingPin
                 ? await _controller.UnlockWithPinAsync(secret)
-                : await _controller.UnlockWithMasterPasswordAsync(secret);
+                : await _controller.UnlockWithMasterPasswordAsync(secret, selectedAccountId);
 
             _unlockSecretBox.Text = string.Empty;
             if (ok && _controller.IsUnlocked)
             {
+                _showingAdditionalUnlock = false;
                 SyncFullViewState();
                 _searchBox.Focus();
             }
@@ -824,7 +941,7 @@ public sealed class QuickAccessWindow : Window
         var selected = SelectedCandidate;
         if (selected == null) return;
 
-        var details = await _controller.LoadLoginDetailsAsync(selected.Entry.Id);
+        var details = await _controller.LoadLoginDetailsAsync(selected.Entry.AccountId, selected.Entry.Id);
         if (details == null) return;
 
         string value = copyPassword ? details.Password : details.Username;
@@ -869,6 +986,7 @@ public sealed class QuickAccessWindow : Window
             if (createdRule != null)
             {
                 await _controller.MutateDesktopRulesAsync(
+                    selected.Entry.AccountId,
                     selected.Entry.Id,
                     new[] { createdRule },
                     Array.Empty<string>());

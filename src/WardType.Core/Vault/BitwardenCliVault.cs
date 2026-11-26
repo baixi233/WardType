@@ -218,12 +218,16 @@ public sealed class BitwardenCliVault : IVault
 
         if (!string.IsNullOrEmpty(rawSession) && rawSession.IndexOfAny(new[] { ' ', '\r', '\n', '\t' }) < 0)
         {
-            Interlocked.Exchange(ref _sessionKey, rawSession);
+            // Verify that the session key returned by 'bw login --raw' is accepted by subsequent CLI invocations
+            // (so Quick PIN session wrapping is guaranteed to work after lock/restart); otherwise run 'bw unlock --raw'.
+            if (await IsSessionAcceptedByCliAsync(rawSession, token))
+            {
+                Interlocked.Exchange(ref _sessionKey, rawSession);
+                return;
+            }
         }
-        else
-        {
-            await UnlockAsync(masterPassword, token);
-        }
+
+        await UnlockAsync(masterPassword, token);
     }
 
     public async Task SignInAndUnlockWithApiKeyAsync(
@@ -274,13 +278,50 @@ public sealed class BitwardenCliVault : IVault
     {
         ValidateSessionFormat(sessionKey);
 
-        // Verify the session is still accepted by Bitwarden CLI (e.g., user hasn't logged out).
+        // Verify the session is still accepted by Bitwarden CLI (e.g., user hasn't logged out or rotated session).
         var statusObj = ParseObject(await RunCliAsync(new[] { "status" }, token, sessionKey: sessionKey));
         string status = GetString(statusObj, "status");
-        if (status != "unlocked")
-            throw new VaultException(I18n.S("快捷解锁会话已失效，请使用主密码重新解锁。", "Quick unlock session expired. Please unlock with your master password."));
+        if (string.Equals(status, "unauthenticated", StringComparison.OrdinalIgnoreCase))
+            throw new VaultException(I18n.S("账号登录已退出，请重新连接账号。", "Account is signed out. Please connect your account again."));
+
+        if (!string.Equals(status, "unlocked", StringComparison.OrdinalIgnoreCase))
+        {
+            // Fallback check for Bitwarden CLI versions where 'bw status' falsely reports 'locked'
+            // despite a valid BW_SESSION: verify directly via 'bw unlock --check'.
+            bool verified = await CheckUnlockWithCliAsync(sessionKey, token);
+            if (!verified)
+                throw new VaultException(I18n.S("快捷解锁会话已失效，请使用主密码重新解锁。", "Quick unlock session expired. Please unlock with your master password."));
+        }
 
         Interlocked.Exchange(ref _sessionKey, sessionKey);
+    }
+
+    private async Task<bool> IsSessionAcceptedByCliAsync(string sessionKey, CancellationToken token)
+    {
+        try
+        {
+            var statusObj = ParseObject(await RunCliAsync(new[] { "status" }, token, sessionKey: sessionKey));
+            if (string.Equals(GetString(statusObj, "status"), "unlocked", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        catch
+        {
+            // Fall through to unlock --check
+        }
+        return await CheckUnlockWithCliAsync(sessionKey, token);
+    }
+
+    private async Task<bool> CheckUnlockWithCliAsync(string sessionKey, CancellationToken token)
+    {
+        try
+        {
+            await RunCliAsync(new[] { "unlock", "--check" }, token, sessionKey: sessionKey);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public async Task LogoutAsync(CancellationToken token)

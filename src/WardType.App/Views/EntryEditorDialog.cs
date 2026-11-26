@@ -20,6 +20,7 @@ public sealed class EntryEditorDialog : Window
     private readonly AppController _controller;
     private readonly LoginDetails _workingCopy;
     private readonly string? _entryId;
+    private string _targetAccountId;
     private string? _expectedRevisionDate;
     private bool _hasLocalEdits;
     private bool _isApplyingExternalReload;
@@ -27,6 +28,7 @@ public sealed class EntryEditorDialog : Window
     private readonly Border _syncNoticeBanner;
     private readonly TextBlock _syncNoticeText;
 
+    private readonly ComboBox? _accountCombo;
     private readonly TextBox _nameBox;
     private readonly ComboBox _folderCombo;
     private readonly CheckBox _favoriteCheck;
@@ -52,18 +54,27 @@ public sealed class EntryEditorDialog : Window
     private readonly Button _saveBtn;
 
     private sealed record FolderChoice(string? Id, string Label);
+    private sealed record AccountChoice(string Id, string Label);
 
     public LoginDetails? SavedEntry { get; private set; }
 
-    public EntryEditorDialog(AppController controller, LoginDetails? existing)
+    public EntryEditorDialog(AppController controller, LoginDetails? existing, string? defaultAccountId = null)
     {
         _controller = controller;
         _entryId = existing?.Id;
+        var unlockedAccounts = controller.UnlockedAccounts;
+        _targetAccountId = existing != null
+            ? existing.AccountId
+            : (!string.IsNullOrWhiteSpace(defaultAccountId) && unlockedAccounts.Any(a => string.Equals(a.Id, defaultAccountId, StringComparison.OrdinalIgnoreCase))
+                ? defaultAccountId!
+                : (unlockedAccounts.FirstOrDefault()?.Id ?? controller.PrimaryAccount?.Id ?? WardType.Core.Configuration.AccountProfile.DefaultAccountId));
+
         _expectedRevisionDate = existing?.RevisionDate;
         _workingCopy = existing != null
             ? new LoginDetails
             {
                 Id = existing.Id,
+                AccountId = existing.AccountId,
                 Name = existing.Name,
                 Username = existing.Username,
                 Password = existing.Password,
@@ -77,7 +88,7 @@ public sealed class EntryEditorDialog : Window
                 DesktopRules = new List<DesktopUriRule>(existing.DesktopRules),
                 CustomFields = new List<CustomFieldEntry>(existing.CustomFields)
             }
-            : new LoginDetails();
+            : new LoginDetails { AccountId = _targetAccountId };
 
         Title = existing == null
             ? I18n.S("新建登录条目", "New Login Item")
@@ -99,17 +110,32 @@ public sealed class EntryEditorDialog : Window
         };
         _nameBox.Classes.Add("clearButton");
         _folderCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 };
-        _folderCombo.Items.Add(new FolderChoice(null, I18n.S("未分类", "No Folder")));
-        int folderIdx = 0;
-        foreach (var f in controller.Folders)
-        {
-            var choice = new FolderChoice(f.Id, f.Name);
-            _folderCombo.Items.Add(choice);
-            if (!string.IsNullOrEmpty(_workingCopy.FolderId) && string.Equals(f.Id, _workingCopy.FolderId, StringComparison.Ordinal))
-                folderIdx = _folderCombo.Items.Count - 1;
-        }
         _folderCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(FolderChoice.Label));
-        _folderCombo.SelectedIndex = folderIdx;
+
+        if (existing == null && unlockedAccounts.Count > 1)
+        {
+            var accChoices = unlockedAccounts.Select(a => new AccountChoice(a.Id, $"{a.DisplayLabel}  ({a.Server})")).ToList();
+            _accountCombo = new ComboBox
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Height = 35,
+                ItemsSource = accChoices,
+                DisplayMemberBinding = new Avalonia.Data.Binding(nameof(AccountChoice.Label))
+            };
+            int accIdx = accChoices.FindIndex(a => string.Equals(a.Id, _targetAccountId, StringComparison.OrdinalIgnoreCase));
+            _accountCombo.SelectedIndex = accIdx >= 0 ? accIdx : 0;
+            _accountCombo.SelectionChanged += (_, _) =>
+            {
+                if (_accountCombo.SelectedItem is AccountChoice chosen)
+                {
+                    _targetAccountId = chosen.Id;
+                    _workingCopy.AccountId = chosen.Id;
+                    PopulateFolderCombo(selectedFolderId: null);
+                }
+            };
+        }
+
+        PopulateFolderCombo(_workingCopy.FolderId);
 
         _favoriteCheck = new CheckBox { Content = I18n.S("设为收藏条目（优先排序）", "Favorite (prioritize in lists)"), IsChecked = _workingCopy.Favorite };
         _usernameBox = new TextBox
@@ -356,25 +382,41 @@ public sealed class EntryEditorDialog : Window
             }
         };
 
+        var primaryCardChildren = new StackPanel { Spacing = 11 };
+        if (_accountCombo != null)
+        {
+            primaryCardChildren.Children.Add(new StackPanel
+            {
+                Children = { UiControls.SectionLabel(I18n.S("保存到保管库", "Target Vault")), _accountCombo }
+            });
+        }
+        else if (controller.HasMultipleAccounts && controller.FindAccount(_targetAccountId) is { } targetAcc)
+        {
+            primaryCardChildren.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children =
+                {
+                    new TextBlock { Text = I18n.S("所属保管库：", "Vault:"), FontSize = 12, Foreground = UiPalette.InkMuted, VerticalAlignment = VerticalAlignment.Center },
+                    UiControls.SemiTag(targetAcc.DisplayLabel, targetAcc.BadgeColor, 11.5)
+                }
+            });
+        }
+        primaryCardChildren.Children.Add(new StackPanel { Children = { UiControls.SectionLabel(I18n.S("条目名称 *", "Item Name *")), _nameBox } });
+        primaryCardChildren.Children.Add(new StackPanel { Children = { UiControls.SectionLabel(I18n.S("所属文件夹", "Folder")), _folderCombo } });
+        primaryCardChildren.Children.Add(_favoriteCheck);
+        primaryCardChildren.Children.Add(new StackPanel { Children = { UiControls.SectionLabel(I18n.S("用户名", "Username")), _usernameBox } });
+        primaryCardChildren.Children.Add(new StackPanel { Spacing = 6, Children = { UiControls.SectionLabel(I18n.S("密码", "Password")), passwordRow, _generatorPanel } });
+        primaryCardChildren.Children.Add(new StackPanel { Children = { UiControls.SectionLabel(I18n.S("两步验证码密钥 (TOTP)", "Authenticator Key (TOTP)")), _totpBox } });
+
         var scrollContent = new StackPanel
         {
             Spacing = 14,
             Children =
             {
                 _syncNoticeBanner,
-                UiControls.Card(new StackPanel
-                {
-                    Spacing = 11,
-                    Children =
-                    {
-                        new StackPanel { Children = { UiControls.SectionLabel(I18n.S("条目名称 *", "Item Name *")), _nameBox } },
-                        new StackPanel { Children = { UiControls.SectionLabel(I18n.S("所属文件夹", "Folder")), _folderCombo } },
-                        _favoriteCheck,
-                        new StackPanel { Children = { UiControls.SectionLabel(I18n.S("用户名", "Username")), _usernameBox } },
-                        new StackPanel { Spacing = 6, Children = { UiControls.SectionLabel(I18n.S("密码", "Password")), passwordRow, _generatorPanel } },
-                        new StackPanel { Children = { UiControls.SectionLabel(I18n.S("两步验证码密钥 (TOTP)", "Authenticator Key (TOTP)")), _totpBox } }
-                    }
-                }),
+                UiControls.Card(primaryCardChildren),
                 UiControls.Card(new StackPanel
                 {
                     Spacing = 10,
@@ -472,6 +514,20 @@ public sealed class EntryEditorDialog : Window
         }
     }
 
+    private void PopulateFolderCombo(string? selectedFolderId)
+    {
+        _folderCombo.Items.Clear();
+        _folderCombo.Items.Add(new FolderChoice(null, I18n.S("未分类", "No Folder")));
+        int folderIdx = 0;
+        foreach (var f in _controller.GetFoldersForAccount(_targetAccountId))
+        {
+            _folderCombo.Items.Add(new FolderChoice(f.Id, f.Name));
+            if (!string.IsNullOrEmpty(selectedFolderId) && string.Equals(f.Id, selectedFolderId, StringComparison.Ordinal))
+                folderIdx = _folderCombo.Items.Count - 1;
+        }
+        _folderCombo.SelectedIndex = folderIdx;
+    }
+
     private void MarkDirty()
     {
         if (!_isApplyingExternalReload) _hasLocalEdits = true;
@@ -482,7 +538,7 @@ public sealed class EntryEditorDialog : Window
         if (string.IsNullOrEmpty(_entryId) || !_saveBtn.IsEnabled) return;
         try
         {
-            var latest = await _controller.LoadLoginDetailsAsync(_entryId);
+            var latest = await _controller.LoadLoginDetailsAsync(_targetAccountId, _entryId);
             if (latest == null) return;
 
             bool changed =
@@ -539,16 +595,7 @@ public sealed class EntryEditorDialog : Window
             _notesBox.Text = latest.Notes;
             _favoriteCheck.IsChecked = latest.Favorite;
 
-            _folderCombo.Items.Clear();
-            _folderCombo.Items.Add(new FolderChoice(null, I18n.S("未分类", "No Folder")));
-            int folderIdx = 0;
-            foreach (var f in _controller.Folders)
-            {
-                _folderCombo.Items.Add(new FolderChoice(f.Id, f.Name));
-                if (!string.IsNullOrEmpty(latest.FolderId) && string.Equals(f.Id, latest.FolderId, StringComparison.Ordinal))
-                    folderIdx = _folderCombo.Items.Count - 1;
-            }
-            _folderCombo.SelectedIndex = folderIdx;
+            PopulateFolderCombo(latest.FolderId);
 
             RebuildRulesList();
             RebuildWebsitesList();
@@ -790,7 +837,8 @@ public sealed class EntryEditorDialog : Window
 
         try
         {
-            var saved = await _controller.SaveLoginDetailsAsync(_entryId, _workingCopy, _expectedRevisionDate);
+            _workingCopy.AccountId = _targetAccountId;
+            var saved = await _controller.SaveLoginDetailsAsync(_targetAccountId, _entryId, _workingCopy, _expectedRevisionDate);
             if (saved != null)
             {
                 SavedEntry = saved;

@@ -5,23 +5,28 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using WardType.App.Services;
 using WardType.App.UI;
+using WardType.Core.Configuration;
 using WardType.Core.Localization;
+using WardType.Core.Models;
 using WardType.Core.Security;
 
 namespace WardType.App.Views;
 
 /// <summary>
-/// Native GUI Account Connection Dialog replacing the raw console window:
-/// - Supports Official Cloud (US / EU) and custom self-hosted Vaultwarden HTTPS URLs.
-/// - Supports both Personal API Key (client_id + client_secret + master password, bypassing New Device Email blocks)
-///   and standard Email + Master Password (+ optional 6-digit TOTP code).
-/// - Optionally encrypts and saves credentials locally via <see cref="SavedCredentialStore"/> (DPAPI + AES-256-GCM)
-///   for zero-prompt automatic connection and quick unlock across restarts.
+/// Native GUI Account Connection Dialog supporting both single-account login and adding parallel vaults:
+/// - Optional vault alias &amp; badge color for clear multi-vault identification.
+/// - Official Cloud (US / EU) and self-hosted Vaultwarden HTTPS URLs.
+/// - Personal API Key (client_id + client_secret + master password) or Email + Master Password (+ optional TOTP).
+/// - Encrypted local identity persistence via <see cref="SavedCredentialStore"/> (DPAPI + AES-256-GCM).
 /// </summary>
 public sealed class AccountLoginDialog : Window
 {
     private readonly AppController _controller;
+    private readonly string? _targetAccountId;
+    private readonly bool _createNewAccount;
 
+    private readonly TextBox _labelBox;
+    private readonly ComboBox _colorCombo;
     private readonly TextBox _serverBox;
     private readonly RadioButton _apiKeyModeRadio;
     private readonly RadioButton _passwordModeRadio;
@@ -41,24 +46,69 @@ public sealed class AccountLoginDialog : Window
     private readonly Button _connectBtn;
     private readonly Button _terminalFallbackBtn;
 
-    public bool ConnectedSuccessfully { get; private set; }
+    private sealed record ColorChoice(string Code, string Label);
 
-    public AccountLoginDialog(AppController controller)
+    public bool ConnectedSuccessfully { get; private set; }
+    public string? ConnectedAccountId { get; private set; }
+
+    public AccountLoginDialog(AppController controller, string? targetAccountId = null, bool createNewAccount = false)
     {
         _controller = controller;
-        var saved = controller.SavedCredentials.TryLoad();
+        _createNewAccount = createNewAccount;
 
-        Title = I18n.S("连接 Bitwarden 账号", "Connect Bitwarden Account");
+        AccountSession? existingSession = createNewAccount
+            ? null
+            : controller.ResolveAccountOrPrimary(targetAccountId);
+        if (existingSession == null)
+            _createNewAccount = true;
+        _targetAccountId = existingSession?.Id;
+
+        var saved = existingSession?.SavedCredentials.TryLoad();
+
+        Title = createNewAccount
+            ? I18n.S("添加并行 Bitwarden 账号", "Add Parallel Bitwarden Account")
+            : I18n.S("连接 Bitwarden 账号", "Connect Bitwarden Account");
         Icon = UiPalette.CreateBrandWindowIcon();
-        Width = 550;
+        Width = 560;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = UiPalette.CanvasBg;
 
+        _labelBox = new TextBox
+        {
+            Text = existingSession?.Profile.Label ?? string.Empty,
+            Watermark = I18n.S("选填，如：个人云库 / 公司自建库", "Optional, e.g. Personal / Work Vault"),
+            Height = 36,
+            CornerRadius = new CornerRadius(8)
+        };
+        _labelBox.Classes.Add("clearButton");
+
+        string initialColor = createNewAccount
+            ? AccountProfile.PickNextBadgeColor(controller.Preferences.Accounts)
+            : (existingSession?.BadgeColor ?? "Blue");
+
+        _colorCombo = new ComboBox { Height = 36, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var colorChoices = BuildColorChoices();
+        _colorCombo.ItemsSource = colorChoices;
+        _colorCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(ColorChoice.Label));
+        int colorIdx = colorChoices.FindIndex(c => string.Equals(c.Code, initialColor, StringComparison.OrdinalIgnoreCase));
+        _colorCombo.SelectedIndex = colorIdx >= 0 ? colorIdx : 0;
+
+        var identityGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,10,130"),
+            Children =
+            {
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("保管库别名（多库同屏标识）", "Vault Alias (Multi-Vault Badge)")), _labelBox } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("徽标颜色", "Badge Color")), _colorCombo } }
+            }
+        };
+        Grid.SetColumn((Control)identityGrid.Children[1], 2);
+
         _serverBox = new TextBox
         {
-            Text = saved?.Server ?? controller.Preferences.Server,
+            Text = saved?.Server ?? existingSession?.Server ?? "https://vault.bitwarden.com",
             Watermark = "https://vault.bitwarden.com",
             Height = 36,
             CornerRadius = new CornerRadius(8)
@@ -187,10 +237,35 @@ public sealed class AccountLoginDialog : Window
             "Fallback interactive terminal login for hardware keys or custom SSO"));
         _terminalFallbackBtn.Click += async (_, _) =>
         {
+            string server = (_serverBox.Text ?? string.Empty).Trim().TrimEnd('/');
+            if (!Uri.TryCreate(server, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+                server = "https://vault.bitwarden.com";
+
+            string chosenColor = (_colorCombo.SelectedItem as ColorChoice)?.Code ?? "Blue";
+            string chosenLabel = (_labelBox.Text ?? string.Empty).Trim();
+
+            AccountSession target;
+            bool createdNow = false;
+            if (_createNewAccount || _controller.ResolveAccountOrPrimary(_targetAccountId) == null)
+            {
+                target = _controller.AddAccountProfile(chosenLabel, server, chosenColor);
+                createdNow = true;
+            }
+            else
+            {
+                target = _controller.ResolveAccountOrPrimary(_targetAccountId)!;
+                _controller.UpdateAccountProfile(target.Id, chosenLabel, chosenColor, server);
+            }
+
             Hide();
-            await _controller.InteractiveTerminalSignInAsync();
-            bool signedIn = _controller.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn;
+            await _controller.InteractiveTerminalSignInAsync(target.Id);
+            bool signedIn = target.Status == VaultStatus.SignedIn;
+            if (!signedIn && createdNow)
+            {
+                await _controller.RemoveAccountAsync(target.Id);
+            }
             ConnectedSuccessfully = signedIn;
+            ConnectedAccountId = signedIn ? target.Id : null;
             Close(signedIn);
         };
 
@@ -258,6 +333,7 @@ public sealed class AccountLoginDialog : Window
             Spacing = 12,
             Children =
             {
+                identityGrid,
                 new StackPanel
                 {
                     Spacing = 6,
@@ -296,7 +372,9 @@ public sealed class AccountLoginDialog : Window
 
         Content = UiControls.WrapImmersiveDialogChrome(
             this,
-            I18n.S("连接 Bitwarden / Vaultwarden 账号", "Connect Bitwarden / Vaultwarden"),
+            createNewAccount
+                ? I18n.S("添加并行 Bitwarden / Vaultwarden 账号", "Add Parallel Bitwarden / Vaultwarden Account")
+                : I18n.S("连接 Bitwarden / Vaultwarden 账号", "Connect Bitwarden / Vaultwarden"),
             I18n.S(
                 "在后台通过本地官方 CLI 静默认证并直接解锁保管库，全程无需打开命令行窗口。",
                 "Authenticates and unlocks silently via the official local CLI without opening a terminal window."),
@@ -331,6 +409,16 @@ public sealed class AccountLoginDialog : Window
         };
     }
 
+    private static List<ColorChoice> BuildColorChoices() => new()
+    {
+        new("Blue", I18n.S("蓝色 (Blue)", "Blue")),
+        new("Green", I18n.S("绿色 (Green)", "Green")),
+        new("Purple", I18n.S("紫色 (Purple)", "Purple")),
+        new("Amber", I18n.S("琥珀 (Amber)", "Amber")),
+        new("Cyan", I18n.S("青色 (Cyan)", "Cyan")),
+        new("Orange", I18n.S("橙色 (Orange)", "Orange"))
+    };
+
     private async Task SubmitConnectAsync()
     {
         string server = (_serverBox.Text ?? string.Empty).Trim().TrimEnd('/');
@@ -352,6 +440,8 @@ public sealed class AccountLoginDialog : Window
         string email = (_emailBox.Text ?? string.Empty).Trim();
         string totpCode = (_totpCodeBox.Text ?? string.Empty).Trim();
         string masterPassword = _masterPasswordBox.Text ?? string.Empty;
+        string chosenLabel = (_labelBox.Text ?? string.Empty).Trim();
+        string chosenColor = (_colorCombo.SelectedItem as ColorChoice)?.Code ?? "Blue";
 
         if (isApiKey)
         {
@@ -382,8 +472,21 @@ public sealed class AccountLoginDialog : Window
         void OnMsg(string m) => latestMsg = m;
         _controller.StatusMessageChanged += OnMsg;
 
+        AccountSession? newlyCreated = null;
         try
         {
+            AccountSession target;
+            if (_createNewAccount || _controller.ResolveAccountOrPrimary(_targetAccountId) == null)
+            {
+                target = _controller.AddAccountProfile(chosenLabel, server, chosenColor);
+                newlyCreated = target;
+            }
+            else
+            {
+                target = _controller.ResolveAccountOrPrimary(_targetAccountId)!;
+                _controller.UpdateAccountProfile(target.Id, chosenLabel, chosenColor);
+            }
+
             var creds = new SavedAccountCredentials
             {
                 Mode = isApiKey ? AccountLoginMode.ApiKey : AccountLoginMode.Password,
@@ -395,17 +498,25 @@ public sealed class AccountLoginDialog : Window
             };
 
             bool ok = await _controller.ConnectAndUnlockWithFormAsync(
+                target.Id,
                 creds,
                 string.IsNullOrEmpty(totpCode) ? null : totpCode,
                 saveEncryptedLocally: _saveEncryptedCheck.IsChecked == true);
 
-            if (ok && _controller.IsUnlocked)
+            if (ok && target.IsUnlocked)
             {
                 ConnectedSuccessfully = true;
+                ConnectedAccountId = target.Id;
                 _masterPasswordBox.Text = string.Empty;
                 _clientSecretBox.Text = string.Empty;
                 Close(true);
                 return;
+            }
+
+            if (newlyCreated != null && newlyCreated.Status != VaultStatus.SignedIn)
+            {
+                await _controller.RemoveAccountAsync(newlyCreated.Id);
+                newlyCreated = null;
             }
 
             ShowError(latestMsg ?? I18n.S(
@@ -429,6 +540,8 @@ public sealed class AccountLoginDialog : Window
     {
         _connectBtn.IsEnabled = !busy;
         _terminalFallbackBtn.IsEnabled = !busy;
+        _labelBox.IsEnabled = !busy;
+        _colorCombo.IsEnabled = !busy;
         _serverBox.IsEnabled = !busy;
         _apiKeyModeRadio.IsEnabled = !busy;
         _passwordModeRadio.IsEnabled = !busy;
@@ -438,5 +551,144 @@ public sealed class AccountLoginDialog : Window
         _totpCodeBox.IsEnabled = !busy;
         _masterPasswordBox.IsEnabled = !busy;
         _saveEncryptedCheck.IsEnabled = !busy;
+    }
+}
+
+/// <summary>
+/// Compact dialog for editing an existing vault's display alias, badge color, and (when signed out) server URL.
+/// </summary>
+public sealed class AccountProfileEditDialog : Window
+{
+    private sealed record ColorChoice(string Code, string Label);
+
+    public bool Saved { get; private set; }
+
+    public AccountProfileEditDialog(AppController controller, AccountSession session)
+    {
+        Title = I18n.S("编辑保管库信息", "Edit Vault Profile");
+        Icon = UiPalette.CreateBrandWindowIcon();
+        Width = 460;
+        SizeToContent = SizeToContent.Height;
+        CanResize = false;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Background = UiPalette.CanvasBg;
+
+        var labelBox = new TextBox
+        {
+            Text = session.Profile.Label,
+            Watermark = I18n.S("如：个人云库 / 公司自建库", "e.g. Personal / Work Vault"),
+            Height = 36,
+            CornerRadius = new CornerRadius(8)
+        };
+        labelBox.Classes.Add("clearButton");
+
+        var colorChoices = new List<ColorChoice>
+        {
+            new("Blue", I18n.S("蓝色 (Blue)", "Blue")),
+            new("Green", I18n.S("绿色 (Green)", "Green")),
+            new("Purple", I18n.S("紫色 (Purple)", "Purple")),
+            new("Amber", I18n.S("琥珀 (Amber)", "Amber")),
+            new("Cyan", I18n.S("青色 (Cyan)", "Cyan")),
+            new("Orange", I18n.S("橙色 (Orange)", "Orange"))
+        };
+        var colorCombo = new ComboBox
+        {
+            Height = 36,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = colorChoices,
+            DisplayMemberBinding = new Avalonia.Data.Binding(nameof(ColorChoice.Label))
+        };
+        int cIdx = colorChoices.FindIndex(c => string.Equals(c.Code, session.BadgeColor, StringComparison.OrdinalIgnoreCase));
+        colorCombo.SelectedIndex = cIdx >= 0 ? cIdx : 0;
+
+        bool signedIn = session.Status == VaultStatus.SignedIn;
+        var serverBox = new TextBox
+        {
+            Text = session.Server,
+            IsEnabled = !signedIn,
+            Height = 36,
+            CornerRadius = new CornerRadius(8)
+        };
+
+        var errorText = new TextBlock
+        {
+            Foreground = UiPalette.DangerText,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = false
+        };
+
+        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
+        cancelBtn.Click += (_, _) => Close(false);
+
+        var saveBtn = UiControls.ActionButton(I18n.S("保存", "Save"), primary: true);
+        void Submit()
+        {
+            string? nextServer = null;
+            if (!signedIn)
+            {
+                string cand = (serverBox.Text ?? string.Empty).Trim().TrimEnd('/');
+                if (!Uri.TryCreate(cand, UriKind.Absolute, out var uri) ||
+                    uri.Scheme != Uri.UriSchemeHttps ||
+                    !string.IsNullOrEmpty(uri.UserInfo) ||
+                    !string.IsNullOrEmpty(uri.Query) ||
+                    !string.IsNullOrEmpty(uri.Fragment))
+                {
+                    errorText.Text = I18n.S("请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。", "Please enter a valid HTTPS server URL, e.g. https://vault.bitwarden.com.");
+                    errorText.IsVisible = true;
+                    return;
+                }
+                nextServer = cand;
+            }
+
+            string color = (colorCombo.SelectedItem as ColorChoice)?.Code ?? "Blue";
+            controller.UpdateAccountProfile(session.Id, labelBox.Text, color, nextServer);
+            Saved = true;
+            Close(true);
+        }
+        saveBtn.Click += (_, _) => Submit();
+
+        var footer = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Children = { cancelBtn, saveBtn }
+        };
+
+        var body = UiControls.Card(new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("保管库别名", "Vault Alias")), labelBox } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("徽标颜色", "Badge Color")), colorCombo } },
+                new StackPanel
+                {
+                    Children =
+                    {
+                        UiControls.SectionLabel(signedIn
+                            ? I18n.S("服务器地址（如需修改请先退出该账号登录）", "Server URL (sign out of this account first to change)")
+                            : I18n.S("服务器地址 (HTTPS)", "Server URL (HTTPS)")),
+                        serverBox
+                    }
+                },
+                errorText
+            }
+        });
+
+        Content = UiControls.WrapImmersiveDialogChrome(
+            this,
+            I18n.S("编辑保管库信息", "Edit Vault Profile"),
+            subtitle: null,
+            body: body,
+            footer: footer,
+            onClose: () => Close(false));
+
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { Close(false); e.Handled = true; }
+            else if (e.Key == Key.Enter) { Submit(); e.Handled = true; }
+        };
     }
 }

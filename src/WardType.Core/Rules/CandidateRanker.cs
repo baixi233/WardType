@@ -155,7 +155,8 @@ public static class CandidateRanker
             bool hit =
                 entry.Name.Contains(word, StringComparison.CurrentCultureIgnoreCase) ||
                 entry.Username.Contains(word, StringComparison.CurrentCultureIgnoreCase) ||
-                (!string.IsNullOrEmpty(host) && host.Contains(word, StringComparison.CurrentCultureIgnoreCase));
+                (!string.IsNullOrEmpty(host) && host.Contains(word, StringComparison.CurrentCultureIgnoreCase)) ||
+                (!string.IsNullOrEmpty(entry.AccountLabel) && entry.AccountLabel.Contains(word, StringComparison.CurrentCultureIgnoreCase));
             if (!hit) return false;
         }
         return true;
@@ -172,7 +173,9 @@ public static class CandidateRanker
         var bestTier = MatchTier.Unmatched;
         DesktopUriRule? bestRule = null;
 
-        if (preferredId != null && string.Equals(entry.Id, preferredId, StringComparison.Ordinal))
+        if (preferredId != null &&
+            (string.Equals(entry.CompositeKey, preferredId, StringComparison.Ordinal) ||
+             (!preferredId.Contains(':') && string.Equals(entry.Id, preferredId, StringComparison.Ordinal))))
         {
             bestTier = MatchTier.LocalMemory;
         }

@@ -44,6 +44,7 @@ public sealed partial class MainWindow : Window
     private readonly TextBlock _railPrivilegeBadgeLabel;
     private readonly Button _railVaultActionBtn;
     private readonly TextBlock _railVaultActionLabel;
+    private readonly StackPanel _railAccountsList;
     private readonly Button _navVaultBtn;
     private readonly TextBlock _navVaultLabel;
     private readonly Button _navCoreBtn;
@@ -86,10 +87,13 @@ public sealed partial class MainWindow : Window
     private readonly RadioButton _filterAllBtn;
     private readonly RadioButton _filterFavBtn;
     private readonly RadioButton _filterRulesBtn;
+    private readonly ComboBox _accountFilterCombo;
     private readonly ComboBox _folderFilterCombo;
     private int _activeFilterCategory; // 0=All, 1=Favorites, 2=WithRules
     private bool _suppressFilterRadioEvent;
-    private string? _selectedFolderFilter; // null=All folders, ""=No folder, id=specific folder
+    private string? _selectedAccountFilter; // null=All accounts, id=specific account
+    private bool _suppressAccountFilterEvent;
+    private string? _selectedFolderFilter; // null=All folders, ""=No folder, "accId:folderId"=specific folder
     private bool _suppressFolderFilterEvent;
     private Button _newEntryBtn;
     private Button _syncVaultBtn;
@@ -98,7 +102,8 @@ public sealed partial class MainWindow : Window
     private readonly TextBlock _listEmptyHint;
     private readonly Panel _inspectorHost;
 
-    private sealed record FolderFilterItem(string? FolderId, string Label);
+    private sealed record AccountFilterItem(string? AccountId, string Label);
+    private sealed record FolderFilterItem(string? FolderKey, string Label);
 
     // Live Inspector State
     private LoginDetails? _inspectedDetails;
@@ -142,8 +147,9 @@ public sealed partial class MainWindow : Window
     private TextBlock _pinStatusLabel = null!;
     private Button _setPinBtn = null!;
     private Button _clearPinBtn = null!;
-    private TextBlock _savedCredStatusLabel = null!;
-    private Button _logoutAccountBtn = null!;
+    private StackPanel _settingsAccountsListPanel = null!;
+    private Button _addAccountBtn = null!;
+    private StackPanel _singleServerUrlSection = null!;
     private ComboBox _autoLockCombo = null!;
     private ComboBox _autoSyncCombo = null!;
     private NumericUpDown _tabDelayInput = null!;
@@ -185,6 +191,7 @@ public sealed partial class MainWindow : Window
             out _railPrivilegeBadgeLabel,
             out _railVaultActionBtn,
             out _railVaultActionLabel,
+            out _railAccountsList,
             out _navVaultBtn,
             out _navVaultLabel,
             out _navCoreBtn,
@@ -207,6 +214,8 @@ public sealed partial class MainWindow : Window
         _filterAllBtn = CreateFilterRadio(I18n.S("全部", "All"), isChecked: true);
         _filterFavBtn = CreateFilterRadio(I18n.S("★ 收藏", "★ Favorites"), isChecked: false);
         _filterRulesBtn = CreateFilterRadio(I18n.S("已绑规则", "With Rules"), isChecked: false);
+        _accountFilterCombo = new ComboBox { Height = 28, MinWidth = 108, FontSize = 12, IsVisible = false };
+        _accountFilterCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(AccountFilterItem.Label));
         _folderFilterCombo = new ComboBox { Height = 28, MinWidth = 105, FontSize = 12 };
         _folderFilterCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(FolderFilterItem.Label));
         _newEntryBtn = UiControls.ActionButton(I18n.S("新建", "New"), UiIcons.Plus, primary: true, padding: new Thickness(12, 6));
@@ -605,6 +614,7 @@ public sealed partial class MainWindow : Window
         out TextBlock privilegeBadgeLabel,
         out Button vaultActionBtn,
         out TextBlock vaultActionLabel,
+        out StackPanel railAccountsList,
         out Button navVault,
         out TextBlock navVaultLabel,
         out Button navCore,
@@ -728,6 +738,13 @@ public sealed partial class MainWindow : Window
             }
         };
 
+        railAccountsList = new StackPanel
+        {
+            Spacing = 4,
+            Margin = new Thickness(0, 4, 0, 0),
+            IsVisible = false
+        };
+
         var statusCard = new Border
         {
             Background = UiPalette.RailCardBg,
@@ -744,7 +761,8 @@ public sealed partial class MainWindow : Window
                     new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { stateDot, vaultTitle } },
                     privilegeBadgeBtn,
                     vaultSub,
-                    vaultActionBtn
+                    vaultActionBtn,
+                    railAccountsList
                 }
             }
         };
@@ -950,6 +968,10 @@ public sealed partial class MainWindow : Window
             }
         }, "RadioButtonGroupBorder");
 
+        _accountFilterCombo.HorizontalAlignment = HorizontalAlignment.Left;
+        _accountFilterCombo.VerticalAlignment = VerticalAlignment.Center;
+        _accountFilterCombo.Margin = new Thickness(0, 0, 8, 4);
+
         _folderFilterCombo.HorizontalAlignment = HorizontalAlignment.Left;
         _folderFilterCombo.VerticalAlignment = VerticalAlignment.Center;
         _folderFilterCombo.Margin = new Thickness(0, 0, 0, 4);
@@ -958,7 +980,7 @@ public sealed partial class MainWindow : Window
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { segmentedTrack, _folderFilterCombo }
+            Children = { segmentedTrack, _accountFilterCombo, _folderFilterCombo }
         };
 
         _entriesListBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LoginSummary>(BuildMasterListRow);
@@ -991,13 +1013,22 @@ public sealed partial class MainWindow : Window
         _filterAllBtn.IsCheckedChanged += (_, _) => { if (!_suppressFilterRadioEvent && _filterAllBtn.IsChecked == true) SetFilterCategory(0); };
         _filterFavBtn.IsCheckedChanged += (_, _) => { if (!_suppressFilterRadioEvent && _filterFavBtn.IsChecked == true) SetFilterCategory(1); };
         _filterRulesBtn.IsCheckedChanged += (_, _) => { if (!_suppressFilterRadioEvent && _filterRulesBtn.IsChecked == true) SetFilterCategory(2); };
+        _accountFilterCombo.SelectionChanged += (_, _) =>
+        {
+            if (_suppressAccountFilterEvent) return;
+            _selectedAccountFilter = (_accountFilterCombo.SelectedItem as AccountFilterItem)?.AccountId;
+            _selectedFolderFilter = null;
+            RefreshFolderFilterItems();
+            RefreshVaultMasterList();
+        };
         _folderFilterCombo.SelectionChanged += (_, _) =>
         {
             if (_suppressFolderFilterEvent) return;
-            _selectedFolderFilter = (_folderFilterCombo.SelectedItem as FolderFilterItem)?.FolderId;
+            _selectedFolderFilter = (_folderFilterCombo.SelectedItem as FolderFilterItem)?.FolderKey;
             RefreshVaultMasterList();
         };
         SetFilterCategory(0);
+        RefreshAccountFilterItems();
         RefreshFolderFilterItems();
         _newEntryBtn.Click += async (_, _) => await OpenEntryEditorAsync(existing: null);
         _syncVaultBtn.Click += async (_, _) => await _controller.SyncVaultAsync();
@@ -1018,7 +1049,7 @@ public sealed partial class MainWindow : Window
         return split;
     }
 
-    private static Control BuildMasterListRow(LoginSummary? item, INameScope _)
+    private Control BuildMasterListRow(LoginSummary? item, INameScope _)
     {
         if (item == null) return new Panel();
 
@@ -1079,6 +1110,10 @@ public sealed partial class MainWindow : Window
             Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center
         };
+        if (_controller.HasMultipleAccounts && !string.IsNullOrEmpty(item.AccountLabel))
+        {
+            badges.Children.Add(UiControls.SemiTag(item.AccountLabel, item.AccountBadgeColor, 10));
+        }
         if (item.DesktopRules.Count > 0)
         {
             badges.Children.Add(UiControls.SemiTag(
@@ -1123,8 +1158,8 @@ public sealed partial class MainWindow : Window
 
         _inspectorPasswordVisible = false;
         long targetVersion = _controller.VaultDataVersion;
-        var details = await _controller.LoadLoginDetailsAsync(summary.Id);
-        if (details != null && (_entriesListBox.SelectedItem as LoginSummary)?.Id == summary.Id)
+        var details = await _controller.LoadLoginDetailsAsync(summary.AccountId, summary.Id);
+        if (details != null && (_entriesListBox.SelectedItem as LoginSummary)?.CompositeKey == summary.CompositeKey)
         {
             _inspectedDetails = details;
             _inspectedDataVersion = targetVersion;
@@ -1216,6 +1251,26 @@ public sealed partial class MainWindow : Window
             ColumnDefinitions = new ColumnDefinitions("Auto,12,*,8,Auto,8,Auto")
         };
         Grid.SetColumn(headerAvatar, 0);
+        var subtitleRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (_controller.HasMultipleAccounts && _controller.FindAccount(d.AccountId) is { } ownerAcc)
+        {
+            subtitleRow.Children.Add(UiControls.SemiTag(ownerAcc.DisplayLabel, ownerAcc.BadgeColor, 11));
+        }
+        subtitleRow.Children.Add(new TextBlock
+        {
+            Text = !string.IsNullOrEmpty(summary?.PrimaryWebsiteHost)
+                ? summary!.PrimaryWebsiteHost
+                : I18n.S("桌面与通用登录凭据", "Desktop & Web Login"),
+            FontSize = 12.5,
+            Foreground = UiPalette.InkMuted,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
         var titleInfo = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
@@ -1223,14 +1278,7 @@ public sealed partial class MainWindow : Window
             Children =
             {
                 new TextBlock { Text = d.Name, FontSize = 20, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock
-                {
-                    Text = !string.IsNullOrEmpty(summary?.PrimaryWebsiteHost)
-                        ? summary!.PrimaryWebsiteHost
-                        : I18n.S("桌面与通用登录凭据", "Desktop & Web Login"),
-                    FontSize = 12.5,
-                    Foreground = UiPalette.InkMuted
-                }
+                subtitleRow
             }
         };
         Grid.SetColumn(titleInfo, 2);
@@ -1371,10 +1419,10 @@ public sealed partial class MainWindow : Window
         // 3. Desktop Auto-Type Rules Card (with direct Drag-to-Detect!)
         var dragQuickBtn = UiControls.ActionButton(I18n.S("按住拖到目标窗口", "Drag to Target Window"), UiIcons.Crosshair, primary: true, padding: new Thickness(10, 5));
         dragQuickBtn.Cursor = new Cursor(StandardCursorType.Cross);
-        WireDirectInspectorDragToDetect(dragQuickBtn, d.Id!);
+        WireDirectInspectorDragToDetect(dragQuickBtn, d.AccountId, d.Id!);
 
         var manualRuleBtn = UiControls.ActionButton(I18n.S("手动添加…", "Add Rule…"), UiIcons.Plus, padding: new Thickness(10, 5));
-        manualRuleBtn.Click += async (_, _) => await OpenRuleEditorForEntryAsync(d.Id!, initialWindow: null);
+        manualRuleBtn.Click += async (_, _) => await OpenRuleEditorForEntryAsync(d.AccountId, d.Id!, initialWindow: null);
 
         var rulesItemsStack = new StackPanel { Spacing = 8 };
         if (d.DesktopRules.Count == 0)
@@ -1410,12 +1458,13 @@ public sealed partial class MainWindow : Window
                     badgesRow.Children.Add(UiControls.SemiTag(I18n.S("正则", "Regex"), "Purple", 11));
 
                 var editRuleBtn = UiControls.ActionButton(I18n.S("编辑", "Edit"), UiIcons.Edit, padding: new Thickness(10, 4));
-                editRuleBtn.Click += async (_, _) => await OpenRuleEditorForEntryAsync(d.Id!, initialWindow: null, existingRule: rule);
+                editRuleBtn.Click += async (_, _) => await OpenRuleEditorForEntryAsync(d.AccountId, d.Id!, initialWindow: null, existingRule: rule);
 
                 var rmBtn = UiControls.ActionButton(I18n.S("移除", "Remove"), danger: true, padding: new Thickness(10, 4));
                 rmBtn.Click += async (_, _) =>
                 {
                     var updated = await _controller.MutateDesktopRulesAsync(
+                        d.AccountId,
                         d.Id!,
                         Array.Empty<DesktopUriRule>(),
                         new[] { rule.CanonicalUri, rule.RawUri });
@@ -1604,7 +1653,7 @@ public sealed partial class MainWindow : Window
         string? resolvedFolderName = !string.IsNullOrWhiteSpace(summary?.FolderName)
             ? summary!.FolderName
             : (!string.IsNullOrEmpty(d.FolderId)
-                ? _controller.Folders.FirstOrDefault(f => string.Equals(f.Id, d.FolderId, StringComparison.Ordinal))?.Name
+                ? _controller.GetFoldersForAccount(d.AccountId).FirstOrDefault(f => string.Equals(f.Id, d.FolderId, StringComparison.Ordinal))?.Name
                 : null);
         if (!string.IsNullOrWhiteSpace(resolvedFolderName))
         {
@@ -1654,7 +1703,7 @@ public sealed partial class MainWindow : Window
         });
     }
 
-    private void WireDirectInspectorDragToDetect(Button dragBtn, string entryId)
+    private void WireDirectInspectorDragToDetect(Button dragBtn, string accountId, string entryId)
     {
         dragBtn.AddHandler(PointerPressedEvent, (_, e) =>
         {
@@ -1694,7 +1743,7 @@ public sealed partial class MainWindow : Window
             var ignored = new HashSet<nint>();
             if (TryGetPlatformHandle()?.Handle is { } h && h != nint.Zero) ignored.Add(h);
             var hit = _controller.Platform.WindowPlatform.InspectWindowAtCursor(ignored);
-            await OpenRuleEditorForEntryAsync(entryId, hit?.Context);
+            await OpenRuleEditorForEntryAsync(accountId, entryId, hit?.Context);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
         dragBtn.AddHandler(PointerCaptureLostEvent, (_, _) =>
@@ -1703,7 +1752,7 @@ public sealed partial class MainWindow : Window
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
-    private async Task OpenRuleEditorForEntryAsync(string entryId, WindowContext? initialWindow, DesktopUriRule? existingRule = null)
+    private async Task OpenRuleEditorForEntryAsync(string accountId, string entryId, WindowContext? initialWindow, DesktopUriRule? existingRule = null)
     {
         var ignored = new HashSet<nint>();
         if (TryGetPlatformHandle()?.Handle is { } h && h != nint.Zero) ignored.Add(h);
@@ -1725,7 +1774,7 @@ public sealed partial class MainWindow : Window
                     ? new[] { existingRule.CanonicalUri, existingRule.RawUri }
                     : Array.Empty<string>();
 
-                var updated = await _controller.MutateDesktopRulesAsync(entryId, new[] { savedRule }, toRemove);
+                var updated = await _controller.MutateDesktopRulesAsync(accountId, entryId, new[] { savedRule }, toRemove);
                 if (updated != null)
                 {
                     _inspectedDetails = updated;
@@ -2922,7 +2971,7 @@ public sealed partial class MainWindow : Window
                 ShowTransientFooterNotice(I18n.S("请先解锁保管库，再设置本地快捷 PIN。", "Please unlock the vault before setting a Quick PIN."), isError: true);
                 return;
             }
-            var dlg = new SetPinDialog();
+            var dlg = new SetPinDialog(_controller.UnlockedAccountCount);
             _activeSensitiveDialog = dlg;
             try
             {
@@ -2942,7 +2991,7 @@ public sealed partial class MainWindow : Window
         _clearPinBtn = UiControls.ActionButton(I18n.S("清除 PIN", "Clear PIN"), danger: true);
         _clearPinBtn.Click += (_, _) =>
         {
-            _controller.QuickUnlock.ClearPin();
+            _controller.ClearQuickPin();
             ShowTransientFooterNotice(I18n.S("已清除本地快捷 PIN。", "Cleared local Quick PIN."));
             RefreshSettingsControls();
         };
@@ -3015,11 +3064,21 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        _savedCredStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
-        var editCredFormBtn = UiControls.ActionButton(I18n.S("配置 / 更新账号凭据…", "Configure / Update Account…"), UiIcons.Key);
-        editCredFormBtn.Click += async (_, _) => await OpenAccountLoginFormAsync();
-        _logoutAccountBtn = UiControls.ActionButton(I18n.S("退出登录", "Sign Out"), danger: true);
-        _logoutAccountBtn.Click += async (_, _) => await ConfirmLogoutAsync();
+        _settingsAccountsListPanel = new StackPanel { Spacing = 8 };
+        _addAccountBtn = UiControls.ActionButton(I18n.S("添加并行账号…", "Add Parallel Account…"), UiIcons.Plus, padding: new Thickness(12, 5));
+        _addAccountBtn.Click += async (_, _) => await OpenAccountLoginFormAsync(targetAccountId: null, createNewAccount: true);
+
+        var accountsHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
+        accountsHeader.Children.Add(new TextBlock
+        {
+            Text = I18n.S("账号凭据、快捷解锁与安全防护", "Account Credentials, Quick Unlock & Security"),
+            FontSize = 15,
+            FontWeight = FontWeight.Bold,
+            Foreground = UiPalette.InkPrimary,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        Grid.SetColumn(_addAccountBtn, 2);
+        accountsHeader.Children.Add(_addAccountBtn);
 
         var lockGrid = new Grid
         {
@@ -3066,8 +3125,9 @@ public sealed partial class MainWindow : Window
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = I18n.S("账号凭据、快捷解锁与安全防护", "Account Credentials, Quick Unlock & Security"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                BuildSettingActionRow(_savedCredStatusLabel, editCredFormBtn, _logoutAccountBtn),
+                accountsHeader,
+                _settingsAccountsListPanel,
+                new Border { Height = 1, Background = UiPalette.BorderSubtle },
                 BuildSettingActionRow(_pinStatusLabel, _setPinBtn, _clearPinBtn),
                 lockGrid
             }
@@ -3276,11 +3336,13 @@ public sealed partial class MainWindow : Window
         async Task CommitServerUrlAsync()
         {
             if (_isSavingServerUrl) return;
+            var primary = _controller.PrimaryAccount;
+            if (primary == null) return;
             var p = _controller.Preferences;
             string candidate = (_serverUrlBox.Text ?? string.Empty).Trim().TrimEnd('/');
-            if (string.Equals(p.Server, candidate, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(primary.Server, candidate, StringComparison.OrdinalIgnoreCase))
             {
-                _serverUrlBox.Text = p.Server;
+                _serverUrlBox.Text = primary.Server;
                 return;
             }
 
@@ -3290,16 +3352,16 @@ public sealed partial class MainWindow : Window
                 !string.IsNullOrEmpty(parsedUri.Query) ||
                 !string.IsNullOrEmpty(parsedUri.Fragment))
             {
-                _serverUrlBox.Text = p.Server;
+                _serverUrlBox.Text = primary.Server;
                 ShowTransientFooterNotice(
                     I18n.S("请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。", "Please enter a valid HTTPS server URL, e.g. https://vault.bitwarden.com."),
                     isError: true);
                 return;
             }
 
-            if (_controller.AccountStatus == VaultStatus.SignedIn)
+            if (primary.Status == VaultStatus.SignedIn)
             {
-                _serverUrlBox.Text = p.Server;
+                _serverUrlBox.Text = primary.Server;
                 ShowTransientFooterNotice(
                     I18n.S("请先在上方点击「退出登录」，再切换服务器地址。", "Please click 'Sign Out' above before changing the server URL."),
                     isError: true);
@@ -3309,8 +3371,7 @@ public sealed partial class MainWindow : Window
             _isSavingServerUrl = true;
             try
             {
-                p.Server = candidate;
-                p.Save();
+                _controller.UpdateAccountProfile(primary.Id, primary.Profile.Label, primary.BadgeColor, candidate);
                 _serverUrlBox.Text = candidate;
                 _controller.RebuildVaultForSettings();
                 if (!string.IsNullOrEmpty(_controller.CliPath))
@@ -3410,6 +3471,15 @@ public sealed partial class MainWindow : Window
         defaultSeqRow.Children.Add(_defaultSequenceBox);
         defaultSeqRow.Children.Add(resetDefaultSeqBtn);
 
+        _singleServerUrlSection = new StackPanel
+        {
+            Children =
+            {
+                UiControls.SectionLabel(I18n.S("Bitwarden 服务器地址（官方云 US / EU 或自建 Vaultwarden HTTPS 地址）", "Bitwarden Server URL (Official US / EU Cloud or self-hosted Vaultwarden HTTPS URL)")),
+                _serverUrlBox
+            }
+        };
+
         var behaviorCard = UiControls.Card(new StackPanel
         {
             Spacing = 12,
@@ -3439,14 +3509,7 @@ public sealed partial class MainWindow : Window
                     I18n.S("若登录条目包含两步验证，填充后自动安全复制动态码", "Automatically copy live TOTP code to clipboard for 2FA entries"),
                     _copyTotpAfterFillCheck),
                 new Border { Height = 1, Background = UiPalette.BorderSubtle },
-                new StackPanel
-                {
-                    Children =
-                    {
-                        UiControls.SectionLabel(I18n.S("Bitwarden 服务器地址（官方云 US / EU 或自建 Vaultwarden HTTPS 地址）", "Bitwarden Server URL (Official US / EU Cloud or self-hosted Vaultwarden HTTPS URL)")),
-                        _serverUrlBox
-                    }
-                },
+                _singleServerUrlSection,
                 new StackPanel
                 {
                     Children =
@@ -3520,22 +3583,28 @@ public sealed partial class MainWindow : Window
         }
 
         bool signedIn = _controller.AccountStatus == VaultStatus.SignedIn;
-        bool hasSavedCreds = _controller.SavedCredentials.HasSavedCredentials;
-        var loadedCred = hasSavedCreds ? _controller.SavedCredentials.TryLoad() : null;
-        _savedCredStatusLabel.Text = loadedCred != null
-            ? I18n.Format("本机加密凭据：已保存（{0}）", "Saved Credentials: Encrypted ({0})", loadedCred.DisplayIdentity)
-            : (signedIn
-                ? I18n.S("Bitwarden 账号：已登录", "Bitwarden Account: Signed in")
-                : I18n.S("本机加密凭据：未保存", "Saved Credentials: Not saved"));
-        _logoutAccountBtn.IsVisible = signedIn || hasSavedCreds;
-        _logoutAccountBtn.IsEnabled = !_controller.IsBusy;
+        RefreshSettingsAccountsList();
+        _addAccountBtn.IsEnabled = !_controller.IsBusy;
+        _singleServerUrlSection.IsVisible = _controller.Accounts.Count == 1;
 
         bool hasPin = _controller.QuickUnlock.HasPinConfigured;
-        _pinStatusLabel.Text = !signedIn
-            ? I18n.S("快捷 PIN 与自动锁定：请先登录 Bitwarden 账号", "Quick PIN & Auto-Lock: Sign in to enable")
-            : (hasPin
-                ? I18n.S("快捷 PIN：已启用", "Quick PIN: Enabled")
-                : I18n.S("快捷 PIN：未设置（解锁时输入服务端主密码）", "Quick PIN: Not set (Master Password required to unlock)"));
+        int enrolledCount = _controller.QuickUnlock.EnrolledAccountCount;
+        if (!signedIn)
+        {
+            _pinStatusLabel.Text = I18n.S("快捷 PIN 与自动锁定：请先登录 Bitwarden 账号", "Quick PIN & Auto-Lock: Sign in to enable");
+        }
+        else if (hasPin)
+        {
+            _pinStatusLabel.Text = _controller.HasMultipleAccounts
+                ? I18n.Format("快捷 PIN：已启用（已绑定 {0} 个保管库，输一次即可并行解锁；新增库后可重新设置 PIN 以纳入）", "Quick PIN: Enabled ({0} vault(s) bound for parallel unlock; re-set PIN after unlocking additional vaults)", enrolledCount)
+                : I18n.S("快捷 PIN：已启用", "Quick PIN: Enabled");
+        }
+        else
+        {
+            _pinStatusLabel.Text = _controller.HasMultipleAccounts
+                ? I18n.S("快捷 PIN：未设置（未设 PIN 时需按各自保管库的主密码分别解锁；设置 PIN 后可一键并行全解）", "Quick PIN: Not set (unlock each vault with its own Master Password, or set one PIN to unlock all in parallel)")
+                : I18n.S("快捷 PIN：未设置（解锁时输入服务端主密码）", "Quick PIN: Not set (Master Password required to unlock)");
+        }
         _setPinBtn.IsEnabled = signedIn && _controller.IsUnlocked;
         _clearPinBtn.IsVisible = signedIn && hasPin;
         _autoLockCombo.IsEnabled = signedIn;
@@ -3587,7 +3656,183 @@ public sealed partial class MainWindow : Window
         RefreshGitHubMirrorDisplays();
     }
 
-    private async Task ConfirmLogoutAsync()
+    private void RefreshSettingsAccountsList()
+    {
+        if (_settingsAccountsListPanel == null) return;
+        _settingsAccountsListPanel.Children.Clear();
+
+        if (_controller.Accounts.Count == 0)
+        {
+            _settingsAccountsListPanel.Children.Add(new Border
+            {
+                Background = UiPalette.SubtleSurfaceBg,
+                BorderBrush = UiPalette.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(14, 12),
+                Child = new TextBlock
+                {
+                    Text = I18n.S("暂未添加任何 Bitwarden / Vaultwarden 保管库，点击右上角「添加并行账号…」即可连接。", "No Bitwarden / Vaultwarden vaults added yet. Click 'Add Parallel Account…' above to connect."),
+                    FontSize = 12.5,
+                    Foreground = UiPalette.InkMuted,
+                    TextWrapping = TextWrapping.Wrap
+                }
+            });
+            return;
+        }
+
+        bool multi = _controller.HasMultipleAccounts;
+        foreach (var acc in _controller.Accounts)
+        {
+            var session = acc;
+            bool isSignedIn = session.Status == VaultStatus.SignedIn;
+            bool isUnlocked = session.IsUnlocked;
+            bool hasSavedCreds = session.SavedCredentials.HasSavedCredentials;
+            var loadedCred = hasSavedCreds ? session.SavedCredentials.TryLoad() : null;
+
+            string stateText = isUnlocked
+                ? I18n.Format("已解锁 · {0} 条", "Unlocked · {0}", session.Entries.Count)
+                : (isSignedIn
+                    ? I18n.S("已锁定", "Locked")
+                    : I18n.S("未登录", "Signed Out"));
+            string stateColor = isUnlocked ? "Green" : (isSignedIn ? "Amber" : "Grey");
+
+            var titleRow = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var aliasTag = UiControls.SemiTag(session.DisplayLabel, session.BadgeColor, 11.5);
+            aliasTag.Margin = new Thickness(0, 0, 6, 2);
+            var statusTag = UiControls.SemiTag(stateText, stateColor, 11);
+            statusTag.Margin = new Thickness(0, 0, 6, 2);
+            titleRow.Children.Add(aliasTag);
+            titleRow.Children.Add(statusTag);
+
+            string detailLine = loadedCred != null
+                ? $"{session.Server}  ·  {loadedCred.DisplayIdentity}"
+                : session.Server;
+
+            var infoCol = new StackPanel
+            {
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    titleRow,
+                    new TextBlock
+                    {
+                        Text = detailLine,
+                        FontSize = 12,
+                        Foreground = UiPalette.InkMuted,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    }
+                }
+            };
+            if (!string.IsNullOrWhiteSpace(session.LastError))
+            {
+                infoCol.Children.Add(new TextBlock
+                {
+                    Text = session.LastError,
+                    FontSize = 11.5,
+                    Foreground = UiPalette.DangerText,
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+
+            var actionsWrap = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            void AddAct(Button b)
+            {
+                b.Margin = new Thickness(0, 2, 6, 2);
+                actionsWrap.Children.Add(b);
+            }
+
+            if (!isSignedIn)
+            {
+                var connectBtn = UiControls.ActionButton(I18n.S("连接登录…", "Connect…"), UiIcons.Key, primary: !multi, padding: new Thickness(10, 4));
+                connectBtn.IsEnabled = !session.IsBusy;
+                connectBtn.Click += async (_, _) => await OpenAccountLoginFormAsync(session.Id, createNewAccount: false);
+                AddAct(connectBtn);
+            }
+            else if (!isUnlocked)
+            {
+                var unlockBtn = UiControls.ActionButton(I18n.S("解锁…", "Unlock…"), UiIcons.Unlock, primary: true, padding: new Thickness(10, 4));
+                unlockBtn.IsEnabled = !session.IsBusy;
+                unlockBtn.Click += async (_, _) => await OpenUnlockDialogAsync(session.Id);
+                AddAct(unlockBtn);
+            }
+            else
+            {
+                var syncBtn = UiControls.ActionButton(I18n.S("同步", "Sync"), UiIcons.Refresh, padding: new Thickness(10, 4));
+                syncBtn.IsEnabled = !session.IsBusy;
+                syncBtn.Click += async (_, _) => await _controller.SyncAccountAsync(session.Id);
+                AddAct(syncBtn);
+
+                var lockBtn = UiControls.ActionButton(I18n.S("锁定", "Lock"), UiIcons.Lock, padding: new Thickness(10, 4));
+                lockBtn.IsEnabled = !session.IsBusy;
+                lockBtn.Click += (_, _) => _controller.LockAccount(session.Id);
+                AddAct(lockBtn);
+            }
+
+            var editProfileBtn = UiControls.ActionButton(I18n.S("编辑", "Edit"), UiIcons.Edit, padding: new Thickness(10, 4));
+            editProfileBtn.IsEnabled = !session.IsBusy;
+            editProfileBtn.Click += async (_, _) =>
+            {
+                var dlg = new AccountProfileEditDialog(_controller, session);
+                _activeSensitiveDialog = dlg;
+                try
+                {
+                    if (await dlg.ShowDialog<bool>(this))
+                    {
+                        ShowTransientFooterNotice(I18n.Format("已更新保管库「{0}」信息。", "Updated vault '{0}' profile.", session.DisplayLabel));
+                        RefreshSettingsControls();
+                    }
+                }
+                finally
+                {
+                    if (ReferenceEquals(_activeSensitiveDialog, dlg))
+                        _activeSensitiveDialog = null;
+                }
+            };
+            AddAct(editProfileBtn);
+
+            if (isSignedIn || hasSavedCreds)
+            {
+                var signOutBtn = UiControls.ActionButton(I18n.S("退出登录", "Sign Out"), danger: true, padding: new Thickness(10, 4));
+                signOutBtn.IsEnabled = !session.IsBusy;
+                signOutBtn.Click += async (_, _) => await ConfirmLogoutAsync(session);
+                AddAct(signOutBtn);
+            }
+
+            var removeBtn = UiControls.ActionButton(I18n.S("移除", "Remove"), danger: true, padding: new Thickness(10, 4));
+            removeBtn.IsEnabled = !session.IsBusy;
+            removeBtn.Click += async (_, _) => await ConfirmRemoveAccountAsync(session);
+            AddAct(removeBtn);
+
+            var rowGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,Auto") };
+            Grid.SetColumn(infoCol, 0);
+            Grid.SetColumn(actionsWrap, 2);
+            rowGrid.Children.Add(infoCol);
+            rowGrid.Children.Add(actionsWrap);
+
+            _settingsAccountsListPanel.Children.Add(new Border
+            {
+                Background = UiPalette.SubtleSurfaceBg,
+                BorderBrush = UiPalette.BorderSubtle,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(12, 10),
+                Child = rowGrid
+            });
+        }
+    }
+
+    private async Task ConfirmLogoutAsync(AccountSession session)
     {
         var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
         var confirmBtn = UiControls.ActionButton(I18n.S("确认退出登录", "Sign Out"), danger: true);
@@ -3611,11 +3856,18 @@ public sealed partial class MainWindow : Window
             Background = UiPalette.CanvasBg
         };
 
+        string desc = _controller.HasMultipleAccounts
+            ? I18n.Format(
+                "退出「{0}」后将注销该账号的 Bitwarden 会话，并清除其本地保管库缓存、已保存的登录信息与关联的本机窗口记忆；其他并行保管库不受影响。",
+                "Signing out of '{0}' ends its Bitwarden session and clears its local cache, saved credentials, and local window bindings. Other parallel vaults are unaffected.",
+                session.DisplayLabel)
+            : I18n.S(
+                "退出登录后将注销当前 Bitwarden 会话，并清除本机保管库缓存、已保存的登录信息、快捷 PIN 与本机窗口记忆；语言、主题、快捷键及已下载的 CLI 核心会保留。",
+                "Signing out logs out your Bitwarden session and clears local vault cache, saved login info, Quick PIN, and local window bindings. Language, theme, shortcuts, and downloaded CLI core are preserved.");
+
         var body = UiControls.Card(new TextBlock
         {
-            Text = I18n.S(
-                "退出登录后将注销当前 Bitwarden 会话，并清除本机保管库缓存、已保存的登录信息、快捷 PIN 与本机窗口记忆；语言、主题、快捷键及已下载的 CLI 核心会保留。",
-                "Signing out logs out your Bitwarden session and clears local vault cache, saved login info, Quick PIN, and local window bindings. Language, theme, shortcuts, and downloaded CLI core are preserved."),
+            Text = desc,
             FontSize = 13,
             Foreground = UiPalette.InkSecondary,
             TextWrapping = TextWrapping.Wrap
@@ -3623,7 +3875,9 @@ public sealed partial class MainWindow : Window
 
         dlg.Content = UiControls.WrapImmersiveDialogChrome(
             dlg,
-            I18n.S("退出 Bitwarden 账号", "Sign Out of Bitwarden"),
+            _controller.HasMultipleAccounts
+                ? I18n.Format("退出「{0}」", "Sign Out of '{0}'", session.DisplayLabel)
+                : I18n.S("退出 Bitwarden 账号", "Sign Out of Bitwarden"),
             subtitle: null,
             body: body,
             footer: footer,
@@ -3647,7 +3901,74 @@ public sealed partial class MainWindow : Window
 
         if (confirmed)
         {
-            await _controller.LogoutAsync();
+            await _controller.LogoutAccountAsync(session.Id);
+            RefreshSettingsControls();
+        }
+    }
+
+    private async Task ConfirmRemoveAccountAsync(AccountSession session)
+    {
+        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
+        var confirmBtn = UiControls.ActionButton(I18n.S("确认移除", "Remove Vault"), danger: true);
+
+        var footer = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Children = { cancelBtn, confirmBtn }
+        };
+
+        var dlg = new Window
+        {
+            Title = I18n.S("移除并行保管库", "Remove Parallel Vault"),
+            Icon = UiPalette.CreateBrandWindowIcon(),
+            Width = 460,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = UiPalette.CanvasBg
+        };
+
+        var body = UiControls.Card(new TextBlock
+        {
+            Text = I18n.Format(
+                "确认移除保管库「{0}」（{1}）？将退出该账号并删除其本机独立缓存目录，不会删除远端服务器上的任何数据。",
+                "Remove vault '{0}' ({1})? This signs out the account and deletes its isolated local cache folder without affecting any remote server data.",
+                session.DisplayLabel,
+                session.Server),
+            FontSize = 13,
+            Foreground = UiPalette.InkSecondary,
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        dlg.Content = UiControls.WrapImmersiveDialogChrome(
+            dlg,
+            I18n.Format("移除「{0}」", "Remove '{0}'", session.DisplayLabel),
+            subtitle: null,
+            body: body,
+            footer: footer,
+            onClose: () => dlg.Close(false));
+
+        cancelBtn.Click += (_, _) => dlg.Close(false);
+        confirmBtn.Click += (_, _) => dlg.Close(true);
+        dlg.KeyDown += (_, e) => { if (e.Key == Key.Escape) { dlg.Close(false); e.Handled = true; } };
+
+        bool confirmed;
+        _activeSensitiveDialog = dlg;
+        try
+        {
+            confirmed = await dlg.ShowDialog<bool>(this);
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeSensitiveDialog, dlg))
+                _activeSensitiveDialog = null;
+        }
+
+        if (confirmed)
+        {
+            await _controller.RemoveAccountAsync(session.Id);
             RefreshSettingsControls();
         }
     }
@@ -3929,6 +4250,7 @@ public sealed partial class MainWindow : Window
         _filterAllBtn.Content = I18n.S("全部", "All");
         _filterFavBtn.Content = I18n.S("★ 收藏", "★ Favorites");
         _filterRulesBtn.Content = I18n.S("已绑规则", "With Rules");
+        RefreshAccountFilterItems();
         RefreshFolderFilterItems();
         _newEntryBtn = UiControls.ActionButton(I18n.S("新建", "New"), UiIcons.Plus, primary: true, padding: new Thickness(12, 6));
         _newEntryBtn.Click += async (_, _) => await OpenEntryEditorAsync(existing: null);
@@ -4137,32 +4459,39 @@ public sealed partial class MainWindow : Window
 
         if (_controller.AccountStatus == VaultStatus.SignedIn)
         {
-            var dlg = new UnlockDialog(_controller);
-            _activeSensitiveDialog = dlg;
-            try
-            {
-                await dlg.ShowDialog<bool>(this);
-            }
-            finally
-            {
-                _activeSensitiveDialog = null;
-            }
+            await OpenUnlockDialogAsync(targetAccountId: null);
             return;
         }
 
-        await OpenAccountLoginFormAsync();
+        await OpenAccountLoginFormAsync(targetAccountId: null, createNewAccount: _controller.Accounts.Count == 0);
     }
 
-    private async Task OpenAccountLoginFormAsync()
+    private async Task OpenUnlockDialogAsync(string? targetAccountId)
+    {
+        var dlg = new UnlockDialog(_controller, targetAccountId);
+        _activeSensitiveDialog = dlg;
+        try
+        {
+            await dlg.ShowDialog<bool>(this);
+            RefreshSettingsControls();
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeSensitiveDialog, dlg))
+                _activeSensitiveDialog = null;
+        }
+    }
+
+    private async Task OpenAccountLoginFormAsync(string? targetAccountId = null, bool createNewAccount = false)
     {
         if (string.IsNullOrEmpty(_controller.CliPath))
         {
             SwitchPage(1);
-            _footerStatusText.Text = I18n.S("请先下载或选择官方 Bitwarden CLI 核心，再填写连接凭据。", "Please download or select the official Bitwarden CLI before connecting your account.");
+            ShowTransientFooterNotice(I18n.S("请先下载或选择官方 Bitwarden CLI 核心，再填写连接凭据。", "Please download or select the official Bitwarden CLI before connecting your account."), isError: true);
             return;
         }
 
-        var loginDlg = new AccountLoginDialog(_controller);
+        var loginDlg = new AccountLoginDialog(_controller, targetAccountId, createNewAccount);
         _activeSensitiveDialog = loginDlg;
         try
         {
@@ -4171,7 +4500,8 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            _activeSensitiveDialog = null;
+            if (ReferenceEquals(_activeSensitiveDialog, loginDlg))
+                _activeSensitiveDialog = null;
         }
     }
 
@@ -4179,10 +4509,10 @@ public sealed partial class MainWindow : Window
     {
         if (existing?.Id != null && _inspectedDataVersion != _controller.VaultDataVersion)
         {
-            existing = await _controller.LoadLoginDetailsAsync(existing.Id) ?? existing;
+            existing = await _controller.LoadLoginDetailsAsync(existing.AccountId, existing.Id) ?? existing;
         }
 
-        var dlg = new EntryEditorDialog(_controller, existing);
+        var dlg = new EntryEditorDialog(_controller, existing, defaultAccountId: _selectedAccountFilter);
         _activeSensitiveDialog = dlg;
         try
         {
@@ -4191,13 +4521,14 @@ public sealed partial class MainWindow : Window
             {
                 _inspectedDetails = saved;
                 _inspectedDataVersion = _controller.VaultDataVersion;
-                RefreshVaultMasterList(selectId: saved.Id);
+                RefreshVaultMasterList(selectCompositeKey: LoginSummary.FormatCompositeKey(saved.AccountId, saved.Id ?? string.Empty));
                 RenderInspectorPane();
             }
         }
         finally
         {
-            _activeSensitiveDialog = null;
+            if (ReferenceEquals(_activeSensitiveDialog, dlg))
+                _activeSensitiveDialog = null;
         }
     }
 
@@ -4300,6 +4631,47 @@ public sealed partial class MainWindow : Window
         RefreshVaultMasterList();
     }
 
+    private void RefreshAccountFilterItems()
+    {
+        bool show = _controller.HasMultipleAccounts && _controller.IsUnlocked;
+        _accountFilterCombo.IsVisible = show;
+        if (!show)
+        {
+            _selectedAccountFilter = null;
+            return;
+        }
+
+        _suppressAccountFilterEvent = true;
+        try
+        {
+            var items = new List<AccountFilterItem>
+            {
+                new(null, I18n.S("全部保管库", "All Vaults"))
+            };
+            foreach (var acc in _controller.UnlockedAccounts)
+            {
+                items.Add(new AccountFilterItem(acc.Id, acc.DisplayLabel));
+            }
+            _accountFilterCombo.ItemsSource = items;
+
+            int idx = 0;
+            if (_selectedAccountFilter != null)
+            {
+                idx = items.FindIndex(x => string.Equals(x.AccountId, _selectedAccountFilter, StringComparison.OrdinalIgnoreCase));
+                if (idx < 0)
+                {
+                    _selectedAccountFilter = null;
+                    idx = 0;
+                }
+            }
+            _accountFilterCombo.SelectedIndex = idx;
+        }
+        finally
+        {
+            _suppressAccountFilterEvent = false;
+        }
+    }
+
     private void RefreshFolderFilterItems()
     {
         _suppressFolderFilterEvent = true;
@@ -4310,16 +4682,25 @@ public sealed partial class MainWindow : Window
                 new(null, I18n.S("全部文件夹", "All Folders")),
                 new(string.Empty, I18n.S("未分类", "No Folder"))
             };
-            foreach (var f in _controller.Folders.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
+            var sourceFolders = _selectedAccountFilter != null
+                ? _controller.GetFoldersForAccount(_selectedAccountFilter)
+                : _controller.Folders;
+            bool prefixAccount = _selectedAccountFilter == null && _controller.UnlockedAccountCount > 1;
+            foreach (var f in sourceFolders.OrderBy(x => x.AccountLabel, StringComparer.CurrentCultureIgnoreCase)
+                                           .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
             {
-                items.Add(new FolderFilterItem(f.Id, f.Name));
+                string key = $"{f.AccountId}:{f.Id}";
+                string label = prefixAccount && !string.IsNullOrEmpty(f.AccountLabel)
+                    ? $"[{f.AccountLabel}] {f.Name}"
+                    : f.Name;
+                items.Add(new FolderFilterItem(key, label));
             }
             _folderFilterCombo.ItemsSource = items;
 
             int idx = 0;
             if (_selectedFolderFilter != null)
             {
-                idx = items.FindIndex(x => string.Equals(x.FolderId, _selectedFolderFilter, StringComparison.Ordinal));
+                idx = items.FindIndex(x => string.Equals(x.FolderKey, _selectedFolderFilter, StringComparison.Ordinal));
                 if (idx < 0)
                 {
                     _selectedFolderFilter = null;
@@ -4331,6 +4712,73 @@ public sealed partial class MainWindow : Window
         finally
         {
             _suppressFolderFilterEvent = false;
+        }
+    }
+
+    private void RefreshRailAccountsList()
+    {
+        _railAccountsList.Children.Clear();
+        bool show = _controller.HasMultipleAccounts && !_controller.IsInitializing;
+        _railAccountsList.IsVisible = show;
+        if (!show) return;
+
+        foreach (var acc in _controller.Accounts)
+        {
+            var session = acc;
+            var dot = new Border
+            {
+                Width = 6,
+                Height = 6,
+                CornerRadius = new CornerRadius(3),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = session.IsUnlocked
+                    ? UiPalette.EmeraldText
+                    : (session.Status == VaultStatus.SignedIn ? UiPalette.AmberText : UiPalette.DangerText)
+            };
+
+            var nameText = new TextBlock
+            {
+                Text = session.DisplayLabel,
+                FontSize = 11.5,
+                Foreground = UiPalette.RailTextPrimary,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+
+            string actionLabel = session.IsUnlocked
+                ? I18n.S("锁定", "Lock")
+                : (session.Status == VaultStatus.SignedIn
+                    ? I18n.S("解锁", "Unlock")
+                    : I18n.S("登录", "Sign In"));
+
+            var miniBtn = new Button
+            {
+                Content = new TextBlock { Text = actionLabel, FontSize = 10.5 },
+                Padding = new Thickness(6, 2),
+                MinHeight = 20,
+                Cursor = new Cursor(StandardCursorType.Hand),
+                IsEnabled = !session.IsBusy
+            };
+            UiControls.WithSemiTheme(miniBtn, "BorderlessButton");
+            miniBtn.Classes.Add(session.IsUnlocked ? "Tertiary" : "Primary");
+            miniBtn.Click += async (_, _) =>
+            {
+                if (session.IsUnlocked)
+                    _controller.LockAccount(session.Id);
+                else if (session.Status == VaultStatus.SignedIn)
+                    await OpenUnlockDialogAsync(session.Id);
+                else
+                    await OpenAccountLoginFormAsync(session.Id, createNewAccount: false);
+            };
+
+            var rowGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,6,*,4,Auto") };
+            Grid.SetColumn(dot, 0);
+            Grid.SetColumn(nameText, 2);
+            Grid.SetColumn(miniBtn, 4);
+            rowGrid.Children.Add(dot);
+            rowGrid.Children.Add(nameText);
+            rowGrid.Children.Add(miniBtn);
+            _railAccountsList.Children.Add(rowGrid);
         }
     }
 
@@ -4407,7 +4855,11 @@ public sealed partial class MainWindow : Window
         _railVaultTitle.Text = initializing
             ? I18n.S("正在加载数据…", "Loading Vault…")
             : (unlocked
-                ? I18n.S("保管库已解锁", "Vault Unlocked")
+                ? (_controller.HasMultipleAccounts
+                    ? (_controller.AreAllSignedInUnlocked
+                        ? I18n.Format("保管库已解锁 ({0}/{1})", "Vaults Unlocked ({0}/{1})", _controller.UnlockedAccountCount, Math.Max(1, _controller.SignedInAccountCount))
+                        : I18n.Format("部分已解锁 ({0}/{1})", "Partially Unlocked ({0}/{1})", _controller.UnlockedAccountCount, Math.Max(1, _controller.SignedInAccountCount)))
+                    : I18n.S("保管库已解锁", "Vault Unlocked"))
                 : (noCore
                     ? I18n.S("未配置核心", "CLI Missing")
                     : (signedIn ? I18n.S("保管库已锁定", "Vault Locked") : I18n.S("尚未登录账号", "Not Signed In"))));
@@ -4425,11 +4877,12 @@ public sealed partial class MainWindow : Window
         _railVaultActionLabel.Text = initializing
             ? I18n.S("加载中…", "Loading…")
             : (unlocked
-                ? I18n.S("锁定保管库", "Lock Vault")
+                ? (_controller.HasMultipleAccounts ? I18n.S("锁定全部保管库", "Lock All Vaults") : I18n.S("锁定保管库", "Lock Vault"))
                 : (noCore
                     ? I18n.S("配置核心", "Setup CLI")
                     : (signedIn ? I18n.S("解锁保管库", "Unlock Vault") : I18n.S("连接账号", "Connect Account"))));
         _railVaultActionBtn.IsEnabled = !initializing && !_controller.IsBusy;
+        RefreshRailAccountsList();
 
         _railHotkeyLabel.Text = _controller.HotkeyAvailable
             ? _controller.Preferences.HotkeyLabel
@@ -4440,6 +4893,14 @@ public sealed partial class MainWindow : Window
         _syncVaultBtn.IsEnabled = unlocked && !_controller.IsBusy;
         _entriesListBox.IsEnabled = unlocked;
 
+        if (_inspectedDetails != null && _controller.FindAccount(_inspectedDetails.AccountId)?.IsUnlocked != true)
+        {
+            _inspectedDetails = null;
+            _inspectedDataVersion = -1;
+            _inspectorPasswordVisible = false;
+        }
+
+        RefreshAccountFilterItems();
         RefreshFolderFilterItems();
         RefreshVaultMasterList();
         if (!unlocked || _inspectedDetails == null)
@@ -4454,7 +4915,7 @@ public sealed partial class MainWindow : Window
 
     private bool _suppressMasterSelectionEvent;
 
-    private void RefreshVaultMasterList(string? selectId = null)
+    private void RefreshVaultMasterList(string? selectCompositeKey = null)
     {
         if (!_controller.IsUnlocked)
         {
@@ -4473,7 +4934,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        string targetId = selectId ?? (_entriesListBox.SelectedItem as LoginSummary)?.Id ?? string.Empty;
+        string targetKey = selectCompositeKey ?? (_entriesListBox.SelectedItem as LoginSummary)?.CompositeKey ?? string.Empty;
         string query = (_vaultSearchBox.Text ?? string.Empty).Trim();
         string[] words = string.IsNullOrEmpty(query)
             ? Array.Empty<string>()
@@ -4482,18 +4943,25 @@ public sealed partial class MainWindow : Window
         var filtered = _controller.Entries
             .Where(e =>
             {
+                if (_selectedAccountFilter != null && !string.Equals(e.AccountId, _selectedAccountFilter, StringComparison.OrdinalIgnoreCase))
+                    return false;
                 if (_activeFilterCategory == 1 && !e.Favorite) return false;
                 if (_activeFilterCategory == 2 && e.DesktopRules.Count == 0) return false;
                 if (_selectedFolderFilter != null)
                 {
                     if (_selectedFolderFilter.Length == 0 && !string.IsNullOrEmpty(e.FolderId)) return false;
-                    if (_selectedFolderFilter.Length > 0 && !string.Equals(e.FolderId, _selectedFolderFilter, StringComparison.Ordinal)) return false;
+                    if (_selectedFolderFilter.Length > 0)
+                    {
+                        string entryFolderKey = $"{e.AccountId}:{e.FolderId}";
+                        if (!string.Equals(entryFolderKey, _selectedFolderFilter, StringComparison.Ordinal)) return false;
+                    }
                 }
                 return words.All(w =>
                     e.Name.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
                     e.Username.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
                     e.PrimaryWebsiteHost.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
-                    e.FolderName.Contains(w, StringComparison.CurrentCultureIgnoreCase));
+                    e.FolderName.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
+                    e.AccountLabel.Contains(w, StringComparison.CurrentCultureIgnoreCase));
             })
             .ToList();
 
@@ -4508,7 +4976,7 @@ public sealed partial class MainWindow : Window
 
             if (filtered.Count > 0)
             {
-                int idx = !string.IsNullOrEmpty(targetId) ? filtered.FindIndex(x => x.Id == targetId) : 0;
+                int idx = !string.IsNullOrEmpty(targetKey) ? filtered.FindIndex(x => x.CompositeKey == targetKey) : 0;
                 _entriesListBox.SelectedIndex = idx >= 0 ? idx : 0;
             }
         }
@@ -4517,8 +4985,8 @@ public sealed partial class MainWindow : Window
             _suppressMasterSelectionEvent = false;
         }
 
-        string? currentSelectedId = (_entriesListBox.SelectedItem as LoginSummary)?.Id;
-        if (currentSelectedId == null)
+        var currentSelected = _entriesListBox.SelectedItem as LoginSummary;
+        if (currentSelected == null)
         {
             if (_inspectedDetails != null)
             {
@@ -4526,7 +4994,8 @@ public sealed partial class MainWindow : Window
                 RenderInspectorPane();
             }
         }
-        else if (!string.Equals(_inspectedDetails?.Id, currentSelectedId, StringComparison.Ordinal) ||
+        else if (!string.Equals(_inspectedDetails?.Id, currentSelected.Id, StringComparison.Ordinal) ||
+                 !string.Equals(_inspectedDetails?.AccountId, currentSelected.AccountId, StringComparison.OrdinalIgnoreCase) ||
                  _inspectedDataVersion != _controller.VaultDataVersion)
         {
             _ = LoadSelectedEntryIntoInspectorAsync();

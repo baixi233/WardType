@@ -1,12 +1,14 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using WardType.Core.Configuration;
 using WardType.Core.Localization;
 
 namespace WardType.Core.Security;
 
 /// <summary>
-/// Manages built-in cross-platform Quick PIN wrapped vault session keys.
+/// Manages built-in cross-platform Quick PIN wrapped vault session keys (supporting both legacy single-session
+/// and multi-account session maps unlocked simultaneously with one global PIN).
 /// Session blobs are encrypted locally via PBKDF2-SHA256 (210,000 iterations) + AES-256-GCM
 /// (with optional Windows DPAPI outer envelope) and automatically wiped after 3 failed PIN attempts or logout.
 /// </summary>
@@ -15,35 +17,201 @@ public sealed class QuickUnlockStore
     private const int Pbkdf2Iterations = 210_000;
     private const int MaxPinFailures = 3;
     private static readonly byte[] ProtectionEntropy = "WardType.QuickUnlock.v1"u8.ToArray();
+    private static readonly byte[] MemoryPinEntropy = "WardType.QuickUnlock.MemPin.v1"u8.ToArray();
     private readonly string _pinFilePath;
+    private byte[]? _activeSessionPinBlob;
 
     public QuickUnlockStore(string dataDirectory)
     {
         _pinFilePath = Path.Combine(dataDirectory, "quick-pin.bin");
     }
 
+    public bool HasActiveSessionPin => Volatile.Read(ref _activeSessionPinBlob) != null;
+
+    private void CacheActivePin(string pin)
+    {
+        WipeMemoryCache();
+        if (string.IsNullOrEmpty(pin)) return;
+        byte[] raw = Encoding.UTF8.GetBytes(pin);
+        try
+        {
+            _activeSessionPinBlob = OsSecretProtection.Protect(raw, MemoryPinEntropy);
+        }
+        catch
+        {
+            _activeSessionPinBlob = null;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(raw);
+        }
+    }
+
+    /// <summary>
+    /// Wipes the in-memory protected PIN cache (called immediately when locking all vaults or exiting).
+    /// </summary>
+    public void WipeMemoryCache()
+    {
+        var blob = Interlocked.Exchange(ref _activeSessionPinBlob, null);
+        if (blob != null)
+            CryptographicOperations.ZeroMemory(blob);
+    }
+
+    /// <summary>
+    /// When a user has already unlocked via PIN (or enrolled a PIN) during the current unlocked session,
+    /// seamlessly merges newly unlocked or rotated vault session keys into <c>quick-pin.bin</c> so the
+    /// next Quick PIN unlock covers all vaults without requiring manual re-enrollment.
+    /// </summary>
+    public bool TryRefreshSessions(
+        IReadOnlyDictionary<string, string> freshUnlockedSessions,
+        IReadOnlySet<string>? validAccountIds = null)
+    {
+        var blob = Volatile.Read(ref _activeSessionPinBlob);
+        if (blob == null || !HasPinConfigured || freshUnlockedSessions == null || freshUnlockedSessions.Count == 0)
+            return false;
+
+        byte[]? rawPin = null;
+        try
+        {
+            rawPin = OsSecretProtection.Unprotect(blob, MemoryPinEntropy);
+            string pin = Encoding.UTF8.GetString(rawPin);
+
+            var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in UnlockAllWithPin(pin))
+            {
+                if (!string.IsNullOrWhiteSpace(kv.Value) &&
+                    (validAccountIds == null || validAccountIds.Contains(kv.Key)))
+                {
+                    merged[kv.Key] = kv.Value;
+                }
+            }
+
+            bool changed = false;
+            foreach (var kv in freshUnlockedSessions)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Value)) continue;
+                string safeId = AccountProfile.SanitizeId(kv.Key);
+                if (!merged.TryGetValue(safeId, out var existing) || !string.Equals(existing, kv.Value, StringComparison.Ordinal))
+                {
+                    merged[safeId] = kv.Value;
+                    changed = true;
+                }
+            }
+
+            if (!changed || merged.Count == 0) return false;
+            EnrollPin(pin, merged);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (rawPin != null) CryptographicOperations.ZeroMemory(rawPin);
+        }
+    }
+
+    /// <summary>
+    /// Removes a signed-out or deleted account from the active Quick PIN envelope (or clears the PIN if empty).
+    /// </summary>
+    public bool TryPruneAccount(string accountId)
+    {
+        var blob = Volatile.Read(ref _activeSessionPinBlob);
+        if (blob == null || !HasPinConfigured || string.IsNullOrWhiteSpace(accountId))
+            return false;
+
+        byte[]? rawPin = null;
+        try
+        {
+            rawPin = OsSecretProtection.Unprotect(blob, MemoryPinEntropy);
+            string pin = Encoding.UTF8.GetString(rawPin);
+            string safeId = AccountProfile.SanitizeId(accountId);
+
+            var remaining = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            bool removed = false;
+            foreach (var kv in UnlockAllWithPin(pin))
+            {
+                if (string.Equals(kv.Key, safeId, StringComparison.OrdinalIgnoreCase))
+                {
+                    removed = true;
+                    continue;
+                }
+                if (!string.IsNullOrWhiteSpace(kv.Value))
+                    remaining[kv.Key] = kv.Value;
+            }
+
+            if (!removed) return false;
+            if (remaining.Count == 0)
+                ClearPin();
+            else
+                EnrollPin(pin, remaining);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (rawPin != null) CryptographicOperations.ZeroMemory(rawPin);
+        }
+    }
+
     public bool HasPinConfigured => File.Exists(_pinFilePath);
+
+    /// <summary>
+    /// Non-secret metadata reporting how many vaults were enrolled under the current PIN (at least 1 when configured).
+    /// </summary>
+    public int EnrolledAccountCount
+    {
+        get
+        {
+            if (!File.Exists(_pinFilePath)) return 0;
+            var record = ReadProtectedJson<PinEnvelope>(_pinFilePath);
+            if (record == null) return 0;
+            return record.AccountCount > 0 ? record.AccountCount : 1;
+        }
+    }
 
     public void EnrollPin(string pin, string sessionKey)
     {
-        if (string.IsNullOrWhiteSpace(pin) || pin.Length < 4)
-            throw new ArgumentException(I18n.S("快捷 PIN 长度至少为 4 位。", "Quick PIN must be at least 4 characters."), nameof(pin));
-        foreach (char ch in pin)
-        {
-            if (!char.IsAsciiLetterOrDigit(ch))
-                throw new ArgumentException(
-                    I18n.S("快捷 PIN 仅支持英文字母和数字。", "Quick PIN supports ASCII letters and digits only."),
-                    nameof(pin));
-        }
         if (string.IsNullOrWhiteSpace(sessionKey))
             throw new ArgumentException(I18n.S("无效的会话密钥。", "Invalid session key."), nameof(sessionKey));
+
+        EnrollPin(pin, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [AccountProfile.DefaultAccountId] = sessionKey
+        });
+    }
+
+    public void EnrollPin(string pin, IReadOnlyDictionary<string, string> accountSessions)
+    {
+        ValidatePin(pin);
+        if (accountSessions == null || accountSessions.Count == 0)
+            throw new ArgumentException(I18n.S("无效的会话密钥。", "Invalid session key."), nameof(accountSessions));
+
+        var cleanMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in accountSessions)
+        {
+            if (!string.IsNullOrWhiteSpace(kv.Value))
+                cleanMap[AccountProfile.SanitizeId(kv.Key)] = kv.Value;
+        }
+        if (cleanMap.Count == 0)
+            throw new ArgumentException(I18n.S("无效的会话密钥。", "Invalid session key."), nameof(accountSessions));
+
+        var payloadObj = new MultiSessionPayload
+        {
+            Version = 2,
+            Sessions = cleanMap
+        };
 
         byte[] salt = RandomNumberGenerator.GetBytes(16);
         byte[] nonce = RandomNumberGenerator.GetBytes(12);
         byte[] pinBytes = Encoding.UTF8.GetBytes(pin);
         byte[] key = Rfc2898DeriveBytes.Pbkdf2(pinBytes, salt, Pbkdf2Iterations, HashAlgorithmName.SHA256, 32);
         CryptographicOperations.ZeroMemory(pinBytes);
-        byte[] plaintext = Encoding.UTF8.GetBytes(sessionKey);
+        byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(payloadObj);
         byte[] cipher = new byte[plaintext.Length];
         byte[] tag = new byte[16];
 
@@ -64,13 +232,31 @@ public sealed class QuickUnlockStore
             Nonce = Convert.ToBase64String(nonce),
             Cipher = Convert.ToBase64String(cipher),
             Tag = Convert.ToBase64String(tag),
-            Failures = 0
+            Failures = 0,
+            AccountCount = cleanMap.Count
         };
 
         WriteProtectedJson(_pinFilePath, record);
+        CacheActivePin(pin);
     }
 
     public string UnlockWithPin(string pin)
+    {
+        var sessions = UnlockAllWithPin(pin);
+        if (sessions.TryGetValue(AccountProfile.DefaultAccountId, out var primary) && !string.IsNullOrWhiteSpace(primary))
+            return primary;
+        foreach (var val in sessions.Values)
+        {
+            if (!string.IsNullOrWhiteSpace(val)) return val;
+        }
+        throw new InvalidOperationException(I18n.S("快捷 PIN 数据已损坏，请使用主密码重新解锁。", "Quick PIN data is corrupted. Please unlock with your master password."));
+    }
+
+    /// <summary>
+    /// Decrypts the wrapped session map for all accounts enrolled under this Quick PIN.
+    /// Transparently supports legacy v1 single-session envelopes (mapped to <see cref="AccountProfile.DefaultAccountId"/>).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> UnlockAllWithPin(string pin)
     {
         if (!File.Exists(_pinFilePath))
             throw new InvalidOperationException(I18n.S("尚未配置快捷 PIN。", "Quick PIN is not configured."));
@@ -113,7 +299,9 @@ public sealed class QuickUnlockStore
                 WriteProtectedJson(_pinFilePath, record);
             }
 
-            return Encoding.UTF8.GetString(plain);
+            string decoded = Encoding.UTF8.GetString(plain);
+            CacheActivePin(pin);
+            return ParseDecodedSessions(decoded);
         }
         catch (CryptographicException)
         {
@@ -134,8 +322,52 @@ public sealed class QuickUnlockStore
         }
     }
 
+    private static IReadOnlyDictionary<string, string> ParseDecodedSessions(string decoded)
+    {
+        if (decoded.StartsWith("{", StringComparison.Ordinal))
+        {
+            try
+            {
+                var multi = JsonSerializer.Deserialize<MultiSessionPayload>(decoded);
+                if (multi is { Version: >= 2, Sessions.Count: > 0 })
+                {
+                    var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var kv in multi.Sessions)
+                    {
+                        if (!string.IsNullOrWhiteSpace(kv.Value))
+                            result[AccountProfile.SanitizeId(kv.Key)] = kv.Value;
+                    }
+                    if (result.Count > 0) return result;
+                }
+            }
+            catch
+            {
+                // Fall back to treating raw string as a legacy v1 session key.
+            }
+        }
+
+        return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [AccountProfile.DefaultAccountId] = decoded
+        };
+    }
+
+    private static void ValidatePin(string pin)
+    {
+        if (string.IsNullOrWhiteSpace(pin) || pin.Length < 4)
+            throw new ArgumentException(I18n.S("快捷 PIN 长度至少为 4 位。", "Quick PIN must be at least 4 characters."), nameof(pin));
+        foreach (char ch in pin)
+        {
+            if (!char.IsAsciiLetterOrDigit(ch))
+                throw new ArgumentException(
+                    I18n.S("快捷 PIN 仅支持英文字母和数字。", "Quick PIN supports ASCII letters and digits only."),
+                    nameof(pin));
+        }
+    }
+
     public void ClearPin()
     {
+        WipeMemoryCache();
         if (File.Exists(_pinFilePath))
         {
             try { File.Delete(_pinFilePath); } catch { }
@@ -177,6 +409,12 @@ public sealed class QuickUnlockStore
         }
     }
 
+    private sealed class MultiSessionPayload
+    {
+        public int Version { get; set; } = 2;
+        public Dictionary<string, string> Sessions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
     private sealed class PinEnvelope
     {
         public string Salt { get; set; } = string.Empty;
@@ -184,5 +422,6 @@ public sealed class QuickUnlockStore
         public string Cipher { get; set; } = string.Empty;
         public string Tag { get; set; } = string.Empty;
         public int Failures { get; set; }
+        public int AccountCount { get; set; } = 1;
     }
 }

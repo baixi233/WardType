@@ -1478,6 +1478,118 @@ public static class I18n
         Seed("当前以 Windows 管理员权限运行，可直接向管理员权限软件自动填充（可在偏好设置中切换为普通权限重启）。",
             "Running as Windows Administrator; Auto-Type into elevated windows is enabled (switch back to standard privileges in Settings).",
             "Windows 管理者権限で実行中です。管理者アプリへの自動入力が有効です（設定から標準権限へ切り替え可能）。");
+
+        // Parallel Multi-Account / Multi-Vault Support
+        Seed("主保管库", "Primary Vault", "メイン保管庫");
+        Seed("全部保管库", "All Vaults", "すべての保管庫");
+        Seed("保管库别名", "Vault Alias", "保管庫の別名");
+        Seed("保管库别名（多库同屏标识）", "Vault Alias (Multi-Vault Badge)", "保管庫の別名（複数保管庫の識別用）");
+        Seed("选填，如：个人云库 / 公司自建库", "Optional, e.g. Personal / Work Vault", "任意（例: 個人クラウド / 社内サーバー）");
+        Seed("如：个人云库 / 公司自建库", "e.g. Personal / Work Vault", "例: 個人クラウド / 社内サーバー");
+        Seed("徽标颜色", "Badge Color", "バッジの色");
+        Seed("蓝色 (Blue)", "Blue", "ブルー");
+        Seed("绿色 (Green)", "Green", "グリーン");
+        Seed("紫色 (Purple)", "Purple", "パープル");
+        Seed("琥珀 (Amber)", "Amber", "アンバー");
+        Seed("青色 (Cyan)", "Cyan", "シアン");
+        Seed("橙色 (Orange)", "Orange", "オレンジ");
+        Seed("添加并行账号…", "Add Parallel Account…", "並列アカウントを追加…");
+        Seed("添加并行 Bitwarden 账号", "Add Parallel Bitwarden Account", "並列 Bitwarden アカウントを追加");
+        Seed("添加并行 Bitwarden / Vaultwarden 账号", "Add Parallel Bitwarden / Vaultwarden Account", "並列 Bitwarden / Vaultwarden アカウントを追加");
+        Seed("编辑保管库信息", "Edit Vault Profile", "保管庫プロファイルを編集");
+        Seed("服务器地址（如需修改请先退出该账号登录）", "Server URL (sign out of this account first to change)", "サーバー URL（変更するには先にこのアカウントからサインアウトしてください）");
+        Seed("已更新保管库「{0}」信息。", "Updated vault '{0}' profile.", "保管庫「{0}」の情報を更新しました。");
+        Seed("已移除保管库「{0}」。", "Removed vault '{0}'.", "保管庫「{0}」を削除しました。");
+        Seed("移除并行保管库", "Remove Parallel Vault", "並列保管庫を削除");
+        Seed("移除「{0}」", "Remove '{0}'", "「{0}」を削除");
+        Seed("确认移除", "Remove Vault", "削除を確認");
+        Seed("确认移除保管库「{0}」（{1}）？将退出该账号并删除其本机独立缓存目录，不会删除远端服务器上的任何数据。",
+            "Remove vault '{0}' ({1})? This signs out the account and deletes its isolated local cache folder without affecting any remote server data.",
+            "保管庫「{0}」（{1}）を削除しますか？このアカウントからサインアウトしローカルキャッシュのみ削除します（リモートデータは削除されません）。");
+        Seed("退出「{0}」", "Sign Out of '{0}'", "「{0}」からサインアウト");
+        Seed("退出「{0}」后将注销该账号的 Bitwarden 会话，并清除其本地保管库缓存、已保存的登录信息与关联的本机窗口记忆；其他并行保管库不受影响。",
+            "Signing out of '{0}' ends its Bitwarden session and clears its local cache, saved credentials, and local window bindings. Other parallel vaults are unaffected.",
+            "「{0}」からサインアウトするとセッションを終了し、そのローカルキャッシュ・保存済み資格情報・ウィンドウ記憶を消去します。他の並列保管庫には影響しません。");
+        Seed("「{0}」已退出登录并清除本机账号凭据。", "Signed out of '{0}' and cleared its saved credentials.", "「{0}」からサインアウトし、保存済み資格情報を消去しました。");
+        Seed("「{0}」已连接并解锁（{1} 条，共 {2} 条登录记录）。", "'{0}' connected and unlocked ({1} items, {2} total).", "「{0}」に接続してロック解除しました（{1} 件 / 合計 {2} 件）。");
+        Seed("「{0}」已解锁（{1} 条，共 {2} 条登录记录）。", "'{0}' unlocked ({1} items, {2} total).", "「{0}」のロックを解除しました（{1} 件 / 合計 {2} 件）。");
+        Seed("正在同步「{0}」…", "Syncing '{0}'…", "「{0}」を同期中…");
+        Seed("「{0}」同步完成（{1} 条，共 {2} 条登录记录）。", "'{0}' sync complete ({1} items, {2} total).", "「{0}」の同期が完了しました（{1} 件 / 合計 {2} 件）。");
+        Seed("已完成 {0} 个保管库同步（共 {1} 条）；「{2}」同步失败。",
+            "Synced {0} vault(s) ({1} logins); failed to sync '{2}'.",
+            "{0} 個の保管庫を同期しました（合計 {1} 件）。「{2}」の同期に失敗しました。");
+        Seed("保管库「{0}」已锁定。", "Vault '{0}' locked.", "保管庫「{0}」をロックしました。");
+        Seed("保管库已解锁 ({0}/{1})", "Vaults Unlocked ({0}/{1})", "保管庫ロック解除済み ({0}/{1})");
+        Seed("部分已解锁 ({0}/{1})", "Partially Unlocked ({0}/{1})", "一部ロック解除済み ({0}/{1})");
+        Seed("锁定全部保管库", "Lock All Vaults", "すべての保管庫をロック");
+        Seed("已解锁 · {0} 条", "Unlocked · {0}", "解除済み · {0} 件");
+        Seed("已锁定", "Locked", "ロック中");
+        Seed("未登录", "Signed Out", "未サインイン");
+        Seed("连接登录…", "Connect…", "接続…");
+        Seed("解锁…", "Unlock…", "解除…");
+        Seed("锁定", "Lock", "ロック");
+        Seed("登录", "Sign In", "ログイン");
+        Seed("所属保管库：", "Vault:", "保管庫：");
+        Seed("选择要解锁的保管库", "Select Vault to Unlock", "ロック解除する保管庫を選択");
+        Seed("解锁「{0}」", "Unlock '{0}'", "「{0}」のロックを解除");
+        Seed("输入「{0}」主密码解锁", "Unlock '{0}' with Master Password", "「{0}」のマスターパスワードを入力");
+        Seed("仍有未解锁保管库：{0}", "Locked vault(s): {0}", "未解除の保管庫: {0}");
+        Seed("解锁更多", "Unlock More", "他の保管庫を解除");
+        Seed("返回检索", "Back to Search", "検索に戻る");
+        Seed("已连接 {0} 个保管库，请输入快捷 PIN 一键并行解锁，或选择单个保管库输入主密码。",
+            "Connected {0} vaults. Enter Quick PIN to unlock all in parallel, or unlock individually with Master Password.",
+            "{0} 個の保管庫が接続済みです。クイック PIN で一括解除するか、個別にマスターパスワードを入力してください。");
+        Seed("已连接 {0} 个保管库，请选择保管库输入主密码解锁。",
+            "Connected {0} vaults. Select a vault and enter its Master Password to unlock.",
+            "{0} 個の保管庫が接続済みです。保管庫を選択してマスターパスワードでロック解除してください。");
+        Seed("输入快捷 PIN 并行解锁（{0} 个保管库）", "Enter Quick PIN to Unlock {0} Vaults", "クイック PIN で {0} 個の保管庫を一括解除");
+        Seed("验证通过后并行解锁已绑定的 {0} 个保管库（连续输错 3 次将自动清除 PIN）。",
+            "Unlocks all {0} enrolled vaults in parallel (PIN wipes after 3 failed attempts).",
+            "認証後、登録済みの {0} 個の保管庫を一括解除します（3 回連続失敗で PIN を自動削除）。");
+        Seed("已通过快捷 PIN 并行解锁 {0} 个保管库（共 {1} 条登录记录）。",
+            "Unlocked {0} vaults in parallel with Quick PIN ({1} logins).",
+            "クイック PIN で {0} 個の保管庫を一括解除しました（合計 {1} 件）。");
+        Seed("已通过快捷 PIN 解锁 {0} 个保管库；「{1}」会话已失效，请使用该库主密码解锁。",
+            "Unlocked {0} vault(s) with Quick PIN; '{1}' session expired, please unlock it with its Master Password.",
+            "クイック PIN で {0} 個の保管庫を解除しました。「{1}」はセッション期限切れのためマスターパスワードで解除してください。");
+        Seed("所有已绑定保管库均已解锁。", "All enrolled vaults are already unlocked.", "登録済みの保管庫はすべて解除済みです。");
+        Seed("快捷 PIN 未包含当前账号的会话，请使用主密码解锁后重新设置 PIN。",
+            "Quick PIN does not cover the current account(s). Unlock with Master Password and re-enroll PIN.",
+            "現在のアカウントはクイック PIN に未登録です。マスターパスワードで解除後、PIN を再設定してください。");
+        Seed("快捷 PIN 会话已失效，请使用主密码重新解锁。",
+            "Quick PIN session expired. Please unlock with your master password.",
+            "クイック PIN のセッションが期限切れです。マスターパスワードで再解除してください。");
+        Seed("请先解锁至少一个保管库，再设置快捷 PIN。",
+            "Please unlock at least one vault before setting a Quick PIN.",
+            "クイック PIN を設定する前に、少なくとも 1 つの保管庫をロック解除してください。");
+        Seed("本地快捷 PIN 已启用（已绑定 {0} 个已解锁保管库，后续输一次即可并行解锁）。",
+            "Local Quick PIN enabled (covers {0} unlocked vaults for one-step parallel unlock).",
+            "ローカルクイック PIN を有効にしました（解除済み {0} 個の保管庫を一括解除可能）。");
+        Seed("快捷 PIN：已启用（已绑定 {0} 个保管库，输一次即可并行解锁；新增库后可重新设置 PIN 以纳入）",
+            "Quick PIN: Enabled ({0} vault(s) bound for parallel unlock; re-set PIN after unlocking additional vaults)",
+            "クイック PIN: 有効（{0} 個の保管庫を一括解除対象に登録済み。追加後は PIN を再設定してください）");
+        Seed("快捷 PIN：未设置（未设 PIN 时需按各自保管库的主密码分别解锁；设置 PIN 后可一键并行全解）",
+            "Quick PIN: Not set (unlock each vault with its own Master Password, or set one PIN to unlock all in parallel)",
+            "クイック PIN: 未設定（未設定時は各保管庫のマスターパスワードで個別解除、設定すると一括解除可能）");
+        Seed("当前已解锁 {0} 个保管库。本 PIN 将使用 PBKDF2-SHA256 + AES-256-GCM 加密包裹这 {0} 个库的会话，后续输一次即可一键并行解锁。",
+            "{0} vaults are currently unlocked. This PIN wraps all {0} sessions with PBKDF2-SHA256 + AES-256-GCM for one-step parallel unlock.",
+            "現在 {0} 個の保管庫が解除済みです。PBKDF2-SHA256 + AES-256-GCM で一括保護し、次回から 1 回の PIN 入力ですべて解除できます。");
+        Seed("快捷 PIN 使用 PBKDF2-SHA256 + AES-256-GCM 加密保管本地会话密钥，连续输错 3 次自动销毁。",
+            "Quick PIN wraps your local session key using PBKDF2-SHA256 + AES-256-GCM and wipes itself after 3 failed attempts.",
+            "クイック PIN は PBKDF2-SHA256 + AES-256-GCM でセッション鍵を保護し、3 回連続失敗で自動消去されます。");
+        Seed("输入 4 位以上英文或数字 PIN", "Enter PIN (4+ letters or digits)", "4 文字以上の英数字 PIN を入力");
+        Seed("再次确认快捷 PIN", "Confirm Quick PIN", "クイック PIN を再入力");
+        Seed("保存 PIN", "Save PIN", "PIN を保存");
+        Seed("账号登录已退出，请重新连接账号。", "Account is signed out. Please connect your account again.", "アカウントからサインアウトされています。再度接続してください。");
+        Seed("「{0}」已连接并解锁，且已自动同步至快捷 PIN（共 {1} 条登录记录）。",
+            "'{0}' connected and unlocked; Quick PIN synced automatically ({1} total logins).",
+            "「{0}」に接続してロック解除し、クイック PIN に自動同期しました（合計 {1} 件）。");
+        Seed("「{0}」已解锁并自动更新快捷 PIN 会话（共 {1} 条登录记录）。",
+            "'{0}' unlocked and Quick PIN session updated ({1} total logins).",
+            "「{0}」のロックを解除し、クイック PIN のセッションを自動更新しました（合計 {1} 件）。");
+        Seed("暂未添加任何 Bitwarden / Vaultwarden 保管库，点击右上角「添加并行账号…」即可连接。",
+            "No Bitwarden / Vaultwarden vaults added yet. Click 'Add Parallel Account…' above to connect.",
+            "Bitwarden / Vaultwarden 保管庫が未登録です。右上の「並列アカウントを追加…」から接続できます。");
     }
 
     private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>
