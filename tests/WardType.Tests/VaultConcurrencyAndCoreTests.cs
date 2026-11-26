@@ -82,6 +82,18 @@ public sealed class VaultConcurrencyAndCoreTests
             Assert.Contains("2025.9.0", error.Message);
             Assert.Equal(supportedCli, controller.CliPath);
             Assert.Equal(supportedCli, Preferences.Load(Path.Combine(root, "settings.json")).Cli);
+
+            File.Copy(oldCli, Path.Combine(root, BitwardenCliVault.CliExecutableName));
+            string managedRoot = Path.Combine(root, "core");
+            string mislabeled = Directory.CreateDirectory(Path.Combine(managedRoot, "v2025.10.0-oss-0123456789ab")).FullName;
+            string compatible = Directory.CreateDirectory(Path.Combine(managedRoot, "v2025.9.0-oss-0123456789ab")).FullName;
+            File.Copy(supportedCli, Path.Combine(mislabeled, BitwardenCliVault.CliExecutableName));
+            string compatibleCli = Path.Combine(compatible, BitwardenCliVault.CliExecutableName);
+            File.Copy(supportedCli, compatibleCli);
+            using var discovered = new AppController(customPreferences: new Preferences(), customDataDirectory: root);
+            await discovered.InitializeStatusAsync();
+            Assert.Equal(compatibleCli, discovered.CliPath);
+            Assert.Equal(new Version(2025, 9, 0), discovered.CoreVersion);
         }
         finally
         {
@@ -150,12 +162,10 @@ public sealed class VaultConcurrencyAndCoreTests
             Assert.Single(releases);
             Assert.Equal(new Version(2026, 11, 0), releases[0].Version);
 
-            string installedDir = Path.Combine(tempRoot, "installed");
             string exePath = CoreManager.ExtractAndVerifyArchive(
                 zipPath,
                 releases[0],
                 verifySignature: false,
-                installedDir,
                 signatureVerifier: null,
                 CancellationToken.None);
 
@@ -168,7 +178,6 @@ public sealed class VaultConcurrencyAndCoreTests
                 zipPath,
                 wrongDigestRelease,
                 verifySignature: false,
-                installedDir,
                 signatureVerifier: null,
                 CancellationToken.None));
         }
@@ -178,8 +187,10 @@ public sealed class VaultConcurrencyAndCoreTests
         }
     }
 
-    [Fact]
-    public async Task CoreManager_Mirror_Query_Falls_Back_To_Official_When_Mirror_Fails()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CoreManager_Mirror_Query_Falls_Back_To_Official_When_Mirror_Fails(bool malformedFeed)
     {
         I18n.Configure(I18n.ZhCnCode);
         const string validSha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -205,7 +216,12 @@ public sealed class VaultConcurrencyAndCoreTests
         var handler = new StubHttpMessageHandler(req =>
         {
             if (req.RequestUri!.Host == "mirror.example.com")
-                return new HttpResponseMessage(HttpStatusCode.BadGateway);
+                return malformedFeed
+                    ? new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""[{"tag_name": {"unexpected": true}}]""")
+                    }
+                    : new HttpResponseMessage(HttpStatusCode.BadGateway);
 
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -220,6 +236,68 @@ public sealed class VaultConcurrencyAndCoreTests
         Assert.Single(list);
         Assert.False(list[0].FromMirror);
         Assert.Contains(logs, m => m.Contains("回退"));
+    }
+
+    [Fact]
+    public async Task CoreManager_Verifies_Staged_Cli_And_Retries_A_Corrupt_Mirror_Download()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        static byte[] ArchiveCli(string path)
+        {
+            using var buffer = new MemoryStream();
+            using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+                archive.CreateEntryFromFile(path, BitwardenCliVault.CliExecutableName);
+            return buffer.ToArray();
+        }
+
+        string root = Directory.CreateTempSubdirectory("vt-core-install-").FullName;
+        string coreDirectory = Path.Combine(root, "core");
+        try
+        {
+            var release = new CoreRelease
+            {
+                Version = new Version(2025, 9, 0),
+                Download = new Uri("https://github.com/bitwarden/clients/releases/download/cli-v2025.9.0/bw-oss-windows-2025.9.0.zip"),
+                Digest = string.Empty,
+                Size = 0,
+                PlatformLabel = "Windows x64"
+            };
+            byte[] oldArchive = ArchiveCli(await CompileFakeBitwardenCliAsync(
+                Directory.CreateDirectory(Path.Combine(root, "old")).FullName, "2025.8.0"));
+            using (var client = new HttpClient(new StubHttpMessageHandler(_ =>
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(oldArchive) })))
+            {
+                var mismatch = release with { Digest = Convert.ToHexString(SHA256.HashData(oldArchive)).ToLowerInvariant(), Size = oldArchive.Length };
+                await Assert.ThrowsAsync<CoreException>(() => CoreManager.InstallAsync(mismatch,
+                    null, coreDirectory, null, null, CancellationToken.None, client));
+                Assert.Empty(Directory.EnumerateFileSystemEntries(coreDirectory));
+            }
+
+            byte[] valid = ArchiveCli(await CompileFakeBitwardenCliAsync(
+                Directory.CreateDirectory(Path.Combine(root, "valid")).FullName, "2025.9.0"));
+            release = release with { Digest = Convert.ToHexString(SHA256.HashData(valid)).ToLowerInvariant(), Size = valid.Length };
+            var fetchedHosts = new List<string>();
+            byte[] corrupt = (byte[])valid.Clone();
+            corrupt[0] ^= 1;
+            using var retryClient = new HttpClient(new StubHttpMessageHandler(request =>
+            {
+                string host = request.RequestUri!.Host;
+                fetchedHosts.Add(host);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(host == "mirror.example.com" ? corrupt : valid)
+                };
+            }));
+            string installed = await CoreManager.InstallAsync(release, "https://mirror.example.com/",
+                coreDirectory, null, null, CancellationToken.None, retryClient);
+            Assert.Equal(new[] { "mirror.example.com", "github.com" }, fetchedHosts);
+            Assert.Equal(installed, Assert.Single(CoreManager.GetInstalled(coreDirectory)).FilePath);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

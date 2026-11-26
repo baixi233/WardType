@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.IO.Compression;
 using System.Net;
@@ -9,6 +10,7 @@ using System.Text.RegularExpressions;
 using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Platform;
+using WardType.Core.Vault;
 
 namespace WardType.Core.CoreManagement;
 
@@ -64,6 +66,42 @@ public static class CoreManager
                 "Bitwarden CLI v{0} 版本过旧。请选择或下载 v{1} 或更新版本。",
                 "Bitwarden CLI v{0} is too old. Select or download v{1} or newer.",
                 version, MinimumSupportedVersion));
+    }
+
+    public static async Task<Version> ValidateExecutableVersionAsync(
+        string executablePath, Version? expectedVersion, CancellationToken token)
+    {
+        if (expectedVersion != null) EnsureSupportedVersion(expectedVersion);
+
+        string probeDirectory = Path.Combine(Path.GetTempPath(), "wardtype-cli-probe-" + Guid.NewGuid().ToString("N"));
+        using var probe = new BitwardenCliVault(executablePath, probeDirectory);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        Version version;
+        try
+        {
+            version = await probe.GetVersionAsync(deadline.Token);
+        }
+        catch (Exception ex) when (ex is CoreException or VaultException or Win32Exception or IOException or UnauthorizedAccessException ||
+            ex is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            throw new CoreException(I18n.Format(
+                "无法读取 Bitwarden CLI 的版本。请选择或下载 v{0} 或更新版本。",
+                "Unable to read the Bitwarden CLI version. Select or download v{0} or newer.",
+                MinimumSupportedVersion), ex);
+        }
+        finally
+        {
+            try { Directory.Delete(probeDirectory, recursive: true); } catch { }
+        }
+
+        EnsureSupportedVersion(version);
+        if (expectedVersion != null && version != expectedVersion)
+            throw new CoreException(I18n.Format(
+                "Bitwarden CLI 报告版本 v{0}，应为 v{1}。已拒绝使用此文件。",
+                "Bitwarden CLI reported v{0}. Expected v{1}. This file was rejected.",
+                version, expectedVersion));
+        return version;
     }
 
     public static (string OsToken, string? FallbackOsToken, string ExecutableName, string PlatformLabel) GetPlatformPackageSpec()
@@ -186,11 +224,11 @@ public static class CoreManager
         foreach (var node in array)
         {
             if (node is not JsonObject item) continue;
-            string tag = item["tag_name"]?.GetValue<string>() ?? string.Empty;
+            string tag = ReadString(item["tag_name"]) ?? string.Empty;
             var match = StableTag.Match(tag);
             if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var version) ||
                 version < MinimumSupportedVersion) continue;
-            if (item["draft"]?.GetValue<bool>() != false || item["prerelease"]?.GetValue<bool>() != false) continue;
+            if (!IsFalse(item["draft"]) || !IsFalse(item["prerelease"])) continue;
 
             if (item["assets"] is not JsonArray assets) continue;
             string verToken = match.Groups[1].Value;
@@ -224,15 +262,15 @@ public static class CoreManager
             foreach (var assetNode in assets)
             {
                 if (assetNode is not JsonObject asset) continue;
-                string assetName = asset["name"]?.GetValue<string>() ?? string.Empty;
+                string? assetName = ReadString(asset["name"]);
                 if (!string.Equals(assetName, expectedName, StringComparison.Ordinal))
                     continue;
 
-                string downloadUrl = asset["browser_download_url"]?.GetValue<string>() ?? string.Empty;
+                string? downloadUrl = ReadString(asset["browser_download_url"]);
                 if (!string.Equals(downloadUrl, expectedUrl, StringComparison.Ordinal))
                     continue;
 
-                string digestRaw = asset["digest"]?.GetValue<string>() ?? string.Empty;
+                string digestRaw = ReadString(asset["digest"]) ?? string.Empty;
                 var digestMatch = AssetDigest.Match(digestRaw);
                 long size = asset["size"] is JsonValue sizeVal && sizeVal.TryGetValue<long>(out long parsedSize) ? parsedSize : 0;
                 if (!digestMatch.Success || size <= 0 || size > MaxArchiveBytes)
@@ -251,6 +289,12 @@ public static class CoreManager
 
         return null;
     }
+
+    private static string? ReadString(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static bool IsFalse(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<bool>(out bool result) && !result;
 
     public static string NormalizeMirror(string? text)
     {
@@ -287,28 +331,38 @@ public static class CoreManager
         var client = customClient ?? CreateHttpClient();
         try
         {
-            string archivePath = Path.Combine(stageDir, "bw.zip");
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromMinutes(12));
 
-            Uri targetUri = BuildMirrorUri(mirror, release.Download);
-            bool downloadedFromMirror = !string.IsNullOrWhiteSpace(mirror);
-            try
+            async Task<string> StageAsync(Uri url, string route, bool verifySignature)
             {
-                await DownloadArchiveAsync(client, targetUri, archivePath, release.Size, progress, deadline.Token);
-            }
-            catch (Exception) when (downloadedFromMirror && !deadline.IsCancellationRequested)
-            {
-                // Mirror download failed: fall back cleanly to official GitHub release asset
-                try { if (File.Exists(archivePath)) File.Delete(archivePath); } catch { }
-                downloadedFromMirror = false;
-                await DownloadArchiveAsync(client, release.Download, archivePath, release.Size, progress, deadline.Token);
+                string attemptDirectory = Directory.CreateDirectory(Path.Combine(stageDir, route)).FullName;
+                string archivePath = Path.Combine(attemptDirectory, "bw.zip");
+                await DownloadArchiveAsync(client, url, archivePath, release.Size, progress, deadline.Token);
+                string executable = await Task.Run(
+                    () => ExtractAndVerifyArchive(archivePath, release, verifySignature, signatureVerifier, deadline.Token),
+                    deadline.Token);
+                await ValidateExecutableVersionAsync(executable, release.Version, deadline.Token);
+                return executable;
             }
 
-            bool usedMirror = release.FromMirror || downloadedFromMirror;
-            return await Task.Run(
-                () => ExtractAndVerifyArchive(archivePath, release, usedMirror, coreDirectory, signatureVerifier, deadline.Token),
-                deadline.Token);
+            string? stagedExe = null;
+            if (!string.IsNullOrWhiteSpace(mirror))
+            {
+                try
+                {
+                    stagedExe = await StageAsync(BuildMirrorUri(mirror, release.Download), "mirror", verifySignature: true);
+                }
+                catch (Exception ex) when (!deadline.IsCancellationRequested &&
+                    ex is (CoreException or HttpRequestException or IOException or InvalidDataException or OperationCanceledException))
+                {
+                    // Retry interrupted downloads and failed verification from the official release URL.
+                }
+            }
+
+            stagedExe ??= await StageAsync(release.Download, "direct", release.FromMirror);
+            deadline.Token.ThrowIfCancellationRequested();
+            return PublishVerifiedExecutable(stagedExe, release, coreDirectory);
         }
         finally
         {
@@ -321,11 +375,9 @@ public static class CoreManager
         string archivePath,
         CoreRelease release,
         bool verifySignature,
-        string coreDirectory,
         ICoreSignatureVerifier? signatureVerifier,
         CancellationToken token)
     {
-        Directory.CreateDirectory(coreDirectory);
         string computedHex;
         using (var input = File.OpenRead(archivePath))
         {
@@ -337,7 +389,6 @@ public static class CoreManager
             throw new CoreException(I18n.S("核心压缩包 SHA-256 校验不匹配，已拒绝安装。", "CLI archive SHA-256 mismatch; installation refused."));
 
         string exeName = GetPlatformPackageSpec().ExecutableName;
-        string location = Path.Combine(coreDirectory, $"v{release.Version}-oss-{computedHex.Substring(0, 12)}");
         string stagingPayload = Path.Combine(Path.GetDirectoryName(archivePath)!, "payload");
         Directory.CreateDirectory(stagingPayload);
         string stagedExe = Path.Combine(stagingPayload, exeName);
@@ -376,10 +427,17 @@ public static class CoreManager
         }
 
         token.ThrowIfCancellationRequested();
+        return stagedExe;
+    }
+
+    private static string PublishVerifiedExecutable(string stagedExe, CoreRelease release, string coreDirectory)
+    {
+        string location = Path.Combine(coreDirectory, $"v{release.Version}-oss-{release.Digest[..12]}");
+        string exeName = Path.GetFileName(stagedExe);
         string finalExe = Path.Combine(location, exeName);
         if (!Directory.Exists(location))
         {
-            Directory.Move(stagingPayload, location);
+            Directory.Move(Path.GetDirectoryName(stagedExe)!, location);
         }
         else
         {

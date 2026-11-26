@@ -46,21 +46,24 @@ public sealed class BitwardenCliVault : IVault
     public static string CliExecutableName =>
         RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "bw.exe" : "bw";
 
-    public static string? LocateCli()
+    public static string? LocateCli() =>
+        FindCliCandidates(Configuration.Preferences.DataDirectory).FirstOrDefault().FilePath;
+
+    public static List<(string FilePath, Version? ExpectedVersion)> FindCliCandidates(string dataDirectory)
     {
         string exeName = CliExecutableName;
-        var candidates = new List<string>
+        var candidates = new List<(string FilePath, Version? ExpectedVersion)>();
+        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        void AddCandidate(string path, Version? version = null)
         {
-            Path.Combine(Configuration.Preferences.DataDirectory, exeName)
-        };
-
-        var managedCores = CoreManager.GetInstalled(Configuration.Preferences.CoreDirectory);
-        if (managedCores.Count > 0)
-        {
-            candidates.Add(managedCores[0].FilePath);
+            if (File.Exists(path) && seen.Add(path))
+                candidates.Add((path, version));
         }
 
-        candidates.Add(Path.Combine(Configuration.Preferences.AppDirectory, exeName));
+        AddCandidate(Path.Combine(dataDirectory, exeName));
+        foreach (var core in CoreManager.GetInstalled(Path.Combine(dataDirectory, "core")))
+            AddCandidate(core.FilePath, core.Version);
+        AddCandidate(Path.Combine(Configuration.Preferences.AppDirectory, exeName));
 
         string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
         foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
@@ -69,12 +72,12 @@ public sealed class BitwardenCliVault : IVault
             {
                 string trimmed = dir.Trim().Trim('"');
                 if (Path.IsPathRooted(trimmed))
-                    candidates.Add(Path.Combine(trimmed, exeName));
+                    AddCandidate(Path.Combine(trimmed, exeName));
             }
             catch (ArgumentException) { }
         }
 
-        return candidates.FirstOrDefault(File.Exists);
+        return candidates;
     }
 
     public string? ExportSessionKey() => Volatile.Read(ref _sessionKey);
