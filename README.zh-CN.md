@@ -224,6 +224,17 @@ dotnet test WardType.sln --configuration Release
 
 移除 `src/WardType.Pro/` 后仍可构建 Free 版。包含 Pro 的构建默认以 Free 模式启动，在「关于与更新」输入有效激活码即可启用 Pro。发行构建通过同名 MSBuild 属性或环境变量 `WardTypeProPublicKey`（Base64 编码的 DER ECDSA P-256 SPKI 公钥）和 `WardTypeReleaseDateUtc`（固定 UTC 发布日期，格式为 `yyyy-MM-dd`）启用验签。签名私钥由发卡端保管。激活码格式为 `WT1.<base64url JSON 载荷>.<base64url 签名>`，对原始 UTF-8 载荷执行 ECDSA P-256/SHA-256 签名，签名采用 IEEE P1363 格式。客户端比较本版本发布日期与签名载荷中的 `updatesUntil`，购买所覆盖的版本可长期使用。
 
+申请设备授权时，在「关于与更新 → WardType Pro」点击「复制申请信息」，私下发送给授权方。构建时可设置 `WardTypeProRequestUrl`，在界面显示 HTTPS 申请页按钮。机器码在本地生成，打开申请页时不会发送机器码。授权载荷签入 `machineCode` 即绑定该设备，已有的不含该字段的授权仍可迁移使用。
+
+授权方可使用保存在仓库之外的 P-256 私钥 PEM 离线签发：
+
+```shell
+dotnet run --project src/WardType.Pro/Issuer -- public-key /path/to/private.pem
+dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1-machine-code> <yyyy-MM-dd> WardType-Pro.lic
+```
+
+第一条命令的输出用于设置 `WardTypeProPublicKey`，第二条命令生成的 `.lic` 交给申请人。
+
 ### 目录结构
 
 ```text

@@ -11,6 +11,7 @@ namespace WardType.App.Services;
 internal class AppEdition
 {
     internal virtual bool IsProActive => false;
+    internal virtual bool HasProActivationPage => false;
     internal virtual string LicenseLabel => I18n.S("仅限个人使用", "Personal Use", "僅限個人使用", "個人利用");
     internal virtual Control? BuildLicenseCard(AppController controller) => null;
     internal virtual bool IsOutsideUpdatePeriod(DateTimeOffset? publishedAt) => false;

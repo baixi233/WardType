@@ -13,14 +13,15 @@ internal sealed class TestLicenseSigner : IDisposable
 {
     private readonly ECDsa _signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     internal OfflineLicenseVerifier Verifier => VerifierFor(new DateOnly(2026, 11, 26));
-    internal OfflineLicenseVerifier VerifierFor(DateOnly release) => new(_signer.ExportSubjectPublicKeyInfo(), release);
+    internal OfflineLicenseVerifier VerifierFor(DateOnly release, Func<string?>? machine = null) =>
+        new(_signer.ExportSubjectPublicKeyInfo(), release, machine);
 
-    internal string CreateKey(string updatesUntil = "2026-11-26", string tier = "pro")
+    internal string CreateKey(string updatesUntil = "2026-11-26", string tier = "pro", string? machineCode = null)
     {
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
             version = 1, licenseId = "test-license", email = "sample@example.test", tier,
-            issuedAt = "2026-11-25T00:00:00Z", updatesUntil
+            issuedAt = "2026-11-25T00:00:00Z", updatesUntil, machineCode
         });
         var signature = _signer.SignData(payload, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         return $"WT1.{Encode(payload)}.{Encode(signature)}";
@@ -32,6 +33,29 @@ internal sealed class TestLicenseSigner : IDisposable
 
 public sealed class OfflineLicenseTests
 {
+    [Fact]
+    public void ADeviceBoundLicenseOnlyWorksWithTheMatchingMachineCode()
+    {
+        using var signer = new TestLicenseSigner();
+        const string systemId = "3F6CB2C1-3E63-455A-9542-FEE267775046";
+        string machine = MachineCode.FromSystemId("windows", systemId)!;
+        string other = MachineCode.FromSystemId("macos", systemId)!;
+        Assert.True(MachineCode.IsValid(machine));
+        Assert.Equal(machine, MachineCode.FromSystemId("windows", "{" + systemId.ToLowerInvariant() + "}"));
+        Assert.NotEqual(machine, other);
+        Assert.Null(MachineCode.FromSystemId("windows", "unavailable"));
+
+        var release = new DateOnly(2026, 11, 26);
+        string bound = signer.CreateKey(machineCode: machine);
+        Assert.Equal(LicenseStatus.Valid, signer.VerifierFor(release, () => machine).Verify(bound).Status);
+        Assert.Equal(LicenseStatus.WrongMachine, signer.VerifierFor(release, () => other).Verify(bound).Status);
+        Assert.Equal(LicenseStatus.MachineUnavailable, signer.VerifierFor(release, () => null).Verify(bound).Status);
+        Assert.Equal(LicenseStatus.Invalid,
+            signer.VerifierFor(release, () => machine).Verify(signer.CreateKey(machineCode: "WTM1-invalid")).Status);
+        Assert.Equal(LicenseStatus.Valid,
+            signer.VerifierFor(release, () => null).Verify(signer.CreateKey()).Status);
+    }
+
     [Fact]
     public void EditionUsesExistingPreferencesAndRulesOnlyWhenActive()
     {

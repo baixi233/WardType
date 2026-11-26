@@ -4,12 +4,14 @@
     <PackageLicenseFile>LICENSE-COMMERCIAL</PackageLicenseFile>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="Desktop\**\*.cs;Tests\**\*.cs" />
+    <Compile Remove="Desktop\**\*.cs;Tests\**\*.cs;Issuer\**\*.cs" />
     <None Update="LICENSE-COMMERCIAL" Pack="true" PackagePath="" />
     <InternalsVisibleTo Include="WardType" />
     <InternalsVisibleTo Include="WardType.Tests" />
+    <InternalsVisibleTo Include="WardType.Pro.Issuer" />
     <AssemblyMetadata Include="ProPublicKey" Value="$(WardTypeProPublicKey)" />
     <AssemblyMetadata Include="ReleaseDateUtc" Value="$(WardTypeReleaseDateUtc)" />
+    <AssemblyMetadata Include="ProRequestUrl" Value="$(WardTypeProRequestUrl)" />
   </ItemGroup>
   <Target Name="ValidateProReleaseDate" BeforeTargets="GenerateAssemblyInfo"
           Condition="'$(WardTypeProPublicKey)' != '' and '$(WardTypeReleaseDateUtc)' == ''">

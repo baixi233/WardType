@@ -5,11 +5,11 @@ using System.Text.Json;
 
 namespace WardType.Pro.Licensing;
 
-internal enum LicenseStatus { Inactive, Valid, UpdatesExpired, Invalid, Unconfigured, StorageError }
+internal enum LicenseStatus { Inactive, Valid, UpdatesExpired, Invalid, Unconfigured, StorageError, WrongMachine, MachineUnavailable }
 
 internal sealed record LicenseResult(LicenseStatus Status, DateOnly? UpdatesUntil = null, string? MaskedEmail = null);
 
-internal sealed class OfflineLicenseVerifier(byte[] publicKey, DateOnly releaseDate)
+internal sealed class OfflineLicenseVerifier(byte[] publicKey, DateOnly releaseDate, Func<string?>? getMachineCode = null)
 {
     internal const int MaxKeyLength = 8192;
 
@@ -60,6 +60,17 @@ internal sealed class OfflineLicenseVerifier(byte[] publicKey, DateOnly releaseD
                 license.UpdatesUntil.Value < DateOnly.FromDateTime(license.IssuedAt.Value.UtcDateTime))
                 return invalid;
 
+            if (license.MachineCode is { } boundCode)
+            {
+                if (!MachineCode.IsValid(boundCode))
+                    return invalid;
+                string? localCode = getMachineCode == null ? MachineCode.Local : getMachineCode();
+                if (localCode == null)
+                    return new(LicenseStatus.MachineUnavailable);
+                if (!string.Equals(boundCode, localCode, StringComparison.Ordinal))
+                    return new(LicenseStatus.WrongMachine);
+            }
+
             var status = releaseDate <= license.UpdatesUntil.Value ? LicenseStatus.Valid : LicenseStatus.UpdatesExpired;
             return new LicenseResult(status, license.UpdatesUntil, MaskEmail(license.Email));
         }
@@ -100,5 +111,5 @@ internal sealed class OfflineLicenseVerifier(byte[] publicKey, DateOnly releaseD
     };
 
     private sealed record LicensePayload(
-        int Version, string? LicenseId, string? Email, string? Tier, DateTimeOffset? IssuedAt, DateOnly? UpdatesUntil);
+        int Version, string? LicenseId, string? Email, string? Tier, DateTimeOffset? IssuedAt, DateOnly? UpdatesUntil, string? MachineCode);
 }

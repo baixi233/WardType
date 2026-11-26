@@ -22,6 +22,7 @@ internal sealed partial class ProEdition : AppEdition
     }
 
     internal override bool IsProActive => _licenses.Current.Status == LicenseStatus.Valid;
+    internal override bool HasProActivationPage => true;
     internal ProLicenseStore LicenseStore => _licenses;
     internal override string LicenseLabel => I18n.S(
         "个人使用 / Pro 商业许可", "Personal Use / Pro License", "個人使用 / Pro 商業授權", "個人利用 / Pro ライセンス");

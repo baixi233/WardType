@@ -4496,8 +4496,8 @@ public sealed partial class MainWindow : Window
     {
         if (createNewAccount && _controller.Accounts.Count > 0 && !_controller.IsProActive)
         {
-            SwitchPage(4);
-            ShowTransientFooterNotice(AppEdition.ProRequired);
+            if (await ShowParallelAccountsProPromptAsync())
+                SwitchPage(4);
             return;
         }
         if (string.IsNullOrEmpty(_controller.CliPath))
@@ -4560,6 +4560,60 @@ public sealed partial class MainWindow : Window
         {
             _activeSensitiveDialog = null;
         }
+    }
+
+    private async Task<bool> ShowParallelAccountsProPromptAsync()
+    {
+        string title = I18n.S("并行账号需要 WardType Pro", "Parallel Accounts Require WardType Pro",
+            "並行帳號需要 WardType Pro", "複数アカウントには WardType Pro が必要です");
+        var dialog = new Window
+        {
+            Title = title,
+            Icon = UiPalette.CreateBrandWindowIcon(),
+            Width = 440,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = UiPalette.CanvasBg
+        };
+        bool canOpenActivation = _controller.Edition.HasProActivationPage;
+        var cancel = UiControls.ActionButton(canOpenActivation
+            ? I18n.S("暂不", "Not Now", "暫不", "後で")
+            : I18n.S("关闭", "Close", "關閉", "閉じる"));
+        cancel.Click += (_, _) => dialog.Close(false);
+
+        var footer = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel } };
+        if (canOpenActivation)
+        {
+            var open = UiControls.ActionButton(I18n.S("查看授权与机器码", "View License & Machine Code",
+                "查看授權與機器碼", "ライセンスとマシンコードを表示"), primary: true);
+            open.Click += (_, _) => dialog.Close(true);
+            footer.Children.Add(open);
+        }
+
+        dialog.Content = UiControls.WrapImmersiveDialogChrome(
+            dialog, title, subtitle: null,
+            body: new TextBlock
+            {
+                Text = canOpenActivation
+                    ? I18n.S("Free 支持一个保管库。激活 Pro 后，可同时连接多个账号并跨库搜索。",
+                        "Free supports one vault. Activate Pro to connect multiple accounts and search across vaults.",
+                        "Free 支援一個保管庫。啟用 Pro 後，可同時連線多個帳號並跨保管庫搜尋。",
+                        "Free では保管庫を1つ利用できます。Pro を有効にすると、複数のアカウントに接続して保管庫を横断検索できます。")
+                    : I18n.S("当前是独立 Free 构建。请使用包含 Pro 的发行版来申请和激活授权。",
+                        "This is the standalone Free build. Use a release that includes Pro to request and activate a license.",
+                        "目前是獨立 Free 組建。請使用包含 Pro 的發行版申請並啟用授權。",
+                        "これは単独の Free ビルドです。ライセンスの申請と有効化には Pro を含むリリースを使用してください。"),
+                TextWrapping = TextWrapping.Wrap
+            },
+            footer: footer, onClose: () => dialog.Close(false));
+        dialog.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            dialog.Close(false);
+        };
+        return await dialog.ShowDialog<bool>(this);
     }
 
     private async Task<bool> ConfirmTrashEntryAsync(LoginSummary summary)

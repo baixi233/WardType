@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using WardType.App.Platform;
 using WardType.App.Services;
 using WardType.App.UI;
@@ -70,6 +72,37 @@ public sealed class UiHeadlessRenderTests
         var frame = mainWin.CaptureRenderedFrame();
         Assert.NotNull(frame);
         Assert.True(frame!.PixelSize.Width >= 1000);
+
+        mainWin.SwitchPage(3);
+        Dispatcher.UIThread.RunJobs();
+        Button ButtonWithLabel(Window window, string label) => Assert.Single(window.GetVisualDescendants()
+            .OfType<Button>(), button => button.IsEffectivelyVisible &&
+                button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == label));
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        var addAccount = ButtonWithLabel(mainWin, "添加并行账号…");
+        Click(addAccount);
+        Dispatcher.UIThread.RunJobs();
+        var prompt = Assert.Single(mainWin.OwnedWindows.OfType<Window>());
+        Assert.Equal("并行账号需要 WardType Pro", prompt.Title);
+        Click(ButtonWithLabel(prompt, controller.Edition.HasProActivationPage ? "暂不" : "关闭"));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(mainWin.OwnedWindows);
+        Assert.True(addAccount.IsEffectivelyVisible);
+
+        if (controller.Edition.HasProActivationPage)
+        {
+            Click(addAccount);
+            Dispatcher.UIThread.RunJobs();
+            prompt = Assert.Single(mainWin.OwnedWindows.OfType<Window>());
+            Click(ButtonWithLabel(prompt, "查看授权与机器码"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(addAccount.IsEffectivelyVisible);
+            Assert.Contains(mainWin.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text == "本机机器码");
+        }
+        mainWin.SwitchPage(0);
+        Dispatcher.UIThread.RunJobs();
 
         string? previewDir = Environment.GetEnvironmentVariable("WARDTYPE_PREVIEW_DIR");
         if (!string.IsNullOrEmpty(previewDir))

@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -39,7 +40,8 @@ internal sealed partial class ProEdition
             key.IsEnabled = current.Status != LicenseStatus.Unconfigured;
             import.IsEnabled = key.IsEnabled;
             activate.IsEnabled = key.IsEnabled && !string.IsNullOrWhiteSpace(key.Text);
-            deactivate.IsVisible = current.Status is LicenseStatus.Valid or LicenseStatus.UpdatesExpired or LicenseStatus.Invalid;
+            deactivate.IsVisible = current.Status is LicenseStatus.Valid or LicenseStatus.UpdatesExpired or
+                LicenseStatus.Invalid or LicenseStatus.WrongMachine or LicenseStatus.MachineUnavailable;
         }
 
         async Task ChangeAsync(Func<LicenseResult> change, LicenseStatus expected)
@@ -99,11 +101,82 @@ internal sealed partial class ProEdition
             {
                 new TextBlock { Text = "WardType Pro", FontSize = 15, FontWeight = FontWeight.SemiBold },
                 state,
+                BuildLicenseRequest(message),
                 key,
                 new WrapPanel { Children = { activate, import, deactivate } },
                 message
             }
         });
+    }
+
+    private static Control BuildLicenseRequest(TextBlock message)
+    {
+        string? machineCode = MachineCode.Local;
+        var request = typeof(MachineCode).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(metadata => metadata.Key == "ProRequestUrl")?.Value;
+        Uri? requestUrl = Uri.TryCreate(request, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps ? url : null;
+        var row = new WrapPanel();
+        var panel = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                UiControls.SectionLabel(I18n.S("本机机器码", "Machine Code", "本機機器碼", "この端末のマシンコード")),
+                new TextBox
+                {
+                    Text = machineCode ?? I18n.S("无法获取机器码", "Machine code unavailable", "無法取得機器碼", "マシンコードを取得できません"),
+                    IsReadOnly = true
+                },
+                new TextBlock
+                {
+                    Text = requestUrl == null
+                        ? I18n.S("当前未配置在线申请页。可复制申请信息并私下发给授权方，收到激活码后在下方导入。",
+                            "An online request page has yet to be configured. Copy the request and send it privately to the issuer, then import the key below.",
+                            "目前未設定線上申請頁。可複製申請資訊並私下傳給授權方，收到啟用碼後在下方匯入。",
+                            "オンライン申請ページは未設定です。申請情報を発行元へ個別に送り、受け取ったキーを下で読み込んでください。")
+                        : I18n.S("复制申请信息，打开申请页提交。收到激活码后，在下方粘贴或导入。",
+                            "Copy the request and submit it on the request page. Paste or import the activation key below.",
+                            "複製申請資訊，開啟申請頁提交。收到啟用碼後，在下方貼上或匯入。",
+                            "申請情報をコピーして申請ページで送信し、受け取ったキーを下に貼り付けるか読み込んでください。"),
+                    TextWrapping = TextWrapping.Wrap
+                },
+                row
+            }
+        };
+
+        void AddCopyButton(string caption, string? value)
+        {
+            var button = UiControls.ActionButton(caption);
+            button.IsEnabled = value != null;
+            button.Click += async (_, _) =>
+            {
+                if (value == null || TopLevel.GetTopLevel(button)?.Clipboard is not { } clipboard)
+                    return;
+                await clipboard.SetTextAsync(value);
+                message.Text = I18n.S("已复制到剪贴板。", "Copied to clipboard.", "已複製到剪貼簿。", "クリップボードにコピーしました。");
+                message.IsVisible = true;
+            };
+            row.Children.Add(button);
+        }
+
+        AddCopyButton(I18n.S("复制机器码", "Copy Machine Code", "複製機器碼", "マシンコードをコピー"), machineCode);
+        AddCopyButton(I18n.S("复制申请信息", "Copy License Request", "複製申請資訊", "申請情報をコピー"),
+            machineCode == null ? null : string.Format(I18n.S(
+                "WardType Pro 授权申请\n机器码：{0}", "WardType Pro license request\nMachine code: {0}",
+                "WardType Pro 授權申請\n機器碼：{0}", "WardType Pro ライセンス申請\nマシンコード：{0}"), machineCode));
+
+        if (requestUrl != null)
+        {
+            var open = UiControls.ActionButton(I18n.S("打开申请页面", "Open License Request Page", "開啟申請頁面", "申請ページを開く"));
+            open.Click += async (_, _) =>
+            {
+                if (TopLevel.GetTopLevel(open) is { } topLevel)
+                    await topLevel.Launcher.LaunchUriAsync(requestUrl);
+            };
+            row.Children.Add(open);
+        }
+
+        return panel;
     }
 
     private static string Describe(LicenseResult license) => license.Status switch
@@ -113,6 +186,16 @@ internal sealed partial class ProEdition
             "当前版本超出授权更新期。", "This release is outside your license's update period.",
             "目前版本超出授權更新期。", "このリリースはライセンスの更新期間外です。"),
         LicenseStatus.Invalid => I18n.S("激活码无效。", "Invalid activation key.", "啟用碼無效。", "ライセンスキーが無効です。"),
+        LicenseStatus.WrongMachine => I18n.S(
+            "此授权属于另一台设备。请用上方机器码申请授权。",
+            "This license belongs to another device. Request a license with the machine code above.",
+            "此授權屬於另一台裝置。請使用上方機器碼申請授權。",
+            "このライセンスは別の端末用です。上のマシンコードで申請してください。"),
+        LicenseStatus.MachineUnavailable => I18n.S(
+            "无法读取本机机器码，暂时无法验证此授权。",
+            "The local machine code is unavailable. This license cannot be verified.",
+            "無法讀取本機機器碼，暫時無法驗證此授權。",
+            "マシンコードを取得できないため、このライセンスを確認できません。"),
         LicenseStatus.Unconfigured => I18n.S(
             "此构建未配置激活。", "Activation is unavailable in this build.",
             "此組建未設定啟用。", "このビルドでは有効化できません。"),
