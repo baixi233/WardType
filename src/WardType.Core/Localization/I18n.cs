@@ -731,13 +731,16 @@ public static class I18n
         Seed("保存前缀", "Save Mirror", "プレフィックス保存");
         Seed("已设为直连 GitHub。", "Configured for direct GitHub connection.", "GitHub 直接接続に設定しました。");
         Seed("已保存加速前缀：{0}", "Saved mirror prefix: {0}", "ミラープレフィックスを保存しました：{0}");
-        Seed("可下载的官方 CLI 稳定版本", "Available Official Stable CLI Releases", "ダウンロード可能な公式安定版 CLI");
+        Seed("可下载的官方 OSS 稳定版", "Available Official OSS Releases", "ダウンロード可能な公式 OSS 安定版");
         Seed("获取版本列表", "Fetch Releases", "一覧を取得");
         Seed("下载并启用", "Download & Activate", "ダウンロードして有効化");
         Seed("取消", "Cancel", "キャンセル");
         Seed("加速通道", "Mirror", "ミラー経由");
         Seed("GitHub 直连", "Direct GitHub", "GitHub 直接接続");
-        Seed("{0}查询成功，共找到 {1} 个稳定版本。", "Fetched {1} stable releases via {0}.", "{0}で取得成功：{1} 件の安定版が見つかりました。");
+        Seed("已找到 {0}/{1} 个 OSS 版本。", "Found {0}/{1} OSS releases.", "OSS 版を {0}/{1} 件取得しました。");
+        Seed("已加载 {0} 个 OSS 版本。", "Loaded {0} OSS releases.", "OSS 版を {0} 件読み込みました。");
+        Seed("已查完发布记录，共找到 {0} 个符合条件的 OSS 版本。",
+            "Reached the end of the release list and found {0} eligible OSS releases.", "リリース一覧の末尾まで検索し、条件を満たす OSS 版を {0} 件取得しました。");
         Seed("下载完成，正在执行 SHA-256 与发布者签名核验…", "Download complete. Verifying SHA-256 and publisher signature…", "ダウンロード完了。SHA-256 と発行元署名を検証しています…");
         Seed("正在下载 Bitwarden CLI v{0} · {1}%", "Downloading Bitwarden CLI v{0} · {1}%", "Bitwarden CLI v{0} をダウンロード中 · {1}%");
 

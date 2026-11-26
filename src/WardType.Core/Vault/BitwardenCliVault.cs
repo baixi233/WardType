@@ -102,6 +102,8 @@ public sealed class BitwardenCliVault : IVault
         return version;
     }
 
+    internal Task<string> GetHelpAsync(CancellationToken token) => RunCliAsync(new[] { "--help" }, token);
+
     private static Version ParseVersion(string text)
     {
         string raw = text.Trim();

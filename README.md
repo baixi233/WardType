@@ -169,7 +169,7 @@ flowchart LR
 ## 🚀 Quick Start
 
 1. **Launch**: Download the release archive for your architecture and run `WardType.exe` (portable build requires [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0); standalone build runs with zero prerequisites; supports `WardType.exe --tray` for silent tray startup).
-2. **Prepare Core CLI**: WardType requires **Bitwarden CLI 2025.9.0 or newer**. Open **Core CLI** in the left rail, click **Fetch Releases**, and select **Download & Activate** (optional HTTPS mirror prefix supported with automatic direct fallback), or click **Browse local bw.exe** if already installed. WardType lists supported releases and checks the executable's version before activation.
+2. **Prepare Core CLI**: WardType requires the official **Bitwarden CLI OSS 2025.9.0 or newer**. In **Core CLI**, click **Fetch Releases** to see up to 20 supported stable versions as pages load. Select **Download & Activate** or browse to a local OSS executable. WardType checks the version and build before activation. You can configure an HTTPS mirror prefix such as `https://proxy.example.com/` with automatic fallback to GitHub.
 3. **Connect & Unlock**: Click **Connect Account** to open the native login form (supports Official US / EU Cloud and self-hosted Vaultwarden, **API Key + Master Password** and **Email + Master Password + 2FA**, running silently with no console pop-ups). Optionally save encrypted credentials locally and enable a built-in **Quick PIN**.
 4. **Bind & Auto-Type**:
    - Select any login in the main window and drag **Drag to Target Window** onto a desktop application window to bind a synced rule;

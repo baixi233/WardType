@@ -35,27 +35,32 @@ public sealed record InstalledCore
     public required Version Version { get; init; }
     public required string FilePath { get; init; }
 
-    public override string ToString() => $"Bitwarden CLI v{Version}";
+    public override string ToString() => $"Bitwarden CLI OSS v{Version}";
 }
 
 /// <summary>
-/// Downloads, verifies, and manages official Bitwarden CLI distributions from GitHub Releases:
-/// - Matches CLI package naming for each supported version.
+/// Downloads, verifies, and manages official Bitwarden CLI OSS distributions from GitHub Releases:
 /// - Selects the platform-appropriate archive (Windows x64, macOS x64/arm64, Linux x64/arm64).
 /// - Supports optional HTTPS acceleration mirrors with automatic fallback to direct GitHub.
 /// - Enforces strict byte-length limits, SHA-256 archive verification, and OS publisher signature checks.
 /// </summary>
 public static class CoreManager
 {
-    private const string ReleaseApi = "https://api.github.com/repos/bitwarden/clients/releases?per_page=40";
+    private const string ReleaseApi = "https://api.github.com/repos/bitwarden/clients/releases";
     private const string ReleaseDownloads = "https://github.com/bitwarden/clients/releases/download/";
     private const int MaxApiBytes = 24 * 1024 * 1024;
     private const int MaxArchiveBytes = 160 * 1024 * 1024;
     private const int MaxExecutableBytes = 384 * 1024 * 1024;
+    private const int ReleasePageSize = 40;
+    public const int ReleaseListLimit = 20;
 
     private static readonly Regex StableTag = new(@"\Acli-v([0-9]+\.[0-9]+\.[0-9]+)\z", RegexOptions.CultureInvariant);
     private static readonly Regex AssetDigest = new(@"\Asha256:([0-9a-fA-F]{64})\z", RegexOptions.CultureInvariant);
-    private static readonly Regex CoreFolder = new(@"\Av([0-9]+\.[0-9]+\.[0-9]+)(?:-oss)?-[0-9a-f]{12}\z", RegexOptions.CultureInvariant);
+    private static readonly Regex CoreFolder = new(@"\Av([0-9]+\.[0-9]+\.[0-9]+)-oss-[0-9a-f]{12}\z", RegexOptions.CultureInvariant);
+    private static readonly Regex DeviceApprovalCommand = new(@"^[ \t]+device-approval(?:[ \t]|\r?$)",
+        RegexOptions.Multiline | RegexOptions.CultureInvariant);
+    private static readonly Regex ServeCommand = new(@"^[ \t]+serve(?:[ \t]|\r?$)",
+        RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
     public static Version MinimumSupportedVersion { get; } = new(2025, 9, 0);
 
@@ -76,16 +81,28 @@ public static class CoreManager
         string probeDirectory = Path.Combine(Path.GetTempPath(), "wardtype-cli-probe-" + Guid.NewGuid().ToString("N"));
         using var probe = new BitwardenCliVault(executablePath, probeDirectory);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(12));
-        Version version;
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        Version? version = null;
         try
         {
             version = await probe.GetVersionAsync(deadline.Token);
+            EnsureSupportedVersion(version);
+            if (expectedVersion != null && version != expectedVersion)
+                throw new CoreException(I18n.Format(
+                    "Bitwarden CLI 报告版本 v{0}，应为 v{1}。已拒绝使用此文件。",
+                    "Bitwarden CLI reported v{0}. Expected v{1}. This file was rejected.",
+                    version, expectedVersion));
+
+            string help = await probe.GetHelpAsync(deadline.Token);
+            if (DeviceApprovalCommand.IsMatch(help) || !ServeCommand.IsMatch(help))
+                throw new CoreException(OssRequiredMessage());
+            return version;
         }
-        catch (Exception ex) when (ex is CoreException or VaultException or Win32Exception or IOException or UnauthorizedAccessException ||
+        catch (Exception ex) when (version == null && ex is CoreException ||
+            ex is VaultException or Win32Exception or IOException or UnauthorizedAccessException ||
             ex is OperationCanceledException && !token.IsCancellationRequested)
         {
-            throw new CoreException(I18n.Format(
+            throw new CoreException(version != null ? OssRequiredMessage() : I18n.Format(
                 "无法读取 Bitwarden CLI 的版本。请选择或下载 v{0} 或更新版本。",
                 "Unable to read the Bitwarden CLI version. Select or download v{0} or newer.",
                 MinimumSupportedVersion), ex);
@@ -94,15 +111,11 @@ public static class CoreManager
         {
             try { Directory.Delete(probeDirectory, recursive: true); } catch { }
         }
-
-        EnsureSupportedVersion(version);
-        if (expectedVersion != null && version != expectedVersion)
-            throw new CoreException(I18n.Format(
-                "Bitwarden CLI 报告版本 v{0}，应为 v{1}。已拒绝使用此文件。",
-                "Bitwarden CLI reported v{0}. Expected v{1}. This file was rejected.",
-                version, expectedVersion));
-        return version;
     }
+
+    private static string OssRequiredMessage() => I18n.S(
+        "请选择或下载官方 Bitwarden CLI OSS 开源版（bw-oss-*）。",
+        "Select or download the official Bitwarden CLI OSS build (bw-oss-*).");
 
     public static (string OsToken, string? FallbackOsToken, string ExecutableName, string PlatformLabel) GetPlatformPackageSpec()
     {
@@ -146,23 +159,50 @@ public static class CoreManager
         string? mirror,
         Action<string>? statusCallback,
         CancellationToken token,
-        HttpClient? customClient = null)
+        HttpClient? customClient = null,
+        Action<IReadOnlyList<CoreRelease>>? pageCallback = null)
     {
         bool ownsClient = customClient == null;
         var client = customClient ?? CreateHttpClient();
         try
         {
             client.MaxResponseContentBufferSize = MaxApiBytes;
-            var official = new Uri(ReleaseApi);
+            var results = new List<CoreRelease>(ReleaseListLimit);
+            var versions = new HashSet<Version>();
             CoreException? mirrorError = null;
-            string normalizedMirror = string.IsNullOrWhiteSpace(mirror) ? string.Empty : NormalizeMirror(mirror!);
+            string normalizedMirror = NormalizeMirror(mirror);
+
+            async Task FetchPagesAsync(bool mirrored)
+            {
+                var seenPages = new HashSet<string>(StringComparer.Ordinal);
+                for (int pageNumber = 1; results.Count < ReleaseListLimit; pageNumber++)
+                {
+                    var official = new Uri($"{ReleaseApi}?per_page={ReleasePageSize}&page={pageNumber}");
+                    Uri url = mirrored ? BuildMirrorUri(normalizedMirror, official) : official;
+                    var (page, hasNext, fingerprint) = await ReadReleasePageAsync(client, url, mirrored, token);
+                    if (!seenPages.Add(fingerprint))
+                        throw new CoreException(I18n.S("版本接口返回了重复的分页内容。", "The release API returned a repeated page."));
+
+                    var added = new List<CoreRelease>();
+                    foreach (var release in page)
+                    {
+                        if (!versions.Add(release.Version)) continue;
+                        results.Add(release);
+                        added.Add(release);
+                        if (results.Count == ReleaseListLimit) break;
+                    }
+                    if (added.Count > 0) pageCallback?.Invoke(added);
+                    if (!hasNext) break;
+                }
+            }
 
             if (!string.IsNullOrEmpty(normalizedMirror))
             {
                 statusCallback?.Invoke(I18n.S("正在通过 GitHub 加速地址查询 CLI 版本…", "Querying CLI releases via GitHub mirror…"));
                 try
                 {
-                    return await ReadReleaseFeedAsync(client, BuildMirrorUri(normalizedMirror, official), mirrored: true, token);
+                    await FetchPagesAsync(mirrored: true);
+                    if (results.Count == ReleaseListLimit) return results.OrderByDescending(r => r.Version).ToList();
                 }
                 catch (CoreException ex)
                 {
@@ -171,13 +211,19 @@ public static class CoreManager
             }
 
             token.ThrowIfCancellationRequested();
-            statusCallback?.Invoke(mirrorError == null
+            statusCallback?.Invoke(string.IsNullOrEmpty(normalizedMirror)
                 ? I18n.S("正在直连 GitHub 查询 CLI 版本…", "Querying CLI releases directly from GitHub…")
-                : I18n.S("加速查询失败，正在自动回退直连 GitHub…", "Mirror query failed, falling back to direct GitHub…"));
+                : I18n.S("加速查询未取齐版本，正在回退直连 GitHub…", "The mirror did not return all requested releases. Falling back to direct GitHub…"));
 
             try
             {
-                return await ReadReleaseFeedAsync(client, official, mirrored: false, token);
+                await FetchPagesAsync(mirrored: false);
+                if (results.Count == 0)
+                    throw new CoreException(I18n.Format(
+                        "未找到支持当前平台、附带 SHA-256 摘要的稳定版 Bitwarden CLI OSS v{0} 或更新版本。",
+                        "No stable Bitwarden CLI OSS v{0} or newer with a SHA-256 digest was found for this platform.",
+                        MinimumSupportedVersion));
+                return results.OrderByDescending(r => r.Version).ToList();
             }
             catch (CoreException ex)
             {
@@ -200,7 +246,10 @@ public static class CoreManager
         string json,
         string? osTokenOverride = null,
         string? fallbackOsTokenOverride = null,
-        string? labelOverride = null)
+        string? labelOverride = null) =>
+        ParseReleaseArray(ParseReleaseJson(json), osTokenOverride, fallbackOsTokenOverride, labelOverride);
+
+    private static JsonArray ParseReleaseJson(string json)
     {
         JsonArray? array;
         try
@@ -214,7 +263,12 @@ public static class CoreManager
 
         if (array == null)
             throw new CoreException(I18n.S("无法读取 GitHub 版本列表。", "Could not read GitHub release list."));
+        return array;
+    }
 
+    private static List<CoreRelease> ParseReleaseArray(
+        JsonArray array, string? osTokenOverride = null, string? fallbackOsTokenOverride = null, string? labelOverride = null)
+    {
         var spec = GetPlatformPackageSpec();
         string osToken = osTokenOverride ?? spec.OsToken;
         string? fallbackOs = osTokenOverride != null ? fallbackOsTokenOverride : spec.FallbackOsToken;
@@ -233,20 +287,19 @@ public static class CoreManager
             if (item["assets"] is not JsonArray assets) continue;
             string verToken = match.Groups[1].Value;
 
-            // Match OSS build ('bw-oss-{os}-{ver}.zip')
-            var ossCandidates = new List<string> { $"bw-oss-{osToken}-{verToken}.zip" };
-            if (!string.IsNullOrEmpty(fallbackOs))
-                ossCandidates.Add($"bw-oss-{fallbackOs}-{verToken}.zip");
-
-            var ossRelease = TryMatchReleaseAsset(assets, tag, version, label, ossCandidates);
+            var ossRelease = TryMatchReleaseAsset(assets, tag, version, label, OssAssetNames(osToken, fallbackOs, verToken));
             if (ossRelease != null)
                 results.Add(ossRelease);
-
         }
 
-        return results
-            .OrderByDescending(r => r.Version)
-            .ToList();
+        return results.OrderByDescending(r => r.Version).ToList();
+    }
+
+    private static IEnumerable<string> OssAssetNames(string platform, string? fallback, string version)
+    {
+        yield return $"bw-oss-{platform}-{version}.zip";
+        if (!string.IsNullOrEmpty(fallback))
+            yield return $"bw-oss-{fallback}-{version}.zip";
     }
 
     private static CoreRelease? TryMatchReleaseAsset(
@@ -254,7 +307,7 @@ public static class CoreManager
         string tag,
         Version version,
         string platformLabel,
-        IReadOnlyList<string> candidateNames)
+        IEnumerable<string> candidateNames)
     {
         foreach (string expectedName in candidateNames)
         {
@@ -323,6 +376,12 @@ public static class CoreManager
         HttpClient? customClient = null)
     {
         EnsureSupportedVersion(release.Version);
+        var platform = GetPlatformPackageSpec();
+        if (!release.Download.IsAbsoluteUri || !OssAssetNames(platform.OsToken, platform.FallbackOsToken, release.Version.ToString())
+            .Any(name => string.Equals(release.Download.AbsoluteUri,
+                $"{ReleaseDownloads}cli-v{release.Version}/{name}", StringComparison.Ordinal)))
+            throw new CoreException(OssRequiredMessage());
+
         Directory.CreateDirectory(coreDirectory);
         string stageDir = Path.Combine(coreDirectory, ".download-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stageDir);
@@ -447,7 +506,7 @@ public static class CoreManager
         return finalExe;
     }
 
-    private static async Task<List<CoreRelease>> ReadReleaseFeedAsync(
+    private static async Task<(List<CoreRelease> Releases, bool HasNext, string Fingerprint)> ReadReleasePageAsync(
         HttpClient client,
         Uri uri,
         bool mirrored,
@@ -475,15 +534,13 @@ public static class CoreManager
                 if (!resp.IsSuccessStatusCode)
                     throw new CoreException($"HTTP {status}");
 
-                string json = await resp.Content.ReadAsStringAsync(deadline.Token);
-                var parsed = ParseReleases(json);
-                if (parsed.Count == 0)
-                    throw new CoreException(I18n.Format(
-                        "未找到支持当前平台、附带 SHA-256 摘要的稳定版 Bitwarden CLI v{0} 或更新版本。",
-                        "No stable Bitwarden CLI v{0} or newer with a SHA-256 digest was found for this platform.",
-                        MinimumSupportedVersion));
-
-                return parsed.Select(r => r with { FromMirror = mirrored }).ToList();
+                var array = ParseReleaseJson(await resp.Content.ReadAsStringAsync(deadline.Token));
+                var parsed = ParseReleaseArray(array);
+                bool hasNext = resp.Headers.TryGetValues("Link", out var links)
+                    ? links.Any(link => link.Contains("rel=\"next\"", StringComparison.OrdinalIgnoreCase))
+                    : array.Count >= ReleasePageSize;
+                string fingerprint = string.Join('\n', array.OfType<JsonObject>().Select(item => ReadString(item["tag_name"])));
+                return (parsed.Select(r => r with { FromMirror = mirrored }).ToList(), hasNext, fingerprint);
             }
 
             throw new CoreException(I18n.S("版本查询重定向次数过多。", "Too many redirects while querying releases."));

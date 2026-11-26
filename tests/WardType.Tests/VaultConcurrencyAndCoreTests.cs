@@ -64,6 +64,8 @@ public sealed class VaultConcurrencyAndCoreTests
         {
             string oldCli = await CompileFakeBitwardenCliAsync(Directory.CreateDirectory(Path.Combine(root, "old")).FullName, "2025.8.0");
             string supportedCli = await CompileFakeBitwardenCliAsync(Directory.CreateDirectory(Path.Combine(root, "supported")).FullName, "2025.9.0");
+            string commercialCli = await CompileFakeBitwardenCliAsync(Directory.CreateDirectory(Path.Combine(root, "bit")).FullName,
+                "2025.9.0", commercial: true);
             var prefs = new Preferences { Cli = oldCli, Accounts = new() { new AccountProfile { Id = AccountProfile.DefaultAccountId } } };
             using var controller = new AppController(customPreferences: prefs, customDataDirectory: root);
             Assert.Null(controller.CliPath);
@@ -80,6 +82,8 @@ public sealed class VaultConcurrencyAndCoreTests
             var error = await Assert.ThrowsAsync<CoreException>(() => controller.ActivateCoreAsync(oldCli, expectedVersion: null));
             Assert.Contains("2025.8.0", error.Message);
             Assert.Contains("2025.9.0", error.Message);
+            var editionError = await Assert.ThrowsAsync<CoreException>(() => controller.ActivateCoreAsync(commercialCli, expectedVersion: null));
+            Assert.Contains("OSS", editionError.Message);
             Assert.Equal(supportedCli, controller.CliPath);
             Assert.Equal(supportedCli, Preferences.Load(Path.Combine(root, "settings.json")).Cli);
 
@@ -87,6 +91,8 @@ public sealed class VaultConcurrencyAndCoreTests
             string managedRoot = Path.Combine(root, "core");
             string mislabeled = Directory.CreateDirectory(Path.Combine(managedRoot, "v2025.10.0-oss-0123456789ab")).FullName;
             string compatible = Directory.CreateDirectory(Path.Combine(managedRoot, "v2025.9.0-oss-0123456789ab")).FullName;
+            string managedCommercial = Directory.CreateDirectory(Path.Combine(managedRoot, "v2025.11.0-bit-0123456789ab")).FullName;
+            File.Copy(commercialCli, Path.Combine(managedCommercial, BitwardenCliVault.CliExecutableName));
             File.Copy(supportedCli, Path.Combine(mislabeled, BitwardenCliVault.CliExecutableName));
             string compatibleCli = Path.Combine(compatible, BitwardenCliVault.CliExecutableName);
             File.Copy(supportedCli, compatibleCli);
@@ -159,8 +165,9 @@ public sealed class VaultConcurrencyAndCoreTests
             """;
 
             var releases = CoreManager.ParseReleases(feedJson, "windows", null, "Windows x64");
-            Assert.Single(releases);
-            Assert.Equal(new Version(2026, 11, 0), releases[0].Version);
+            var oss = Assert.Single(releases);
+            Assert.Equal(new Version(2026, 11, 0), oss.Version);
+            Assert.EndsWith("/bw-oss-windows-2026.11.0.zip", oss.Download.AbsoluteUri);
 
             string exePath = CoreManager.ExtractAndVerifyArchive(
                 zipPath,
@@ -236,6 +243,68 @@ public sealed class VaultConcurrencyAndCoreTests
         Assert.Single(list);
         Assert.False(list[0].FromMirror);
         Assert.Contains(logs, m => m.Contains("回退"));
+    }
+
+    [Fact]
+    public async Task CoreManager_Streams_Nonempty_Pages_And_Stops_At_Twenty_Unique_Oss_Releases()
+    {
+        string os = CoreManager.GetPlatformPackageSpec().OsToken;
+        JsonObject BuildRelease(int patch, string kind = "oss")
+        {
+            string version = $"2026.11.{patch}";
+            string tag = kind == "desktop" ? $"desktop-v{version}" : $"cli-v{version}";
+            string file = $"bw-{kind}-{os}-{version}.zip";
+            return new JsonObject
+            {
+                ["tag_name"] = tag,
+                ["draft"] = false,
+                ["prerelease"] = false,
+                ["assets"] = new JsonArray(new JsonObject
+                {
+                    ["name"] = file,
+                    ["browser_download_url"] = $"https://github.com/bitwarden/clients/releases/download/{tag}/{file}",
+                    ["digest"] = $"sha256:{new string('a', 64)}",
+                    ["size"] = 1024
+                })
+            };
+        }
+
+        var delivered = new List<IReadOnlyList<CoreRelease>>();
+        int requested = 0;
+        using var client = new HttpClient(new StubHttpMessageHandler(request =>
+        {
+            int page = ++requested;
+            Assert.EndsWith($"&page={page}", request.RequestUri!.Query);
+            JsonArray releases;
+            switch (page)
+            {
+                case 1:
+                    releases = new JsonArray(BuildRelease(39), BuildRelease(38), BuildRelease(37),
+                        BuildRelease(40, "bit"), BuildRelease(40, "desktop"));
+                    break;
+                case 2:
+                    Assert.Equal(3, Assert.Single(delivered).Count);
+                    releases = new JsonArray(BuildRelease(36, "bit"), BuildRelease(36, "desktop"));
+                    break;
+                case 3:
+                    Assert.Single(delivered);
+                    releases = new JsonArray(Enumerable.Range(10, 28).Reverse().Select(patch => BuildRelease(patch)).ToArray());
+                    break;
+                default:
+                    throw new InvalidOperationException("The query already found twenty eligible releases.");
+            }
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(releases.ToJsonString()) };
+            response.Headers.TryAddWithoutValidation("Link",
+                $"<https://api.github.com/repos/bitwarden/clients/releases?per_page=40&page={page + 1}>; rel=\"next\"");
+            return response;
+        }));
+
+        var result = await CoreManager.GetReleasesAsync(null, null, CancellationToken.None, client, delivered.Add);
+        Assert.Equal(3, requested);
+        Assert.Equal(new[] { 3, 17 }, delivered.Select(page => page.Count));
+        Assert.Equal(20, result.Select(release => release.Version).Distinct().Count());
+        Assert.Equal(new Version(2026, 11, 39), result[0].Version);
+        Assert.Equal(new Version(2026, 11, 20), result[^1].Version);
     }
 
     [Fact]
@@ -379,7 +448,8 @@ public sealed class VaultConcurrencyAndCoreTests
         }
     }
 
-    private static async Task<string> CompileFakeBitwardenCliAsync(string workDir, string reportedVersion = "2026.10.0")
+    private static async Task<string> CompileFakeBitwardenCliAsync(string workDir,
+        string reportedVersion = "2026.10.0", bool commercial = false)
     {
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("Fake bw.exe compiler helper is configured for Windows test host.");
@@ -404,6 +474,13 @@ public sealed class VaultConcurrencyAndCoreTests
                 if (args.Length == 0) return 1;
                 string cmd = args[0];
                 if (cmd == "--version") { Console.WriteLine("{{reportedVersion}}"); return 0; }
+                if (cmd == "--help")
+                {
+                    Console.WriteLine("  serve [options]  Start a RESTful API webserver.");
+                    if ({{(commercial ? "true" : "false")}})
+                        Console.WriteLine("  device-approval [options]  Manage device approvals.");
+                    return 0;
+                }
                 if (cmd == "status") { Console.WriteLine("{\"status\":\"unlocked\"}"); return 0; }
                 if (cmd == "unlock")
                 {

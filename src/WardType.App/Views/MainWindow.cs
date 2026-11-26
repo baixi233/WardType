@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
@@ -2038,7 +2039,7 @@ public sealed partial class MainWindow : Window
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = I18n.S("选择官方 Bitwarden CLI 可执行文件", "Select Official Bitwarden CLI Executable"),
+                Title = I18n.S("选择官方 Bitwarden CLI OSS 可执行文件", "Select Official Bitwarden CLI OSS Executable"),
                 AllowMultiple = false
             });
             if (files.Count == 1)
@@ -2150,7 +2151,7 @@ public sealed partial class MainWindow : Window
                     TextWrapping = TextWrapping.Wrap
                 },
                 coreMirrorStrip,
-                UiControls.SectionLabel(I18n.S("可下载的官方 CLI 稳定版本", "Available Official Stable CLI Releases")),
+                UiControls.SectionLabel(I18n.S("可下载的官方 OSS 稳定版", "Available Official OSS Releases")),
                 releaseRow,
                 progressRow
             }
@@ -2194,8 +2195,8 @@ public sealed partial class MainWindow : Window
                 ? I18n.Format("当前启用  ·  Bitwarden CLI v{0}", "Active  ·  Bitwarden CLI v{0}", _controller.CoreVersion)
                 : I18n.S("当前启用  ·  Bitwarden CLI", "Active  ·  Bitwarden CLI"));
         _corePathLabel.Text = _controller.CliPath ?? I18n.Format(
-            "请下载或选择 Bitwarden CLI v{0} 或更新版本。",
-            "Download or select Bitwarden CLI v{0} or newer.",
+            "请下载或选择 Bitwarden CLI OSS v{0} 或更新版本。",
+            "Download or select Bitwarden CLI OSS v{0} or newer.",
             CoreManager.MinimumSupportedVersion);
 
         var installed = CoreManager.GetInstalled(Preferences.CoreDirectory);
@@ -2207,7 +2208,7 @@ public sealed partial class MainWindow : Window
             int idx = installed.FindIndex(x => string.Equals(x.FilePath, _controller.CliPath, StringComparison.OrdinalIgnoreCase));
             _installedCoresCombo.SelectedIndex = idx >= 0 ? idx : 0;
         }
-        _installReleaseBtn.IsEnabled = _remoteReleasesCombo.SelectedItem is CoreRelease;
+        _installReleaseBtn.IsEnabled = !_controller.IsBusy && _remoteReleasesCombo.SelectedItem is CoreRelease;
         RefreshGitHubMirrorDisplays();
     }
 
@@ -2225,18 +2226,30 @@ public sealed partial class MainWindow : Window
 
             try
             {
-                var list = await CoreManager.GetReleasesAsync(mirror, msg => _footerStatusText.Text = msg, cts.Token);
-                _remoteReleasesCombo.ItemsSource = list;
-                if (list.Count > 0) _remoteReleasesCombo.SelectedIndex = 0;
-                _installReleaseBtn.IsEnabled = list.Count > 0;
-                string route = list.Count > 0 && list[0].FromMirror
-                    ? I18n.S("加速通道", "Mirror")
-                    : I18n.S("GitHub 直连", "Direct GitHub");
-                _footerStatusText.Text = I18n.Format(
-                    "{0}查询成功，共找到 {1} 个稳定版本。",
-                    "Fetched {1} stable releases via {0}.",
-                    route,
-                    list.Count);
+                var visibleReleases = new ObservableCollection<CoreRelease>();
+                var list = await CoreManager.GetReleasesAsync(mirror, msg => _footerStatusText.Text = msg, cts.Token,
+                    pageCallback: page =>
+                    {
+                        foreach (var release in page)
+                        {
+                            int index = 0;
+                            while (index < visibleReleases.Count && visibleReleases[index].Version > release.Version)
+                                index++;
+                            visibleReleases.Insert(index, release);
+                        }
+                        if (!ReferenceEquals(_remoteReleasesCombo.ItemsSource, visibleReleases))
+                        {
+                            _remoteReleasesCombo.ItemsSource = visibleReleases;
+                            _remoteReleasesCombo.SelectedIndex = 0;
+                        }
+                        _footerStatusText.Text = I18n.Format(
+                            "已找到 {0}/{1} 个 OSS 版本。", "Found {0}/{1} OSS releases.",
+                            visibleReleases.Count, CoreManager.ReleaseListLimit);
+                    });
+                _controller.ReportStatus(list.Count == CoreManager.ReleaseListLimit
+                    ? I18n.Format("已加载 {0} 个 OSS 版本。", "Loaded {0} OSS releases.", list.Count)
+                    : I18n.Format("已查完发布记录，共找到 {0} 个符合条件的 OSS 版本。",
+                        "Reached the end of the release list and found {0} eligible OSS releases.", list.Count));
             }
             finally
             {
