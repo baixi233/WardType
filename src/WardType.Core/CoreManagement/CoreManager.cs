@@ -55,6 +55,17 @@ public static class CoreManager
     private static readonly Regex AssetDigest = new(@"\Asha256:([0-9a-fA-F]{64})\z", RegexOptions.CultureInvariant);
     private static readonly Regex CoreFolder = new(@"\Av([0-9]+\.[0-9]+\.[0-9]+)(?:-oss)?-[0-9a-f]{12}\z", RegexOptions.CultureInvariant);
 
+    public static Version MinimumSupportedVersion { get; } = new(2025, 9, 0);
+
+    public static void EnsureSupportedVersion(Version version)
+    {
+        if (version < MinimumSupportedVersion)
+            throw new CoreException(I18n.Format(
+                "Bitwarden CLI v{0} 版本过旧。请选择或下载 v{1} 或更新版本。",
+                "Bitwarden CLI v{0} is too old. Select or download v{1} or newer.",
+                version, MinimumSupportedVersion));
+    }
+
     public static (string OsToken, string? FallbackOsToken, string ExecutableName, string PlatformLabel) GetPlatformPackageSpec()
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -81,7 +92,8 @@ public static class CoreManager
             if ((dir.Attributes & FileAttributes.ReparsePoint) != 0) continue;
             var match = CoreFolder.Match(dir.Name);
             string exePath = Path.Combine(dir.FullName, exeName);
-            if (match.Success && Version.TryParse(match.Groups[1].Value, out var ver) && File.Exists(exePath))
+            if (match.Success && Version.TryParse(match.Groups[1].Value, out var ver) &&
+                ver >= MinimumSupportedVersion && File.Exists(exePath))
             {
                 found.Add(new InstalledCore { Version = ver, FilePath = exePath });
             }
@@ -176,7 +188,8 @@ public static class CoreManager
             if (node is not JsonObject item) continue;
             string tag = item["tag_name"]?.GetValue<string>() ?? string.Empty;
             var match = StableTag.Match(tag);
-            if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var version)) continue;
+            if (!match.Success || !Version.TryParse(match.Groups[1].Value, out var version) ||
+                version < MinimumSupportedVersion) continue;
             if (item["draft"]?.GetValue<bool>() != false || item["prerelease"]?.GetValue<bool>() != false) continue;
 
             if (item["assets"] is not JsonArray assets) continue;
@@ -265,6 +278,7 @@ public static class CoreManager
         CancellationToken token,
         HttpClient? customClient = null)
     {
+        EnsureSupportedVersion(release.Version);
         Directory.CreateDirectory(coreDirectory);
         string stageDir = Path.Combine(coreDirectory, ".download-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stageDir);
@@ -406,7 +420,10 @@ public static class CoreManager
                 string json = await resp.Content.ReadAsStringAsync(deadline.Token);
                 var parsed = ParseReleases(json);
                 if (parsed.Count == 0)
-                    throw new CoreException(I18n.S("未找到附带 SHA-256 摘要的当前平台稳定版 CLI。", "No stable CLI release with SHA-256 digest was found for this platform."));
+                    throw new CoreException(I18n.Format(
+                        "未找到支持当前平台、附带 SHA-256 摘要的稳定版 Bitwarden CLI v{0} 或更新版本。",
+                        "No stable Bitwarden CLI v{0} or newer with a SHA-256 digest was found for this platform.",
+                        MinimumSupportedVersion));
 
                 return parsed.Select(r => r with { FromMirror = mirrored }).ToList();
             }

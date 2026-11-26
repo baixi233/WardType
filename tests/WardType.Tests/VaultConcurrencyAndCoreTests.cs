@@ -3,6 +3,9 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Avalonia.Headless.XUnit;
+using WardType.App.Services;
+using WardType.Core.Configuration;
 using WardType.Core.CoreManagement;
 using WardType.Core.Localization;
 using WardType.Core.Models;
@@ -14,6 +17,78 @@ namespace WardType.Tests;
 
 public sealed class VaultConcurrencyAndCoreTests
 {
+    [Fact]
+    public async Task CoreManager_Lists_Minimum_And_Blocks_Older_Download_Before_Connecting()
+    {
+        var oldest = new Version(2025, 9, 0);
+        var older = new Version(2025, 8, 0);
+        var feed = new JsonArray();
+        foreach (var version in new[] { older, oldest })
+        {
+            string tag = $"cli-v{version}";
+            string name = $"bw-oss-windows-{version}.zip";
+            feed.Add(new JsonObject
+            {
+                ["tag_name"] = tag,
+                ["draft"] = false,
+                ["prerelease"] = false,
+                ["assets"] = new JsonArray(new JsonObject
+                {
+                    ["name"] = name,
+                    ["browser_download_url"] = $"https://github.com/bitwarden/clients/releases/download/{tag}/{name}",
+                    ["digest"] = $"sha256:{new string('0', 64)}",
+                    ["size"] = 1024
+                })
+            });
+        }
+
+        var accepted = Assert.Single(CoreManager.ParseReleases(feed.ToJsonString(), "windows"));
+        Assert.Equal(oldest, accepted.Version);
+
+        using var client = new HttpClient(new StubHttpMessageHandler(_ => throw new InvalidOperationException("Unexpected HTTP request.")));
+        string root = Path.Combine(Path.GetTempPath(), "vt-old-core-" + Guid.NewGuid().ToString("N"));
+        var error = await Assert.ThrowsAsync<CoreException>(() => CoreManager.InstallAsync(
+            accepted with { Version = older }, null, root, null, null, CancellationToken.None, client));
+        Assert.Contains(older.ToString(), error.Message);
+        Assert.Contains(oldest.ToString(), error.Message);
+        Assert.False(Directory.Exists(root));
+    }
+
+    [AvaloniaFact]
+    public async Task CoreActivation_Rejects_Old_Cli_On_Startup_And_Manual_Selection()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string root = Directory.CreateTempSubdirectory("vt-core-version-").FullName;
+        try
+        {
+            string oldCli = await CompileFakeBitwardenCliAsync(Directory.CreateDirectory(Path.Combine(root, "old")).FullName, "2025.8.0");
+            string supportedCli = await CompileFakeBitwardenCliAsync(Directory.CreateDirectory(Path.Combine(root, "supported")).FullName, "2025.9.0");
+            var prefs = new Preferences { Cli = oldCli, Accounts = new() { new AccountProfile { Id = AccountProfile.DefaultAccountId } } };
+            using var controller = new AppController(customPreferences: prefs, customDataDirectory: root);
+            Assert.Null(controller.CliPath);
+
+            await controller.InitializeStatusAsync();
+            Assert.Null(controller.CliPath);
+            Assert.Contains("2025.8.0", controller.LastStatusMessage);
+            Assert.Contains("2025.9.0", controller.LastStatusMessage);
+            Assert.False(Directory.Exists(Preferences.GetAccountVaultDirectory(AccountProfile.DefaultAccountId, root)));
+
+            await controller.ActivateCoreAsync(supportedCli, expectedVersion: null);
+            Assert.Equal(new Version(2025, 9, 0), controller.CoreVersion);
+
+            var error = await Assert.ThrowsAsync<CoreException>(() => controller.ActivateCoreAsync(oldCli, expectedVersion: null));
+            Assert.Contains("2025.8.0", error.Message);
+            Assert.Contains("2025.9.0", error.Message);
+            Assert.Equal(supportedCli, controller.CliPath);
+            Assert.Equal(supportedCli, Preferences.Load(Path.Combine(root, "settings.json")).Cli);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public void CoreManager_Parses_Release_Feed_And_Verifies_Archive_Hash_And_Size()
     {
@@ -226,7 +301,7 @@ public sealed class VaultConcurrencyAndCoreTests
         }
     }
 
-    private static async Task<string> CompileFakeBitwardenCliAsync(string workDir)
+    private static async Task<string> CompileFakeBitwardenCliAsync(string workDir, string reportedVersion = "2026.10.0")
     {
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("Fake bw.exe compiler helper is configured for Windows test host.");
@@ -234,7 +309,7 @@ public sealed class VaultConcurrencyAndCoreTests
         // Build a tiny standalone mock bw.exe using system csc.exe so BitwardenCliVault tests real process & stdin/env pipes!
         string srcPath = Path.Combine(workDir, "FakeBw.cs");
         string exePath = Path.Combine(workDir, "bw.exe");
-        string code = """
+        string code = $$"""
         using System;
         using System.IO;
         using System.Text;
@@ -250,7 +325,7 @@ public sealed class VaultConcurrencyAndCoreTests
 
                 if (args.Length == 0) return 1;
                 string cmd = args[0];
-                if (cmd == "--version") { Console.WriteLine("2026.10.0"); return 0; }
+                if (cmd == "--version") { Console.WriteLine("{{reportedVersion}}"); return 0; }
                 if (cmd == "status") { Console.WriteLine("{\"status\":\"unlocked\"}"); return 0; }
                 if (cmd == "unlock")
                 {

@@ -46,7 +46,7 @@
   - Inspect, reveal, securely copy, and edit Bitwarden custom fields directly; reference them inside custom Auto-Type sequences via `{FIELD:FieldName}` (ideal for enterprise ERP/VPN tenant codes or secondary PINs).
   - Filter logins by **All / ★ Favorites / With Rules** or Bitwarden **Folders**, with optional silent background auto-sync every 15/30/60 minutes while unlocked.
 - **Vault Fast Mode on Windows**
-  - Enabled by default with Bitwarden CLI 2025.9.0 or newer. Each unlocked account reuses its own process over a preconnected private pipe, with no TCP listener. Locking, suspend, and exit end the worker. Settings can disable the mode. Older CLI versions and connection failures use individual CLI commands.
+  - Enabled by default on Windows. Each unlocked account reuses its own process over a preconnected private pipe, with no TCP listener. Locking, suspend, and exit end the worker. Settings can disable the mode. Connection failures use individual CLI commands.
   - Bitwarden CLI manages its own local vault files. An older CLI may require a fresh profile and a new sign-in after a downgrade.
 - **🔐 Built-in Cross-Platform Quick PIN & Strict Unlock Policy**
   - Supports built-in Quick PIN (`PBKDF2-SHA256` 210,000 iterations + `AES-256-GCM`, ASCII alphanumeric only, automatically wiped after 3 failed attempts) alongside Master Password unlock—consistent across platforms without OS biometric lock-in, supporting inline unlock inside Quick Access without losing target window focus. Local saved credentials remember server and account identity only and never persist your Master Password for silent unlock bypass.
@@ -169,7 +169,7 @@ flowchart LR
 ## 🚀 Quick Start
 
 1. **Launch**: Download the release archive for your architecture and run `WardType.exe` (portable build requires [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0); standalone build runs with zero prerequisites; supports `WardType.exe --tray` for silent tray startup).
-2. **Prepare Core CLI**: Open **Core CLI** in the left rail, click **Fetch Releases**, and select **Download & Activate** (optional HTTPS mirror prefix supported with automatic direct fallback), or click **Browse local bw.exe** if already installed.
+2. **Prepare Core CLI**: WardType requires **Bitwarden CLI 2025.9.0 or newer**. Open **Core CLI** in the left rail, click **Fetch Releases**, and select **Download & Activate** (optional HTTPS mirror prefix supported with automatic direct fallback), or click **Browse local bw.exe** if already installed. WardType lists supported releases and checks the executable's version before activation.
 3. **Connect & Unlock**: Click **Connect Account** to open the native login form (supports Official US / EU Cloud and self-hosted Vaultwarden, **API Key + Master Password** and **Email + Master Password + 2FA**, running silently with no console pop-ups). Optionally save encrypted credentials locally and enable a built-in **Quick PIN**.
 4. **Bind & Auto-Type**:
    - Select any login in the main window and drag **Drag to Target Window** onto a desktop application window to bind a synced rule;

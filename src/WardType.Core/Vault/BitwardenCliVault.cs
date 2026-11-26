@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using WardType.Core.CoreManagement;
 using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Rules;
@@ -22,7 +23,6 @@ public sealed class BitwardenCliVault : IVault
     private readonly ConcurrentDictionary<int, Process> _activeCliProcesses = new();
     private readonly SemaphoreSlim _commandGate = new(1, 1);
     private readonly object _pipeState = new();
-    private static readonly Version PrivatePipeMinimumVersion = new(2025, 9, 0);
     private Version? _knownVersion;
     private BitwardenPrivatePipe? _privatePipe;
     private bool _privatePipeEnabled;
@@ -54,7 +54,7 @@ public sealed class BitwardenCliVault : IVault
             Path.Combine(Configuration.Preferences.DataDirectory, exeName)
         };
 
-        var managedCores = CoreManagement.CoreManager.GetInstalled(Configuration.Preferences.CoreDirectory);
+        var managedCores = CoreManager.GetInstalled(Configuration.Preferences.CoreDirectory);
         if (managedCores.Count > 0)
         {
             candidates.Add(managedCores[0].FilePath);
@@ -167,7 +167,7 @@ public sealed class BitwardenCliVault : IVault
                     var version = Volatile.Read(ref _knownVersion) ?? ParseVersion(
                         await RunCliCoreAsync(new[] { "--version" }, budget.Token).ConfigureAwait(false));
                     Volatile.Write(ref _knownVersion, version);
-                    if (version < PrivatePipeMinimumVersion)
+                    if (version < CoreManager.MinimumSupportedVersion)
                     {
                         lock (_pipeState)
                             if (_pipeGeneration == generation) _pipeFailed = true;

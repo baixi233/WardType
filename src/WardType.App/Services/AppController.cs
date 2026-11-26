@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.ComponentModel;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -43,6 +44,7 @@ public sealed class AppController : IDisposable
     private IReadOnlyList<VaultFolder> _foldersSnapshot = Array.Empty<VaultFolder>();
 
     private string? _cliPath;
+    private string? _pendingCliPath;
     private Version? _coreVersion;
     private readonly Stopwatch _activityWatch = Stopwatch.StartNew();
     private readonly Stopwatch _syncWatch = Stopwatch.StartNew();
@@ -115,11 +117,19 @@ public sealed class AppController : IDisposable
         QuickUnlock = new QuickUnlockStore(_dataDirectory);
         Platform = customPlatform ?? PlatformServices.CreateDefault();
 
-        _cliPath = !string.IsNullOrWhiteSpace(Preferences.Cli) && File.Exists(Preferences.Cli)
+        string? cliCandidate = !string.IsNullOrWhiteSpace(Preferences.Cli) && File.Exists(Preferences.Cli)
             ? Preferences.Cli
             : BitwardenCliVault.LocateCli();
 
-        _initializing = !string.IsNullOrEmpty(_cliPath) && customVault == null && customVaultFactory == null;
+        if (customVault == null && customVaultFactory == null)
+        {
+            _pendingCliPath = cliCandidate;
+            _initializing = _pendingCliPath != null;
+        }
+        else
+        {
+            _cliPath = cliCandidate;
+        }
 
         foreach (var profile in Edition.SelectProfiles(Preferences.Accounts))
         {
@@ -650,7 +660,8 @@ public sealed class AppController : IDisposable
     // =========================================================================
     public async Task InitializeStatusAsync()
     {
-        if (string.IsNullOrEmpty(_cliPath) && _customVaultFactory == null && (PrimaryAccount == null || PrimaryAccount.Vault is BitwardenCliVault))
+        if (_pendingCliPath == null && string.IsNullOrEmpty(_cliPath) && _customVaultFactory == null &&
+            (PrimaryAccount == null || PrimaryAccount.Vault is BitwardenCliVault))
         {
             _initializing = false;
             foreach (var acc in _accounts) acc.Status = VaultStatus.Unknown;
@@ -665,18 +676,23 @@ public sealed class AppController : IDisposable
 
         try
         {
-            if (_coreVersion == null && !string.IsNullOrEmpty(_cliPath))
+            if (_pendingCliPath is { } candidate)
             {
-                if (PrimaryAccount?.Vault is BitwardenCliVault cliVault)
+                _pendingCliPath = null;
+                try
                 {
-                    try { _coreVersion = await cliVault.GetVersionAsync(PrimaryAccount.LifetimeToken); }
-                    catch { }
+                    var version = await ProbeCoreVersionAsync(candidate, PrimaryAccount?.LifetimeToken ?? CancellationToken.None);
+                    if (_disposed) return;
+                    if (_cliPath == null) SetActiveCore(candidate, version);
                 }
-                else
+                catch (OperationCanceledException) { return; }
+                catch (CoreException ex)
                 {
-                    using var probe = new BitwardenCliVault(_cliPath, Path.Combine(_dataDirectory, "vault"));
-                    try { _coreVersion = await probe.GetVersionAsync(CancellationToken.None); }
-                    catch { }
+                    if (_cliPath == null)
+                    {
+                        ReportStatus(ex.Message);
+                        return;
+                    }
                 }
             }
 
@@ -1156,6 +1172,7 @@ public sealed class AppController : IDisposable
 
             if (deleteDownloadedCores)
             {
+                _pendingCliPath = null;
                 _cliPath = null;
                 _coreVersion = null;
             }
@@ -1394,27 +1411,16 @@ public sealed class AppController : IDisposable
         if (!File.Exists(exePath) || !string.Equals(Path.GetFileName(exePath), expectedName, StringComparison.OrdinalIgnoreCase))
             throw new CoreException(I18n.Format("请选择有效的 {0} 文件。", "Please select a valid {0} file.", expectedName));
 
-        string probeDir = PrimaryAccount != null
-            ? Preferences.GetAccountVaultDirectory(PrimaryAccount.Id, _dataDirectory)
-            : Path.Combine(_dataDirectory, "vault");
-        var probeVault = new BitwardenCliVault(exePath, probeDir);
-        Version actualVersion;
-        try
-        {
-            actualVersion = await probeVault.GetVersionAsync(PrimaryAccount?.LifetimeToken ?? CancellationToken.None);
-            if (expectedVersion != null && actualVersion != expectedVersion)
-                throw new CoreException(I18n.S("核心报告的版本与 GitHub 发布版本不一致，已拒绝启用。", "CLI reported version does not match the GitHub release; activation refused."));
-        }
-        finally
-        {
-            probeVault.Dispose();
-        }
+        if (expectedVersion != null) CoreManager.EnsureSupportedVersion(expectedVersion);
+        var actualVersion = await ProbeCoreVersionAsync(exePath, PrimaryAccount?.LifetimeToken ?? CancellationToken.None);
+        if (expectedVersion != null && actualVersion != expectedVersion)
+            throw new CoreException(I18n.S("核心报告的版本与 GitHub 发布版本不一致，已拒绝启用。", "CLI reported version does not match the GitHub release; activation refused."));
 
         string? previousCli = Preferences.Cli;
         Preferences.Cli = exePath;
         try
         {
-            Preferences.Save();
+            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
         }
         catch
         {
@@ -1423,12 +1429,10 @@ public sealed class AppController : IDisposable
         }
 
         bool wasUnlocked = IsUnlocked;
-        _cliPath = exePath;
-        _coreVersion = actualVersion;
+        SetActiveCore(exePath, actualVersion);
 
         foreach (var acc in _accounts)
         {
-            acc.ReplaceVault(CreateVaultForProfile(acc.Profile));
             try { acc.Status = await acc.Vault.StatusAsync(acc.LifetimeToken); }
             catch { acc.Status = VaultStatus.Unknown; }
         }
@@ -1439,6 +1443,46 @@ public sealed class AppController : IDisposable
             VaultLocked?.Invoke();
         VaultDataReloaded?.Invoke();
         StateChanged?.Invoke();
+    }
+
+    private static async Task<Version> ProbeCoreVersionAsync(string exePath, CancellationToken token)
+    {
+        string probeDirectory = Path.Combine(Path.GetTempPath(), "wardtype-cli-probe-" + Guid.NewGuid().ToString("N"));
+        using var probe = new BitwardenCliVault(exePath, probeDirectory);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        Version version;
+        try
+        {
+            version = await probe.GetVersionAsync(deadline.Token);
+        }
+        catch (Exception ex) when (ex is CoreException or VaultException or Win32Exception or IOException or UnauthorizedAccessException ||
+            ex is OperationCanceledException && !token.IsCancellationRequested)
+        {
+            throw new CoreException(I18n.Format(
+                "无法读取所选 Bitwarden CLI 的版本。请选择或下载 v{0} 或更新版本。",
+                "Unable to read the selected Bitwarden CLI version. Select or download v{0} or newer.",
+                CoreManager.MinimumSupportedVersion), ex);
+        }
+        finally
+        {
+            TryDeleteDirectory(probeDirectory);
+        }
+
+        CoreManager.EnsureSupportedVersion(version);
+        return version;
+    }
+
+    private void SetActiveCore(string exePath, Version version)
+    {
+        _pendingCliPath = null;
+        _cliPath = exePath;
+        _coreVersion = version;
+        foreach (var acc in _accounts)
+        {
+            acc.ReplaceVault(CreateVaultForProfile(acc.Profile));
+            acc.Status = VaultStatus.Unknown;
+        }
     }
 
     public void RebuildVaultForSettings()

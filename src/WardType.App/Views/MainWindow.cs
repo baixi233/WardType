@@ -119,6 +119,7 @@ public sealed partial class MainWindow : Window
     // Core Page Controls
     private TextBlock _coreActiveLabel = null!;
     private TextBlock _corePathLabel = null!;
+    private TextBlock _coreSelectionError = null!;
     private TextBlock? _coreMirrorStatusText;
     private ComboBox _installedCoresCombo = null!;
     private Button _switchCoreBtn = null!;
@@ -2030,6 +2031,7 @@ public sealed partial class MainWindow : Window
     {
         _coreActiveLabel = new TextBlock { FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary };
         _corePathLabel = new TextBlock { FontSize = 12, Foreground = UiPalette.InkMuted, TextTrimming = TextTrimming.CharacterEllipsis };
+        _coreSelectionError = new TextBlock { Foreground = UiPalette.DangerText, TextWrapping = TextWrapping.Wrap, IsVisible = false };
 
         var browseBtn = UiControls.ActionButton(I18n.Format("选择本地 {0}…", "Browse local {0}…", BitwardenCliVault.CliExecutableName));
         browseBtn.Click += async (_, _) =>
@@ -2046,9 +2048,18 @@ public sealed partial class MainWindow : Window
                 {
                     await _controller.RunExclusiveAsync(async _ =>
                     {
-                        await _controller.ActivateCoreAsync(localPath!, expectedVersion: null);
-                        RefreshCoreLists();
-                    });
+                        _coreSelectionError.IsVisible = false;
+                        try
+                        {
+                            await _controller.ActivateCoreAsync(localPath!, expectedVersion: null);
+                            RefreshCoreLists();
+                        }
+                        catch (CoreException ex)
+                        {
+                            _coreSelectionError.Text = ex.Message;
+                            _coreSelectionError.IsVisible = true;
+                        }
+                    }, silentStatus: true);
                 }
             }
         };
@@ -2062,6 +2073,7 @@ public sealed partial class MainWindow : Window
                 await _controller.RunExclusiveAsync(async _ =>
                 {
                     await _controller.ActivateCoreAsync(core.FilePath, core.Version);
+                    _coreSelectionError.IsVisible = false;
                     RefreshCoreLists();
                 });
             }
@@ -2087,6 +2099,7 @@ public sealed partial class MainWindow : Window
                         new Border { Child = browseBtn, HorizontalAlignment = HorizontalAlignment.Right }
                     }
                 },
+                _coreSelectionError,
                 UiControls.SectionLabel(I18n.S("本机已下载管理的核心版本", "Managed Local CLI Versions")),
                 switchGrid
             }
@@ -2180,9 +2193,10 @@ public sealed partial class MainWindow : Window
             : (_controller.CoreVersion != null
                 ? I18n.Format("当前启用  ·  Bitwarden CLI v{0}", "Active  ·  Bitwarden CLI v{0}", _controller.CoreVersion)
                 : I18n.S("当前启用  ·  Bitwarden CLI", "Active  ·  Bitwarden CLI"));
-        _corePathLabel.Text = _controller.CliPath ?? I18n.S(
-            "请在下方在线下载，或手动指定已安装的本地 bw 可执行文件。",
-            "Download a release below or browse to an existing local bw executable.");
+        _corePathLabel.Text = _controller.CliPath ?? I18n.Format(
+            "请下载或选择 Bitwarden CLI v{0} 或更新版本。",
+            "Download or select Bitwarden CLI v{0} or newer.",
+            CoreManager.MinimumSupportedVersion);
 
         var installed = CoreManager.GetInstalled(Preferences.CoreDirectory);
         _installedCoresCombo.ItemsSource = installed;
@@ -2268,6 +2282,7 @@ public sealed partial class MainWindow : Window
                     cts.Token);
 
                 await _controller.ActivateCoreAsync(exePath, release.Version);
+                _coreSelectionError.IsVisible = false;
                 RefreshCoreLists();
             }
             finally
