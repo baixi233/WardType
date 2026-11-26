@@ -1,10 +1,12 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Pipes;
 using System.Text;
 using Avalonia;
 using WardType.App.Platform.Windows;
 using WardType.Core.Configuration;
 using WardType.Core.Localization;
+using WardType.Core.Updates;
 
 namespace WardType.App;
 
@@ -129,6 +131,23 @@ public static class Program
 
             Thread.Sleep(100);
         }
+    }
+
+    internal static void SignalWindowsUpdateReady(string[]? args)
+    {
+        if (!OperatingSystem.IsWindows() || args == null) return;
+        const string prefix = "--update-ready=";
+        string? signal = args.FirstOrDefault(arg => arg.StartsWith(prefix, StringComparison.Ordinal));
+        if (signal == null || !Guid.TryParseExact(signal[prefix.Length..], "N", out Guid updateId)) return;
+
+        try
+        {
+            string path = AppUpdateManager.WindowsUpdateReadyPath(Preferences.UpdatesDirectory, updateId);
+            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+            stream.Write(Encoding.ASCII.GetBytes(Environment.ProcessId.ToString(CultureInfo.InvariantCulture)));
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     private static void ReleaseAndDisposeMutex(Mutex? mutex)

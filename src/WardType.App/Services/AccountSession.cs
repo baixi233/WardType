@@ -36,6 +36,7 @@ public sealed class AccountSession : IDisposable
     public VaultStatus Status { get; set; } = VaultStatus.Unknown;
     public bool IsUnlocked => _vault.Unlocked;
     public bool IsBusy { get; set; }
+    internal CancellationTokenSource? BackgroundSync { get; set; }
     public string? LastError { get; set; }
     public List<LoginSummary> Entries { get; } = new();
     public List<VaultFolder> Folders { get; } = new();

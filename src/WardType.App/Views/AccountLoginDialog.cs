@@ -216,9 +216,15 @@ public sealed class AccountLoginDialog : Window
 
         _saveEncryptedCheck = new CheckBox
         {
-            Content = I18n.S(
-                "加密记住服务器与账号连接信息到本机（重新登录时免重复填写；解锁保管库仍需输入主密码或快捷 PIN）",
-                "Remember encrypted server & account details locally (unlocking still requires Master Password or Quick PIN)"),
+            Content = new TextBlock
+            {
+                Text = I18n.S(
+                    "加密保存服务器和账号信息（API Key 登录时也保存 Client Secret）。解锁仍需主密码或快捷 PIN。",
+                    "Save encrypted server and account details (including the Client Secret for API Key sign-in). Unlocking requires the Master Password or Quick PIN.",
+                    "加密儲存伺服器和帳號資訊（使用 API Key 登入時也會儲存 Client Secret）。解鎖仍需主密碼或快捷 PIN。",
+                    "サーバーとアカウント情報を暗号化して保存します（API キーでのログイン時は Client Secret も保存）。ロック解除にはマスターパスワードまたはクイック PIN が必要です。"),
+                TextWrapping = TextWrapping.Wrap
+            },
             IsChecked = true,
             FontSize = 12
         };

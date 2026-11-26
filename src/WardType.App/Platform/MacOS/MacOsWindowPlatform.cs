@@ -261,13 +261,12 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
 
     public bool RestoreTargetWindow(CapturedWindowTarget target, nint? pickerWindowHandle)
     {
-        if (!OperatingSystem.IsMacOS() || target.ProcessId == 0)
+        if (!OperatingSystem.IsMacOS() || target.ProcessId == 0 || target.WindowHandle == nint.Zero)
             return false;
 
         int targetPid = (int)target.ProcessId;
-        var current = MacOsInterop.GetFrontmostApplication();
-        if (current is { Pid: int curPid } && curPid == targetPid)
-            return true;
+        if (IsFrontmostProcess(target.ProcessId))
+            return IsCapturedWindowFrontmost(target);
 
         if (!MacOsInterop.ActivateApplication(targetPid))
             return false;
@@ -275,14 +274,21 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
         // Wait briefly for macOS WindowServer to complete focus handoff
         for (int i = 0; i < 12; i++)
         {
-            var fg = MacOsInterop.GetFrontmostApplication();
-            if (fg is { Pid: int fgPid } && fgPid == targetPid)
+            if (IsCapturedWindowFrontmost(target))
                 return true;
             Thread.Sleep(15);
         }
 
-        var finalFg = MacOsInterop.GetFrontmostApplication();
-        return finalFg is { Pid: int finalPid } && finalPid == targetPid;
+        return IsCapturedWindowFrontmost(target);
+    }
+
+    internal static bool IsCapturedWindowFrontmost(CapturedWindowTarget target)
+    {
+        if (target.WindowHandle == nint.Zero || !IsFrontmostProcess(target.ProcessId))
+            return false;
+
+        var (windowNumber, _) = FindFrontmostWindowForPid((int)target.ProcessId);
+        return windowNumber == target.WindowHandle && IsFrontmostProcess(target.ProcessId);
     }
 
     internal static bool IsFrontmostProcess(uint expectedPid)

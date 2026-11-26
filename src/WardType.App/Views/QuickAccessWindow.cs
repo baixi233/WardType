@@ -941,8 +941,12 @@ public sealed class QuickAccessWindow : Window
                 return;
             }
 
-            Opacity = 1;
-            Activate();
+            if (IsVisible)
+            {
+                _statusText.Text = _controller.LastStatusMessage;
+                Opacity = 1;
+                Activate();
+            }
         }
         finally
         {
@@ -955,6 +959,9 @@ public sealed class QuickAccessWindow : Window
         var selected = SelectedCandidate;
         if (selected == null) return;
 
+        var account = _controller.FindAccount(selected.Entry.AccountId);
+        if (account?.IsUnlocked != true) return;
+        var token = account.LifetimeToken;
         var details = await _controller.LoadLoginDetailsAsync(selected.Entry.AccountId, selected.Entry.Id);
         if (details == null) return;
 
@@ -973,10 +980,12 @@ public sealed class QuickAccessWindow : Window
             return;
         }
 
-        await _controller.ClipboardGuard.CopyEphemeralAsync(
+        if (!await _controller.ClipboardGuard.CopyEphemeralAsync(
             Clipboard,
             value,
-            _controller.Preferences.ClipboardClearSeconds);
+            _controller.Preferences.ClipboardClearSeconds,
+            token))
+            return;
 
         _statusText.Text = copyPassword
             ? I18n.Format("已复制密码（{0} 秒后自动清空剪贴板）。", "Password copied (auto-clears in {0}s).", _controller.Preferences.ClipboardClearSeconds)

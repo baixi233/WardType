@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -44,16 +45,27 @@ public sealed class UiHeadlessRenderTests
             Assert.NotNull(clipboard);
             using var guard = new ClipboardGuard();
 
-            await guard.CopyEphemeralAsync(clipboard, "first synthetic secret", 60);
+            Assert.True(await guard.CopyEphemeralAsync(clipboard, "first synthetic secret", 60));
+            if (OperatingSystem.IsWindows())
+            {
+                var data = Assert.IsAssignableFrom<IDataObject>(await clipboard.GetDataAsync(DataFormats.Text));
+                Assert.Equal("first synthetic secret", data.Get(DataFormats.Text));
+                foreach (var format in new[] { "ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard" })
+                    Assert.Equal(new byte[4], Assert.IsType<byte[]>(data.Get(format)));
+            }
+
             await clipboard.SetTextAsync("unrelated text");
             await guard.ScrubImmediatelyAsync();
             Assert.Equal("unrelated text", await clipboard.GetTextAsync());
+            Assert.False(await guard.CopyEphemeralAsync(clipboard, "cancelled synthetic secret", 60, new CancellationToken(true)));
+            Assert.Equal("unrelated text", await clipboard.GetTextAsync());
 
-            await guard.CopyEphemeralAsync(clipboard, "second synthetic secret", 60);
+            Assert.True(await guard.CopyEphemeralAsync(clipboard, "second synthetic secret", 60));
+            // The headless clipboard stores text and data objects in separate fields.
+            await clipboard.SetTextAsync("second synthetic secret");
             await guard.ClearForShutdownAsync();
             Assert.True(string.IsNullOrEmpty(await clipboard.GetTextAsync()));
-            await guard.CopyEphemeralAsync(clipboard, "late synthetic secret", 60);
-            Assert.True(string.IsNullOrEmpty(await clipboard.GetTextAsync()));
+            Assert.False(await guard.CopyEphemeralAsync(clipboard, "late synthetic secret", 60));
         }
         finally { window.Close(); }
     }

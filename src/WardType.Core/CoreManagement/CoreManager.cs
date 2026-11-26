@@ -426,7 +426,19 @@ public static class CoreManager
         finally
         {
             if (ownsClient) client.Dispose();
-            try { Directory.Delete(stageDir, recursive: true); } catch { }
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                try
+                {
+                    Directory.Delete(stageDir, recursive: true);
+                    break;
+                }
+                catch (DirectoryNotFoundException) { break; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    if (attempt < 3) await Task.Delay(80).ConfigureAwait(false);
+                }
+            }
         }
     }
 

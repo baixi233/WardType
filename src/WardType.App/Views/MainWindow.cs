@@ -1142,7 +1142,7 @@ public sealed partial class MainWindow : Window
         return row;
     }
 
-    private async Task LoadSelectedEntryIntoInspectorAsync()
+    private async Task LoadSelectedEntryIntoInspectorAsync(bool countsAsActivity = true)
     {
         if (!_controller.IsUnlocked)
         {
@@ -1161,7 +1161,7 @@ public sealed partial class MainWindow : Window
 
         _inspectorPasswordVisible = false;
         long targetVersion = _controller.VaultDataVersion;
-        var details = await _controller.LoadLoginDetailsAsync(summary.AccountId, summary.Id);
+        var details = await _controller.LoadLoginDetailsAsync(summary.AccountId, summary.Id, countsAsActivity);
         if (details != null && (_entriesListBox.SelectedItem as LoginSummary)?.CompositeKey == summary.CompositeKey)
         {
             _inspectedDetails = details;
@@ -1215,6 +1215,9 @@ public sealed partial class MainWindow : Window
         }
 
         var d = _inspectedDetails;
+        var account = _controller.FindAccount(d.AccountId);
+        if (account?.IsUnlocked != true) return;
+        var lifetime = account.LifetimeToken;
         var summary = _entriesListBox.SelectedItem as LoginSummary;
 
         // 1. Entry Header
@@ -1343,7 +1346,8 @@ public sealed partial class MainWindow : Window
         copyPwdBtn.IsEnabled = !string.IsNullOrEmpty(d.Password);
         copyPwdBtn.Click += async (_, _) =>
         {
-            await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, d.Password, _controller.Preferences.ClipboardClearSeconds);
+            if (!await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, d.Password, _controller.Preferences.ClipboardClearSeconds, lifetime))
+                return;
             ShowTransientFooterNotice(I18n.Format(
                 "已复制密码（{0} 秒后自动清空剪贴板）。",
                 "Password copied (clipboard clears in {0}s).",
@@ -1386,9 +1390,10 @@ public sealed partial class MainWindow : Window
                 _liveTotpCopyBtn = UiControls.ActionButton(I18n.S("复制验证码", "Copy Code"), UiIcons.Copy, padding: new Thickness(10, 5));
                 _liveTotpCopyBtn.Click += async (_, _) =>
                 {
-                    if (TotpGenerator.TryCompute(d.Totp, DateTimeOffset.UtcNow, out var snap) && snap != null)
+                    if (!lifetime.IsCancellationRequested &&
+                        TotpGenerator.TryCompute(d.Totp, DateTimeOffset.UtcNow, out var snap) && snap != null &&
+                        await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, snap.Code, _controller.Preferences.ClipboardClearSeconds, lifetime))
                     {
-                        await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, snap.Code, _controller.Preferences.ClipboardClearSeconds);
                         ShowTransientFooterNotice(I18n.S("已复制动态验证码 (TOTP)。", "TOTP verification code copied."));
                     }
                 };
@@ -1614,7 +1619,8 @@ public sealed partial class MainWindow : Window
                 copyFieldBtn.IsEnabled = !string.IsNullOrEmpty(cf.Value);
                 copyFieldBtn.Click += async (_, _) =>
                 {
-                    await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, cf.Value, _controller.Preferences.ClipboardClearSeconds);
+                    if (!await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, cf.Value, _controller.Preferences.ClipboardClearSeconds, lifetime))
+                        return;
                     ShowTransientFooterNotice(I18n.Format("已复制字段「{0}」。", "Copied field '{0}'.", cf.Name));
                 };
 
@@ -4575,9 +4581,14 @@ public sealed partial class MainWindow : Window
 
     private async Task OpenEntryEditorAsync(LoginDetails? existing)
     {
-        if (existing?.Id != null && _inspectedDataVersion != _controller.VaultDataVersion)
+        if (existing?.Id is { } id)
         {
-            existing = await _controller.LoadLoginDetailsAsync(existing.AccountId, existing.Id) ?? existing;
+            var account = _controller.FindAccount(existing.AccountId);
+            if (account?.IsUnlocked != true) return;
+            var token = account.LifetimeToken;
+            if (_inspectedDataVersion != _controller.VaultDataVersion)
+                existing = await _controller.LoadLoginDetailsAsync(account.Id, id);
+            if (existing == null || token.IsCancellationRequested) return;
         }
 
         var dlg = new EntryEditorDialog(_controller, existing, defaultAccountId: _selectedAccountFilter);
@@ -4585,7 +4596,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var saved = await dlg.ShowDialog<LoginDetails?>(this);
-            if (saved != null)
+            if (saved != null && _controller.FindAccount(saved.AccountId)?.IsUnlocked == true)
             {
                 _inspectedDetails = saved;
                 _inspectedDataVersion = _controller.VaultDataVersion;
@@ -4909,7 +4920,8 @@ public sealed partial class MainWindow : Window
         _inspectedDetails = null;
         _inspectedDataVersion = -1;
         _inspectorPasswordVisible = false;
-        _activeSensitiveDialog?.Close();
+        if (_activeSensitiveDialog?.IsVisible == true)
+            _activeSensitiveDialog.Close();
         _activeQuickAccess?.Close();
         _vaultSearchBox.Text = string.Empty;
         RefreshFolderFilterItems();
@@ -5120,7 +5132,7 @@ public sealed partial class MainWindow : Window
                  !string.Equals(_inspectedDetails?.AccountId, currentSelected.AccountId, StringComparison.OrdinalIgnoreCase) ||
                  _inspectedDataVersion != _controller.VaultDataVersion)
         {
-            _ = LoadSelectedEntryIntoInspectorAsync();
+            _ = LoadSelectedEntryIntoInspectorAsync(countsAsActivity: false);
         }
     }
 }

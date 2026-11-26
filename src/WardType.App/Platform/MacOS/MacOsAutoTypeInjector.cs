@@ -227,7 +227,7 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
 
     private static void VerifyFrontmostTarget(CapturedWindowTarget target)
     {
-        if (!MacOsWindowPlatform.IsFrontmostProcess(target.ProcessId))
+        if (!MacOsWindowPlatform.IsCapturedWindowFrontmost(target))
         {
             throw new AutoTypeException(I18n.S(
                 "目标窗口焦点已切换，已立即中止自动输入以保护密码。",

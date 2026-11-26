@@ -84,7 +84,8 @@ internal sealed partial class ProEdition : AppEdition
             if (string.IsNullOrWhiteSpace(totp))
                 return false;
 
-            await controller.ClipboardGuard.CopyEphemeralAsync(clipboard, totp, preferences.ClipboardClearSeconds);
+            if (!await controller.ClipboardGuard.CopyEphemeralAsync(clipboard, totp, preferences.ClipboardClearSeconds, token))
+                return false;
             controller.ReportStatus(I18n.Format(
                 "已完成自动填充，并安全复制动态验证码到剪贴板（{0} 秒后自动清空）。",
                 "Auto-Type complete; live 2FA code copied securely (clears in {0}s).",

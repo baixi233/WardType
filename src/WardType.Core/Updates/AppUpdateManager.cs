@@ -426,94 +426,133 @@ public static class AppUpdateManager
 
     /// <summary>
     /// Extracts the verified Windows <c>WardType.exe</c> from a downloaded release ZIP and stages an
-    /// atomic self-replacement script (<c>apply-update.cmd</c>) with automatic rollback backup.
+    /// self-replacement script that keeps a rollback copy until the replacement application starts.
     /// </summary>
     public static string StageWindowsSelfUpdateScript(string verifiedZipPath, string currentExePath, int currentPid, string updatesDirectory)
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             throw new PlatformNotSupportedException("Windows self-update staging is only supported on Windows.");
 
-        string stagedExe = Path.Combine(updatesDirectory, "WardType.new.exe");
-        if (File.Exists(stagedExe)) File.Delete(stagedExe);
+        currentExePath = Path.GetFullPath(currentExePath);
+        verifiedZipPath = Path.GetFullPath(verifiedZipPath);
+        updatesDirectory = Path.GetFullPath(updatesDirectory);
+        Directory.CreateDirectory(updatesDirectory);
+        Guid updateId = Guid.NewGuid();
+        string stagedExe = currentExePath + $".{updateId:N}.new.exe";
+        string backupExe = currentExePath + $".{updateId:N}.bak";
+        string rejectedExe = stagedExe + ".failed";
+        string scriptPath = Path.Combine(updatesDirectory, $"apply-update-{updateId:N}.ps1");
+        string readyPath = WindowsUpdateReadyPath(updatesDirectory, updateId);
 
-        using (var fs = File.OpenRead(verifiedZipPath))
-        using (var zip = new ZipArchive(fs, ZipArchiveMode.Read))
+        string script = $$"""
+$ErrorActionPreference = 'Stop'
+$target = {{PowerShellPathLiteral(currentExePath)}}
+$staged = {{PowerShellPathLiteral(stagedExe)}}
+$backup = {{PowerShellPathLiteral(backupExe)}}
+$rejected = {{PowerShellPathLiteral(rejectedExe)}}
+$archive = {{PowerShellPathLiteral(verifiedZipPath)}}
+$ready = {{PowerShellPathLiteral(readyPath)}}
+$scriptFile = {{PowerShellPathLiteral(scriptPath)}}
+$previousExited = $false
+$replaced = $false
+$replacement = $null
+
+function Start-WardType([string] $arguments) {
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $target
+    $start.Arguments = $arguments
+    $start.WorkingDirectory = [IO.Path]::GetDirectoryName($target)
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    return [Diagnostics.Process]::Start($start)
+}
+
+try {
+    $previous = Get-Process -Id {{currentPid.ToString(CultureInfo.InvariantCulture)}} -ErrorAction SilentlyContinue
+    if ($previous -and -not $previous.WaitForExit(60000)) { throw 'WardType did not exit.' }
+    $previousExited = $true
+
+    [IO.File]::Replace($staged, $target, $backup)
+    $replaced = $true
+    $replacement = Start-WardType '--restarting --no-elevate --update-ready={{updateId:N}}'
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($timer.Elapsed.TotalSeconds -lt 45 -and -not $replacement.HasExited) {
+        if ((Get-Content -LiteralPath $ready -ErrorAction SilentlyContinue) -eq $replacement.Id.ToString()) {
+            Remove-Item -LiteralPath $backup, $archive -Force -ErrorAction SilentlyContinue
+            exit 0
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    throw 'The updated WardType did not signal readiness.'
+}
+catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    if ($replacement -and -not $replacement.HasExited) {
+        $replacement.Kill()
+        if (-not $replacement.WaitForExit(10000)) { throw 'The updated WardType could not be stopped.' }
+    }
+    if ($replaced) {
+        [IO.File]::Replace($backup, $target, $rejected)
+    }
+    if ($previousExited -and [IO.File]::Exists($target)) {
+        $oldApp = Start-WardType '--restarting --no-elevate'
+        $oldApp.Dispose()
+    }
+    exit 1
+}
+finally {
+    if ($replacement) { $replacement.Dispose() }
+    Remove-Item -LiteralPath $ready, $staged, $rejected, $scriptFile -Force -ErrorAction SilentlyContinue
+}
+""";
+
+        try
         {
+            using var zip = ZipFile.OpenRead(verifiedZipPath);
             var entry = zip.Entries.FirstOrDefault(e =>
                 string.Equals(Path.GetFileName(e.FullName), "WardType.exe", StringComparison.OrdinalIgnoreCase));
-
             if (entry == null || entry.Length <= 0 || entry.Length > MaxArchiveBytes)
                 throw new CoreException(I18n.S("更新压缩包内未找到有效的 WardType.exe。", "Valid WardType.exe was not found inside the update archive."));
 
-            using var src = entry.Open();
-            using var dst = new FileStream(stagedExe, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            src.CopyTo(dst);
+            using (var src = entry.Open())
+            {
+                if (src.ReadByte() != 'M' || src.ReadByte() != 'Z')
+                    throw new CoreException(I18n.S("解压出的 WardType.exe 文件头无效，已取消替换。", "Extracted WardType.exe has an invalid PE header."));
+                using var dst = new FileStream(stagedExe, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                dst.Write("MZ"u8);
+                src.CopyTo(dst);
+            }
+            File.WriteAllText(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            return scriptPath;
         }
-
-        // Sanity-check PE header ("MZ")
-        using (var checkFs = File.OpenRead(stagedExe))
+        catch
         {
-            byte[] header = new byte[2];
-            if (checkFs.Read(header, 0, 2) < 2 || header[0] != (byte)'M' || header[1] != (byte)'Z')
-                throw new CoreException(I18n.S("解压出的 WardType.exe 文件头无效，已取消替换。", "Extracted WardType.exe has an invalid PE header."));
+            try { File.Delete(stagedExe); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { File.Delete(scriptPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
         }
-
-        string scriptPath = Path.Combine(updatesDirectory, "apply-update.cmd");
-        string backupExe = currentExePath + ".bak";
-
-        static string EscapeBatch(string path) => path.Replace("%", "%%", StringComparison.Ordinal);
-
-        string script = $"""
-@echo off
-chcp 65001 >nul
-setlocal
-set "TARGET={EscapeBatch(currentExePath)}"
-set "STAGED={EscapeBatch(stagedExe)}"
-set "BACKUP={EscapeBatch(backupExe)}"
-set "ZIPFILE={EscapeBatch(verifiedZipPath)}"
-set /a WAIT_COUNT=0
-
-:wait_loop
-tasklist /FI "PID eq {currentPid}" 2>nul | find /I "{currentPid}" >nul
-if not errorlevel 1 (
-    set /a WAIT_COUNT+=1
-    if %WAIT_COUNT% GEQ 60 exit /b 1
-    timeout /t 1 /nobreak >nul
-    goto wait_loop
-)
-
-if exist "%BACKUP%" del /F /Q "%BACKUP%" >nul 2>&1
-move /Y "%TARGET%" "%BACKUP%" >nul 2>&1
-if errorlevel 1 (
-    timeout /t 1 /nobreak >nul
-    move /Y "%TARGET%" "%BACKUP%" >nul 2>&1
-)
-
-move /Y "%STAGED%" "%TARGET%" >nul 2>&1
-if errorlevel 1 (
-    if exist "%BACKUP%" move /Y "%BACKUP%" "%TARGET%" >nul 2>&1
-    exit /b 1
-)
-
-if exist "%BACKUP%" del /F /Q "%BACKUP%" >nul 2>&1
-if exist "%ZIPFILE%" del /F /Q "%ZIPFILE%" >nul 2>&1
-start "" "%TARGET%" --restarting
-del /F /Q "%~f0" >nul 2>&1
-""";
-
-        File.WriteAllText(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        return scriptPath;
     }
 
-    public static void LaunchWindowsUpdaterScript(string scriptPath)
+    public static string WindowsUpdateReadyPath(string updatesDirectory, Guid updateId) =>
+        Path.Combine(updatesDirectory, $"wardtype-update-{updateId:N}.ready");
+
+    private static string PowerShellPathLiteral(string path) =>
+        $"[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{Convert.ToBase64String(Encoding.Unicode.GetBytes(path))}'))";
+
+    public static Process LaunchWindowsUpdaterScript(string scriptPath)
     {
-        var psi = new ProcessStartInfo("cmd.exe", $"/c \"\"{scriptPath}\"\"")
+        string powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        var psi = new ProcessStartInfo(powershell)
         {
             UseShellExecute = false,
-            CreateNoWindow = true,
-            WindowStyle = ProcessWindowStyle.Hidden
+            CreateNoWindow = true
         };
-        Process.Start(psi);
+        // Windows PowerShell's -File treats brackets in the script's directory as wildcard syntax.
+        string invocation = $"& ([scriptblock]::Create([IO.File]::ReadAllText({PowerShellPathLiteral(Path.GetFullPath(scriptPath))})))";
+        string encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(invocation));
+        foreach (string arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodedCommand })
+            psi.ArgumentList.Add(arg);
+        return Process.Start(psi) ?? throw new InvalidOperationException("Failed to start the WardType updater.");
     }
 
     public static AppReleaseInfo CreateBuiltInFallbackRelease(Version currentVersion)

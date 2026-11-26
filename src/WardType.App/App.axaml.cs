@@ -67,6 +67,7 @@ public partial class App : Application
             {
                 _mainWindow.Show();
             }
+            Dispatcher.UIThread.Post(() => Program.SignalWindowsUpdateReady(desktop.Args), DispatcherPriority.Background);
 
             EventHandler? processExitHandler = (_, _) => _controller?.Dispose();
             AppDomain.CurrentDomain.ProcessExit += processExitHandler;

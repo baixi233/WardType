@@ -164,7 +164,9 @@ public sealed class BitwardenCliVault : IVault
             }
 
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-            budget.CancelAfter(pipe == null ? TimeSpan.FromSeconds(10) : TimeSpan.FromSeconds(5));
+            budget.CancelAfter(TimeSpan.FromSeconds(10));
+            bool syncRequest = method == HttpMethod.Post && path == "/sync";
+            bool sendingRequest = false;
             try
             {
                 if (pipe == null)
@@ -206,7 +208,11 @@ public sealed class BitwardenCliVault : IVault
                         throw new IOException("The private Bitwarden worker could not open the active session.");
                 }
 
-                return await pipe.SendAsync(method, path, budget.Token).ConfigureAwait(false);
+                sendingRequest = true;
+                budget.CancelAfter(TimeSpan.FromSeconds(syncRequest ? 30 : 5));
+                var result = await pipe.SendAsync(method, path, budget.Token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return result;
             }
             catch (Exception ex) when (ex is IOException or HttpRequestException or Win32Exception or
                 JsonException or InvalidOperationException or UnauthorizedAccessException or
@@ -217,7 +223,9 @@ public sealed class BitwardenCliVault : IVault
                     if (_pipeGeneration == generation)
                     {
                         StopPrivatePipe();
-                        _pipeFailed = !token.IsCancellationRequested;
+                        bool syncTimedOut = syncRequest && sendingRequest &&
+                            ex is OperationCanceledException && budget.IsCancellationRequested;
+                        _pipeFailed = !token.IsCancellationRequested && !syncTimedOut;
                     }
                 }
                 token.ThrowIfCancellationRequested();

@@ -646,10 +646,10 @@ public sealed partial class MainWindow
                     Preferences.UpdatesDirectory);
 
                 _footerStatusText.Text = I18n.S("校验通过，正在自动替换并重启 WardType…", "Verified! Applying update and restarting WardType…");
+                using var updater = AppUpdateManager.LaunchWindowsUpdaterScript(scriptPath);
                 await _controller.PrepareForExitAsync();
                 RequestRealExit();
                 _controller.Dispose();
-                AppUpdateManager.LaunchWindowsUpdaterScript(scriptPath);
                 if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                     desktop.Shutdown();
                 return;

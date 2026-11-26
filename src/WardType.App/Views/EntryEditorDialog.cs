@@ -18,7 +18,7 @@ namespace WardType.App.Views;
 public sealed class EntryEditorDialog : Window
 {
     private readonly AppController _controller;
-    private readonly LoginDetails _workingCopy;
+    private LoginDetails _workingCopy;
     private readonly string? _entryId;
     private string _targetAccountId;
     private string? _expectedRevisionDate;
@@ -506,12 +506,26 @@ public sealed class EntryEditorDialog : Window
         _passwordBox.TextChanged += (_, _) => MarkDirty();
         _totpBox.TextChanged += (_, _) => MarkDirty();
         _notesBox.TextChanged += (_, _) => MarkDirty();
+        Opened += (_, _) => _controller.AccountLocked += OnAccountLocked;
+        Closed += (_, _) => _controller.AccountLocked -= OnAccountLocked;
 
         if (!string.IsNullOrEmpty(_entryId))
         {
             _controller.VaultDataReloaded += OnVaultDataReloaded;
             Closed += (_, _) => _controller.VaultDataReloaded -= OnVaultDataReloaded;
         }
+    }
+
+    private void OnAccountLocked(string accountId)
+    {
+        if (!string.Equals(_targetAccountId, accountId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _workingCopy = new LoginDetails();
+        _pendingSyncedDetails = null;
+        _usernameBox.Text = _passwordBox.Text = _totpBox.Text = _notesBox.Text = _newFieldValueBox.Text = string.Empty;
+        _customFieldsListPanel.Children.Clear();
+        Close(null);
     }
 
     private void PopulateFolderCombo(string? selectedFolderId)
@@ -538,8 +552,8 @@ public sealed class EntryEditorDialog : Window
         if (string.IsNullOrEmpty(_entryId) || !_saveBtn.IsEnabled) return;
         try
         {
-            var latest = await _controller.LoadLoginDetailsAsync(_targetAccountId, _entryId);
-            if (latest == null) return;
+            var latest = await _controller.LoadLoginDetailsAsync(_targetAccountId, _entryId, countsAsActivity: false);
+            if (latest == null || !IsVisible) return;
 
             bool changed =
                 !string.Equals(latest.RevisionDate, _expectedRevisionDate, StringComparison.Ordinal) ||
@@ -839,6 +853,7 @@ public sealed class EntryEditorDialog : Window
         {
             _workingCopy.AccountId = _targetAccountId;
             var saved = await _controller.SaveLoginDetailsAsync(_targetAccountId, _entryId, _workingCopy, _expectedRevisionDate);
+            if (!IsVisible) return;
             if (saved != null)
             {
                 SavedEntry = saved;

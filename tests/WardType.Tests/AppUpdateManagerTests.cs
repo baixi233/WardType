@@ -143,7 +143,7 @@ public sealed class AppUpdateManagerTests
     }
 
     [Fact]
-    public void VerifyDownloadedArchive_Enforces_Size_And_Sha256_And_Parses_Sums()
+    public async Task VerifyDownloadedArchive_Enforces_Size_And_Sha256_And_Parses_Sums()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "wt-upd-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
@@ -175,18 +175,21 @@ public sealed class AppUpdateManagerTests
             // Wrong size fails
             Assert.Throws<CoreException>(() => AppUpdateManager.VerifyDownloadedArchive(zipPath, bytes.Length + 10, sha));
 
-            // On Windows, verify self-update batch script uses UTF-8 codepage, escapes %, and caps wait loop
+            // Exercise rollback when an MZ-prefixed replacement fails to start.
             if (OperatingSystem.IsWindows())
             {
-                string unicodeDir = Path.Combine(tempDir, "测试%100");
+                string unicodeDir = Path.Combine(tempDir, "测试%100'[]");
                 Directory.CreateDirectory(unicodeDir);
                 string fakeExe = Path.Combine(unicodeDir, "WardType.exe");
                 File.WriteAllBytes(fakeExe, Encoding.ASCII.GetBytes("MZ-old"));
-                string scriptPath = AppUpdateManager.StageWindowsSelfUpdateScript(zipPath, fakeExe, 999999, tempDir);
-                string scriptText = File.ReadAllText(scriptPath, Encoding.UTF8);
-                Assert.Contains("chcp 65001 >nul", scriptText);
-                Assert.Contains("测试%%100", scriptText);
-                Assert.Contains("WAIT_COUNT", scriptText);
+                string scriptPath = AppUpdateManager.StageWindowsSelfUpdateScript(zipPath, fakeExe, int.MaxValue, unicodeDir);
+                using var updater = AppUpdateManager.LaunchWindowsUpdaterScript(scriptPath);
+                await updater.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                Assert.Equal(1, updater.ExitCode);
+                Assert.Equal("MZ-old", File.ReadAllText(fakeExe));
+                Assert.False(File.Exists(scriptPath));
+                Assert.True(File.Exists(zipPath));
+                Assert.Single(Directory.GetFiles(unicodeDir));
             }
         }
         finally

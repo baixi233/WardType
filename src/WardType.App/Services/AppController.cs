@@ -60,6 +60,7 @@ public sealed class AppController : IDisposable
     public event Action? StateChanged;
     public event Action<string>? StatusMessageChanged;
     public event Action? VaultLocked;
+    public event Action<string>? AccountLocked;
     public event Action? VaultDataReloaded;
     public event Action? UpdateCheckChanged;
     public event Action? QuickAccessRequested;
@@ -210,8 +211,15 @@ public sealed class AppController : IDisposable
         foreach (var account in suspended)
         {
             account.Lock();
+            AccountLocked?.Invoke(account.Id);
             _accounts.Remove(account);
             account.Dispose();
+        }
+        if (suspended.Length > 0)
+        {
+            _ = ClipboardGuard.ScrubImmediatelyAsync();
+            if (!IsUnlocked)
+                QuickUnlock.WipeMemoryCache();
         }
 
         foreach (var profile in enabledProfiles)
@@ -1069,12 +1077,16 @@ public sealed class AppController : IDisposable
         if (session == null || !session.IsUnlocked) return;
 
         session.Lock();
+        AccountLocked?.Invoke(session.Id);
         _ = ClipboardGuard.ScrubImmediatelyAsync();
         RebuildAggregatedSnapshots(bumpVersion: true);
         ReportStatus(reason ?? I18n.Format("保管库「{0}」已锁定。", "Vault '{0}' locked.", session.DisplayLabel));
         VaultDataReloaded?.Invoke();
         if (!IsUnlocked)
+        {
+            QuickUnlock.WipeMemoryCache();
             VaultLocked?.Invoke();
+        }
         StateChanged?.Invoke();
     }
 
@@ -1087,10 +1099,8 @@ public sealed class AppController : IDisposable
         Interlocked.Increment(ref _vaultLockGeneration);
         reason ??= I18n.S("保管库已锁定。", "Vault locked.");
         QuickUnlock.WipeMemoryCache();
-        foreach (var acc in _accounts)
-        {
-            acc.Lock();
-        }
+        foreach (var acc in _accounts) acc.Lock();
+        foreach (var acc in _accounts) AccountLocked?.Invoke(acc.Id);
         RebuildAggregatedSnapshots(bumpVersion: true);
 
         ReportStatus(reason);
@@ -1107,6 +1117,7 @@ public sealed class AppController : IDisposable
         if (session == null || session.IsBusy) return false;
         bool signedOut = false;
         session.Lock();
+        AccountLocked?.Invoke(session.Id);
         _ = ClipboardGuard.ScrubImmediatelyAsync();
         RebuildAggregatedSnapshots(bumpVersion: true);
         if (!IsUnlocked) VaultLocked?.Invoke();
@@ -1147,6 +1158,8 @@ public sealed class AppController : IDisposable
             ReportStatus(message);
             signedOut = true;
         });
+        if (!IsUnlocked)
+            QuickUnlock.WipeMemoryCache();
         return signedOut;
     }
 
@@ -1227,7 +1240,7 @@ public sealed class AppController : IDisposable
     // =========================================================================
     // Sync, Item CRUD & Auto-Type (Parallel & Account-Routed)
     // =========================================================================
-    private async Task TrySilentBackgroundSyncAsync()
+    internal async Task TrySilentBackgroundSyncAsync()
     {
         _syncWatch.Restart();
         await SyncVaultInternalAsync(silentStatus: true);
@@ -1262,17 +1275,34 @@ public sealed class AppController : IDisposable
 
         await Edition.RunAcrossAccountsAsync(unlocked, acc => RunForAccountAsync(acc, async token =>
         {
-            await acc.Vault.SyncAsync(token);
-            await ReloadAccountEntriesCoreAsync(acc, token, emitEvents: false);
-            Interlocked.Increment(ref succeeded);
+            using var background = silentStatus ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
+            acc.BackgroundSync = background;
+            var syncToken = background?.Token ?? token;
+            try
+            {
+                await acc.Vault.SyncAsync(syncToken);
+                await ReloadAccountEntriesCoreAsync(acc, syncToken, emitEvents: false);
+                Interlocked.Increment(ref succeeded);
+            }
+            catch (OperationCanceledException) when (background?.IsCancellationRequested == true)
+            {
+                // A foreground fill or vault lock interrupted this background sync.
+            }
+            finally
+            {
+                acc.BackgroundSync = null;
+            }
         }, silentStatus: true, onError: _ =>
         {
             lock (failedLabels) failedLabels.Add(acc.DisplayLabel);
         }, countsAsActivity: !silentStatus));
 
-        RebuildAggregatedSnapshots(bumpVersion: true);
         _syncWatch.Restart();
-        VaultDataReloaded?.Invoke();
+        if (succeeded > 0)
+        {
+            RebuildAggregatedSnapshots(bumpVersion: true);
+            VaultDataReloaded?.Invoke();
+        }
 
         if (!silentStatus)
         {
@@ -1285,9 +1315,19 @@ public sealed class AppController : IDisposable
                     Entries.Count,
                     string.Join(" / ", failedLabels)));
             }
-            else if (failedLabels.Count == 0)
+            else if (succeeded > 0 && failedLabels.Count == 0)
             {
-                ReportStatus(I18n.Format("同步完成（共 {0} 条登录记录）。", "Sync complete ({0} logins).", Entries.Count));
+                ReportStatus(I18n.Format(
+                    "已同步 {0}/{1} 个保管库（共 {2} 条登录记录）。",
+                    "Synced {0}/{1} vault(s) ({2} logins).", succeeded, unlocked.Count, Entries.Count));
+            }
+            else if (failedLabels.Count > 0)
+            {
+                ReportStatus(I18n.Format("「{0}」同步失败。", "Failed to sync '{0}'.", string.Join(" / ", failedLabels)));
+            }
+            else
+            {
+                ReportStatus(I18n.S("本次没有完成同步。请在保管库空闲并解锁时重试。", "No vaults synced. Try again when a vault is unlocked and idle."));
             }
         }
         StateChanged?.Invoke();
@@ -1300,15 +1340,17 @@ public sealed class AppController : IDisposable
         return accId != null ? LoadLoginDetailsAsync(accId, id) : Task.FromResult<LoginDetails?>(null);
     }
 
-    public async Task<LoginDetails?> LoadLoginDetailsAsync(string accountId, string id)
+    public async Task<LoginDetails?> LoadLoginDetailsAsync(string accountId, string id, bool countsAsActivity = true)
     {
         var session = ResolveAccountOrPrimary(accountId);
         if (_disposed || session == null || !session.IsUnlocked) return null;
-        TouchActivity();
+        if (countsAsActivity)
+            TouchActivity();
         CancellationToken token = session.LifetimeToken;
         try
         {
             var details = await session.Vault.GetLoginAsync(id, token);
+            token.ThrowIfCancellationRequested();
             details.AccountId = session.Id;
             return details;
         }
@@ -1334,7 +1376,8 @@ public sealed class AppController : IDisposable
         string? expectedRevisionDate)
     {
         var session = ResolveAccountOrPrimary(accountId);
-        if (session == null) return null;
+        if (session?.IsUnlocked != true) return null;
+        var lifetime = session.LifetimeToken;
         LoginDetails? saved = null;
         await RunForAccountAsync(session, async token =>
         {
@@ -1342,6 +1385,7 @@ public sealed class AppController : IDisposable
             if (!IsProActive)
             {
                 var existing = string.IsNullOrEmpty(id) ? null : await session.Vault.GetLoginAsync(id, token);
+                token.ThrowIfCancellationRequested();
                 if (!GetProRuleUris(details).SequenceEqual(GetProRuleUris(existing), StringComparer.Ordinal))
                     throw new VaultException(AppEdition.ProRequired);
                 revision ??= existing?.RevisionDate;
@@ -1352,7 +1396,7 @@ public sealed class AppController : IDisposable
             await ReloadAccountEntriesCoreAsync(session, token);
             ReportStatus(I18n.S("条目已保存到保管库。", "Item saved to vault."));
         });
-        return saved;
+        return lifetime.IsCancellationRequested ? null : saved;
     }
 
     private static IEnumerable<string> GetProRuleUris(LoginDetails? details) =>
@@ -1438,6 +1482,15 @@ public sealed class AppController : IDisposable
 
         bool wasUnlocked = IsUnlocked;
         SetActiveCore(exePath, actualVersion);
+        if (wasUnlocked)
+        {
+            _ = ClipboardGuard.ScrubImmediatelyAsync();
+            QuickUnlock.WipeMemoryCache();
+            RebuildAggregatedSnapshots(bumpVersion: true);
+            foreach (var acc in _accounts) AccountLocked?.Invoke(acc.Id);
+            VaultLocked?.Invoke();
+            StateChanged?.Invoke();
+        }
 
         foreach (var acc in _accounts)
         {
@@ -1447,8 +1500,6 @@ public sealed class AppController : IDisposable
 
         RebuildAggregatedSnapshots(bumpVersion: true);
         ReportStatus(I18n.Format("已启用 Bitwarden CLI v{0}。", "Activated Bitwarden CLI v{0}.", actualVersion));
-        if (wasUnlocked)
-            VaultLocked?.Invoke();
         VaultDataReloaded?.Invoke();
         StateChanged?.Invoke();
     }
@@ -1486,19 +1537,23 @@ public sealed class AppController : IDisposable
         CancellationToken externalCancel,
         IClipboard? clipboard = null)
     {
+        if (_disposed || externalCancel.IsCancellationRequested) return false;
         if (RequiresProSequence(candidate, preset))
         {
             ReportStatus(AppEdition.ProRequired);
             return false;
         }
         var session = ResolveAccountOrPrimary(candidate.Entry.AccountId);
-        if (session == null) return false;
+        if (session?.IsUnlocked != true) return false;
         bool succeeded = false;
+        using var fillLifetime = CancellationTokenSource.CreateLinkedTokenSource(session.LifetimeToken, externalCancel);
+        var background = session.BackgroundSync;
+        background?.Cancel();
 
-        await RunForAccountAsync(session, async token =>
+        await RunForAccountAsync(session, async _ =>
         {
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, externalCancel);
-            CancellationToken ct = linked.Token;
+            CancellationToken ct = fillLifetime.Token;
+            ct.ThrowIfCancellationRequested();
 
             string username = string.Empty;
             string password = string.Empty;
@@ -1507,6 +1562,7 @@ public sealed class AppController : IDisposable
             if (preset != FillPreset.TotpOnly)
             {
                 var details = await session.Vault.GetLoginAsync(candidate.Entry.Id, ct);
+                ct.ThrowIfCancellationRequested();
                 username = details.Username;
                 password = details.Password;
                 if (details.CustomFields.Count > 0)
@@ -1559,9 +1615,10 @@ public sealed class AppController : IDisposable
             string activeSeq = string.IsNullOrWhiteSpace(ruleSequence) ? globalDefaultSeq : ruleSequence;
             if (await Edition.TryHandoffTotpAsync(this, session, candidate.Entry, clipboard, preset, activeSeq, ct))
                 return;
+            if (ct.IsCancellationRequested) return;
 
             ReportStatus(I18n.Format("已完成向「{0}」的自动填充。", "Completed Auto-Type into '{0}'.", target.DisplayApp));
-        });
+        }, reportBusy: true, waitForBackgroundSync: background != null, cancellationToken: fillLifetime.Token);
         return succeeded;
     }
 
@@ -1575,11 +1632,26 @@ public sealed class AppController : IDisposable
         Func<CancellationToken, Task> action,
         bool silentStatus = false,
         Action<Exception>? onError = null,
-        bool countsAsActivity = true)
+        bool countsAsActivity = true,
+        bool reportBusy = false,
+        bool waitForBackgroundSync = false,
+        CancellationToken cancellationToken = default)
     {
-        if (_disposed) return;
-        if (!await session.OperationLock.WaitAsync(0))
+        if (_disposed || cancellationToken.IsCancellationRequested) return;
+        try
+        {
+            var wait = waitForBackgroundSync ? TimeSpan.FromSeconds(2) : TimeSpan.Zero;
+            if (!await session.OperationLock.WaitAsync(wait, cancellationToken))
+            {
+                if (reportBusy)
+                    ReportStatus(I18n.S("保管库正在处理另一项操作，请稍后重试填充。", "The vault is busy with another operation. Retry Auto-Type shortly."));
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
             return;
+        }
 
         session.IsBusy = true;
         if (countsAsActivity)
@@ -1596,7 +1668,7 @@ public sealed class AppController : IDisposable
         catch (OperationCanceledException ex)
         {
             onError?.Invoke(ex);
-            if (!token.IsCancellationRequested)
+            if (!token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 session.LastError = I18n.S("操作已取消或超时。", "Operation canceled or timed out.");
                 ReportStatus(session.LastError);

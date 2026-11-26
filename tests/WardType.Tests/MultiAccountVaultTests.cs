@@ -1,5 +1,6 @@
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.Controls;
 using WardType.App.Platform;
 using WardType.App.Services;
 using WardType.Core.AutoType;
@@ -348,6 +349,103 @@ public sealed class MultiAccountVaultTests
     }
 #endif
 
+    [AvaloniaFact]
+    public async Task AccountLockDiscardsAnInFlightReadAndClosesOnlyItsEditor()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-editor-lock-");
+        try
+        {
+            var personal = new InMemoryTestVault("synthetic", "session", new() { new() { Id = "item", Name = "Test" } });
+            using var controller = new AppController(
+                CreateTestPlatform(), null,
+                new Preferences { Accounts = [new() { Id = "default" }, new() { Id = "other" }] },
+                (profile, _) => profile.Id == "default" ? personal : new InMemoryTestVault("synthetic", "other-session", new()),
+                directory.FullName, new ParallelTestEdition());
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic", "default"));
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic", "other"));
+
+            var details = await controller.LoadLoginDetailsAsync("default", "item");
+            Assert.NotNull(details);
+            var owner = new Window();
+            owner.Show();
+            try
+            {
+                var editor = new WardType.App.Views.EntryEditorDialog(controller, details);
+                var opened = editor.ShowDialog<LoginDetails?>(owner);
+                Assert.True(editor.IsVisible);
+                var respond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                personal.BeforeRead = () => respond.Task;
+                var pending = controller.LoadLoginDetailsAsync("default", "item");
+                controller.LockAccount("default");
+                respond.SetResult();
+
+                Assert.True(controller.FindAccount("other")!.IsUnlocked);
+                Assert.Null(await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.Null(await opened.WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.False(editor.IsVisible);
+            }
+            finally { owner.Close(); }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public async Task AutoTypePreemptsBackgroundSyncAndReportsOtherBusyOperations()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-autotype-sync-");
+        try
+        {
+            var vault = new InMemoryTestVault("synthetic", "session", new()
+            {
+                new() { Id = "item", Name = "Test", Username = "demo" }
+            });
+            using var controller = new AppController(CreateTestPlatform(), vault, new Preferences(), customDataDirectory: directory.FullName);
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
+            var entry = Assert.Single(controller.Entries);
+            var candidate = new RankedCandidate { Entry = entry, Tier = MatchTier.Unmatched };
+            Task<bool> Fill() => controller.PerformAutoTypeAsync(new CapturedWindowTarget { Context = new WindowContext() },
+                candidate, FillPreset.UsernameOnly, false, null, CancellationToken.None);
+
+            var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+            vault.BeforeSync = token =>
+            {
+                started.SetResult(token);
+                return Task.Delay(Timeout.Infinite, token);
+            };
+            var sync = controller.TrySilentBackgroundSyncAsync();
+            var syncToken = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(await Fill().WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(syncToken.IsCancellationRequested);
+            await sync.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var operationLock = controller.FindAccount(entry.AccountId)!.OperationLock;
+            Assert.True(operationLock.Wait(0));
+            try
+            {
+                string before = controller.LastStatusMessage;
+                Assert.False(await Fill());
+                Assert.NotEqual(before, controller.LastStatusMessage);
+            }
+            finally { operationLock.Release(); }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private static PlatformServices CreateTestPlatform() => new()
+    {
+        WindowPlatform = new DummyWindowPlatform(),
+        AutoTypeInjector = new DummyAutoTypeInjector(),
+        HotkeyService = new DummyHotkeyService(),
+        SessionMonitor = new DummySessionMonitor(),
+        SignatureVerifier = null
+    };
+
+    private sealed class ParallelTestEdition : AppEdition
+    {
+        internal override bool IsProActive => true;
+        internal override IEnumerable<AccountProfile> SelectProfiles(IReadOnlyList<AccountProfile> profiles) => profiles;
+    }
+
     private sealed class InMemoryTestVault : IVault
     {
         private readonly string _expectedPassword;
@@ -357,6 +455,8 @@ public sealed class MultiAccountVaultTests
 
         public bool ThrowOnSync { get; set; }
         public Func<CancellationToken, Task>? BeforeUnlock { get; init; }
+        public Func<CancellationToken, Task>? BeforeSync { get; set; }
+        public Func<Task>? BeforeRead { get; set; }
         public void RotateSessionToken(string nextToken) => _sessionToken = nextToken;
 
         public InMemoryTestVault(string expectedMasterPassword, string sessionToken, List<LoginSummary> initialItems)
@@ -401,15 +501,16 @@ public sealed class MultiAccountVaultTests
         public Task SyncAsync(CancellationToken token)
         {
             if (ThrowOnSync) throw new HttpRequestException("Corporate VPN unreachable");
-            return Task.CompletedTask;
+            return BeforeSync?.Invoke(token) ?? Task.CompletedTask;
         }
 
         public Task<List<LoginSummary>> ListAsync(CancellationToken token) => Task.FromResult(_items.ToList());
 
-        public Task<LoginDetails> GetLoginAsync(string id, CancellationToken token)
+        public async Task<LoginDetails> GetLoginAsync(string id, CancellationToken token)
         {
             var item = _items.First(i => i.Id == id);
-            return Task.FromResult(new LoginDetails { Id = item.Id, Name = item.Name, Username = item.Username, Password = "pw" });
+            if (BeforeRead != null) await BeforeRead();
+            return new LoginDetails { Id = item.Id, Name = item.Name, Username = item.Username, Password = "pw" };
         }
 
         public Task<string> GetTotpAsync(string id, CancellationToken token) => Task.FromResult("123456");

@@ -33,7 +33,7 @@
     - `Enter`: Smart Fill (default `Username → Tab → Password`, or the rule's custom keystroke sequence)
     - `Ctrl + Enter`: Fill and automatically press `Enter` to submit login
     - `Ctrl + U` / `Ctrl + P` / `Ctrl + T`: Type Username / Password / live 2FA TOTP code individually
-    - `Ctrl + Shift + C`: Ephemeral Secure Copy (verifies and clears clipboard after 30s by default)
+    - `Ctrl + Shift + C`: Securely copy a password (verifies and clears the clipboard after 30 seconds by default and excludes the copy from Windows clipboard history and cloud sync).
     - `Ctrl + B`: Bind the current captured window as an encrypted synced desktop rule for the selected item
   - **2FA Handoff**: Optionally copies the live TOTP verification code to clipboard automatically after autofilling a 2FA login.
 - **🎯 Drag-to-Detect Window Crosshair & Live Regex Preview**
@@ -49,7 +49,7 @@
   - Enabled by default on Windows. Each unlocked account reuses its own process over a preconnected private pipe, with no TCP listener. Locking, suspend, and exit end the worker. Settings can disable the mode. Connection failures use individual CLI commands.
   - Bitwarden CLI manages its own local vault files. An older CLI may require a fresh profile and a new sign-in after a downgrade.
 - **🔐 Built-in Cross-Platform Quick PIN & Strict Unlock Policy**
-  - Supports built-in Quick PIN (`PBKDF2-SHA256` 210,000 iterations + `AES-256-GCM`, ASCII alphanumeric only, automatically wiped after 3 failed attempts) alongside Master Password unlock—consistent across platforms without OS biometric lock-in, supporting inline unlock inside Quick Access without losing target window focus. Local saved credentials remember server and account identity only and never persist your Master Password for silent unlock bypass.
+  - Supports built-in Quick PIN (`PBKDF2-SHA256` 210,000 iterations + `AES-256-GCM`, ASCII alphanumeric only, automatically wiped after 3 failed attempts) alongside Master Password unlock—consistent across platforms without OS biometric lock-in, supporting inline unlock inside Quick Access without losing target window focus. The optional encrypted credential store saves your server and account details, including the Client ID and Client Secret if you sign in with an API Key. WardType never saves your Master Password.
 - **🛡️ Modern Desktop Framework Compatibility & Input Safety Guards**
   - Fully compatible with single-HWND frameworks (**Electron / Tauri / WPF / Qt / Avalonia**) for `Tab` focus transitions, with configurable per-character pacing to prevent dropped keystrokes.
   - Waits for modifier key release and re-verifies foreground window and focus before typing; **immediately aborts on any physical mouse click, `Esc`, or user keystroke**; detects Administrator (UIPI-isolated) windows and offers ephemeral copy or one-click elevated restart.
@@ -170,7 +170,7 @@ flowchart LR
 
 1. **Launch**: Download the release archive for your architecture and run `WardType.exe` (portable build requires [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0); standalone build runs with zero prerequisites; supports `WardType.exe --tray` for silent tray startup).
 2. **Prepare Core CLI**: WardType requires the official **Bitwarden CLI OSS 2025.9.0 or newer**. In **Core CLI**, click **Fetch Releases** to see up to 20 supported stable versions as pages load. Select **Download & Activate** or browse to a local OSS executable. WardType checks the version and build before activation. You can configure an HTTPS mirror prefix such as `https://proxy.example.com/` with automatic fallback to GitHub.
-3. **Connect & Unlock**: Click **Connect Account** to open the native login form (supports Official US / EU Cloud and self-hosted Vaultwarden, **API Key + Master Password** and **Email + Master Password + 2FA**, running silently with no console pop-ups). Optionally save encrypted credentials locally and enable a built-in **Quick PIN**.
+3. **Connect & Unlock**: Click **Connect Account** to open the native login form (supports Official US / EU Cloud and self-hosted Vaultwarden, **API Key + Master Password** and **Email + Master Password + 2FA**, running silently with no console pop-ups). You can encrypt and save the server and account details locally, including the Client Secret for API Key sign-in. Unlocking still requires your Master Password or Quick PIN.
 4. **Bind & Auto-Type**:
    - Select any login in the main window and drag **Drag to Target Window** onto a desktop application window to bind a synced rule;
    - Focus any login input field in a desktop app, press **`Ctrl + Alt + Space`**, and hit **`Enter`** to Auto-Type.
