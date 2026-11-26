@@ -224,7 +224,7 @@ dotnet test WardType.sln --configuration Release
 
 The Free app also builds with `src/WardType.Pro/` absent. A build including Pro starts in Free mode until a valid key is entered in **About & Updates**. Release builds enable verification by setting the MSBuild properties or environment variables `WardTypeProPublicKey` (Base64 DER ECDSA P-256 SPKI) and `WardTypeReleaseDateUtc` (`yyyy-MM-dd`, the fixed UTC release date). Keep the signing private key with the issuer. Activation keys use `WT1.<base64url JSON payload>.<base64url signature>`, signed over the raw UTF-8 payload with ECDSA P-256/SHA-256 in IEEE P1363 format. The verifier compares the release date with the signed `updatesUntil` date, so releases covered by the purchase remain usable over time.
 
-To request a device license, open **About & Updates → WardType Pro → Copy License Request** and send it privately to the issuer. Set `WardTypeProRequestUrl` at build time to add an HTTPS request-page button. The machine code is derived locally and opening the page sends no machine code. A signed `machineCode` field binds a key to that device. Existing keys without the field remain portable.
+To request a device license, open **About & Updates → WardType Pro → Copy Machine Code** and send the code privately to the issuer. Set `WardTypeProRequestUrl` at build time to add an HTTPS request-page button. The machine code is derived locally and opening the page sends no machine code. A signed `machineCode` field binds a key to that device. Existing keys without the field remain portable.
 
 The issuer can sign a request offline with a P-256 private PEM kept outside the repository:
 

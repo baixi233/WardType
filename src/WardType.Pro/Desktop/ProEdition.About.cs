@@ -130,40 +130,31 @@ internal sealed partial class ProEdition
                 new TextBlock
                 {
                     Text = requestUrl == null
-                        ? I18n.S("当前未配置在线申请页。可复制申请信息并私下发给授权方，收到激活码后在下方导入。",
-                            "An online request page has yet to be configured. Copy the request and send it privately to the issuer, then import the key below.",
-                            "目前未設定線上申請頁。可複製申請資訊並私下傳給授權方，收到啟用碼後在下方匯入。",
-                            "オンライン申請ページは未設定です。申請情報を発行元へ個別に送り、受け取ったキーを下で読み込んでください。")
-                        : I18n.S("复制申请信息，打开申请页提交。收到激活码后，在下方粘贴或导入。",
-                            "Copy the request and submit it on the request page. Paste or import the activation key below.",
-                            "複製申請資訊，開啟申請頁提交。收到啟用碼後，在下方貼上或匯入。",
-                            "申請情報をコピーして申請ページで送信し、受け取ったキーを下に貼り付けるか読み込んでください。"),
+                        ? I18n.S("复制机器码，私下发给授权方。收到激活码后，在下方粘贴或导入。",
+                            "Copy the machine code and send it privately to the issuer. Paste or import the activation key below.",
+                            "複製機器碼，私下傳給授權方。收到啟用碼後，在下方貼上或匯入。",
+                            "マシンコードをコピーして発行元へ個別に送り、受け取ったキーを下に貼り付けるか読み込んでください。")
+                        : I18n.S("复制机器码，打开申请页提交。收到激活码后，在下方粘贴或导入。",
+                            "Copy the machine code and submit it on the request page. Paste or import the activation key below.",
+                            "複製機器碼，開啟申請頁提交。收到啟用碼後，在下方貼上或匯入。",
+                            "マシンコードをコピーして申請ページで送信し、受け取ったキーを下に貼り付けるか読み込んでください。"),
                     TextWrapping = TextWrapping.Wrap
                 },
                 row
             }
         };
 
-        void AddCopyButton(string caption, string? value)
+        var copy = UiControls.ActionButton(I18n.S("复制机器码", "Copy Machine Code", "複製機器碼", "マシンコードをコピー"));
+        copy.IsEnabled = machineCode != null;
+        copy.Click += async (_, _) =>
         {
-            var button = UiControls.ActionButton(caption);
-            button.IsEnabled = value != null;
-            button.Click += async (_, _) =>
-            {
-                if (value == null || TopLevel.GetTopLevel(button)?.Clipboard is not { } clipboard)
-                    return;
-                await clipboard.SetTextAsync(value);
-                message.Text = I18n.S("已复制到剪贴板。", "Copied to clipboard.", "已複製到剪貼簿。", "クリップボードにコピーしました。");
-                message.IsVisible = true;
-            };
-            row.Children.Add(button);
-        }
-
-        AddCopyButton(I18n.S("复制机器码", "Copy Machine Code", "複製機器碼", "マシンコードをコピー"), machineCode);
-        AddCopyButton(I18n.S("复制申请信息", "Copy License Request", "複製申請資訊", "申請情報をコピー"),
-            machineCode == null ? null : string.Format(I18n.S(
-                "WardType Pro 授权申请\n机器码：{0}", "WardType Pro license request\nMachine code: {0}",
-                "WardType Pro 授權申請\n機器碼：{0}", "WardType Pro ライセンス申請\nマシンコード：{0}"), machineCode));
+            if (machineCode == null || TopLevel.GetTopLevel(copy)?.Clipboard is not { } clipboard)
+                return;
+            await clipboard.SetTextAsync(machineCode);
+            message.Text = I18n.S("已复制到剪贴板。", "Copied to clipboard.", "已複製到剪貼簿。", "クリップボードにコピーしました。");
+            message.IsVisible = true;
+        };
+        row.Children.Add(copy);
 
         if (requestUrl != null)
         {
