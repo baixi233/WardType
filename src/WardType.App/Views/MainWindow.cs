@@ -3230,7 +3230,7 @@ public sealed partial class MainWindow : Window
                 : I18n.S("以管理员身份重启（支持管理员权限软件填充）", "Restart as Administrator (Support Elevated Apps)"),
             UiIcons.Shield);
         elevateSelfBtn.IsVisible = StartupAndElevationService.IsSupported;
-        elevateSelfBtn.Click += (_, _) =>
+        elevateSelfBtn.Click += async (_, _) =>
         {
             if (StartupAndElevationService.IsRunningAsAdministrator)
             {
@@ -3241,6 +3241,7 @@ public sealed partial class MainWindow : Window
 
                 if (StartupAndElevationService.TryRestartAsStandardUser(out var err))
                 {
+                    await _controller.PrepareForExitAsync();
                     RequestRealExit();
                     _controller.Dispose();
                     if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -3264,6 +3265,7 @@ public sealed partial class MainWindow : Window
 
                 if (StartupAndElevationService.TryRestartElevated(out var err, out bool cancelled))
                 {
+                    await _controller.PrepareForExitAsync();
                     RequestRealExit();
                     _controller.Dispose();
                     if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -4388,7 +4390,7 @@ public sealed partial class MainWindow : Window
             if (_controller.AccountStatus == VaultStatus.SignedIn && _controller.IsUnlocked)
             {
                 e.Handled = true;
-                _controller.LockVault(I18n.S("已通过快捷键锁定保管库。", "Vault locked via keyboard shortcut."), Clipboard);
+                _controller.LockVault(I18n.S("已通过快捷键锁定保管库。", "Vault locked via keyboard shortcut."));
             }
             return;
         }
@@ -4457,7 +4459,7 @@ public sealed partial class MainWindow : Window
 
         if (_controller.IsUnlocked)
         {
-            _controller.LockVault(I18n.S("已手动锁定保管库。", "Vault locked manually."), Clipboard);
+            _controller.LockVault(I18n.S("已手动锁定保管库。", "Vault locked manually."));
             return;
         }
 

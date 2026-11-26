@@ -196,8 +196,8 @@ public static class ShortcutCatalog
             0x4C, // L
             "立即锁定保管库",
             "Lock Vault Immediately",
-            "立即销毁内存会话、终止 CLI 工作进程并清空已复制敏感剪贴板。",
-            "Wipe in-memory session, stop the CLI worker, and scrub tracked sensitive clipboard."),
+            "清除内存会话、取消保管库操作并清理已复制的敏感内容。",
+            "Clear in-memory sessions, cancel vault operations, and scrub the tracked clipboard."),
 
         new ShortcutDefinition(
             ShortcutIds.MainPasswordGenerator,

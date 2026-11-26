@@ -1,3 +1,5 @@
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
 using WardType.App.Platform;
 using WardType.App.Services;
 using WardType.Core.AutoType;
@@ -69,6 +71,67 @@ public sealed class MultiAccountVaultTests
         {
             if (Directory.Exists(tempData)) Directory.Delete(tempData, recursive: true);
         }
+    }
+
+    [Fact]
+    public void QuickPin_RemovingAnAccountWithoutTheCachedPinClearsTheEnvelope()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-prune-pin-");
+        try
+        {
+            var store = new QuickUnlockStore(directory.FullName);
+            store.EnrollPin("a1b2c3", new Dictionary<string, string>
+            {
+                ["default"] = "SESSION_PERSONAL",
+                ["acc-work"] = "SESSION_WORK"
+            });
+            store.WipeMemoryCache();
+
+            Assert.True(store.TryRemoveAccountEnrollment("acc-work"));
+            Assert.False(new QuickUnlockStore(directory.FullName).HasPinConfigured);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public async Task SystemLockCancelsAnUnlockThatHasNotCompleted()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-lock-");
+        try
+        {
+            var monitor = new DummySessionMonitor();
+            var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var vault = new InMemoryTestVault("synthetic", "SESSION_TEST", new())
+            {
+                BeforeUnlock = token =>
+                {
+                    started.TrySetResult(token);
+                    return Task.Delay(Timeout.Infinite, token);
+                }
+            };
+            using var controller = new AppController(
+                customPlatform: new PlatformServices
+                {
+                    WindowPlatform = new DummyWindowPlatform(),
+                    AutoTypeInjector = new DummyAutoTypeInjector(),
+                    HotkeyService = new DummyHotkeyService(),
+                    SessionMonitor = monitor,
+                    SignatureVerifier = null
+                },
+                customVault: vault,
+                customPreferences: new Preferences(),
+                customDataDirectory: directory.FullName);
+
+            var unlock = controller.UnlockWithMasterPasswordAsync("synthetic");
+            var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(controller.IsUnlocked);
+            monitor.LockSession();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(token.IsCancellationRequested);
+            Assert.False(await unlock.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.False(controller.IsUnlocked);
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     [Fact]
@@ -293,6 +356,7 @@ public sealed class MultiAccountVaultTests
         private string? _activeSession;
 
         public bool ThrowOnSync { get; set; }
+        public Func<CancellationToken, Task>? BeforeUnlock { get; init; }
         public void RotateSessionToken(string nextToken) => _sessionToken = nextToken;
 
         public InMemoryTestVault(string expectedMasterPassword, string sessionToken, List<LoginSummary> initialItems)
@@ -311,12 +375,13 @@ public sealed class MultiAccountVaultTests
         public Task SignInAndUnlockWithPasswordAsync(string email, string masterPassword, string? totpCode, CancellationToken token) => UnlockAsync(masterPassword, token);
         public Task SignInAndUnlockWithApiKeyAsync(string clientId, string clientSecret, string masterPassword, CancellationToken token) => UnlockAsync(masterPassword, token);
 
-        public Task UnlockAsync(string masterPassword, CancellationToken token)
+        public async Task UnlockAsync(string masterPassword, CancellationToken token)
         {
             if (!string.Equals(masterPassword, _expectedPassword, StringComparison.Ordinal))
                 throw new VaultException("Invalid master password.");
+            if (BeforeUnlock != null)
+                await BeforeUnlock(token);
             _activeSession = _sessionToken;
-            return Task.CompletedTask;
         }
 
         public Task UnlockWithSessionAsync(string sessionKey, CancellationToken token)
@@ -394,7 +459,8 @@ public sealed class MultiAccountVaultTests
 
     private sealed class DummySessionMonitor : ISessionLockMonitor
     {
-        public event Action? SessionLockedOrSuspended { add { } remove { } }
+        public event Action? SessionLockedOrSuspended;
+        public void LockSession() => SessionLockedOrSuspended?.Invoke();
         public void Start() { }
         public void Dispose() { }
     }

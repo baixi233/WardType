@@ -27,9 +27,8 @@ internal sealed partial class ProEdition : AppEdition
     internal override string LicenseLabel => I18n.S(
         "个人使用 / Pro 商业许可", "Personal Use / Pro License", "個人使用 / Pro 商業授權", "個人利用 / Pro ライセンス");
 
-    internal override bool IsOutsideUpdatePeriod(DateTimeOffset? publishedAt) =>
-        IsProActive && publishedAt.HasValue &&
-        DateOnly.FromDateTime(publishedAt.Value.UtcDateTime) > _licenses.Current.UpdatesUntil;
+    internal override bool IsOutsideUpdatePeriod(DateOnly? releaseDate) =>
+        IsProActive && releaseDate.HasValue && releaseDate.Value > _licenses.Current.UpdatesUntil;
 
     internal override IEnumerable<AccountProfile> SelectProfiles(IReadOnlyList<AccountProfile> profiles) =>
         IsProActive ? profiles : base.SelectProfiles(profiles);

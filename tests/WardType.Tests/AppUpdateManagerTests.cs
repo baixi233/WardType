@@ -82,7 +82,7 @@ public sealed class AppUpdateManagerTests
     }
 
     [Fact]
-    public async Task CheckForUpdates_Falls_Back_From_Failed_Mirror_To_Direct_GitHub()
+    public async Task CheckForUpdates_Reads_Release_Metadata_And_License_Date_From_GitHub()
     {
         var requestedUrls = new List<string>();
         string minimalFeed = """
@@ -93,28 +93,53 @@ public sealed class AppUpdateManagerTests
             "draft": false,
             "prerelease": false,
             "body": "- Big update",
-            "assets": []
+            "published_at": "2026-11-27T01:00:00Z",
+            "assets": [
+              {
+                "name": "wardtype-release-date.txt",
+                "browser_download_url": "https://github.com/test-owner/wardtype-builds/releases/download/v2.0.0/wardtype-release-date.txt"
+              }
+            ]
           }
         ]
         """;
 
         var res = await AppUpdateManager.CheckForUpdatesAsync(
             new Version(1, 0, 0),
-            "https://mirror.example.com/",
             onStatus: null,
             CancellationToken.None,
             customFeedFetcher: (url, _) =>
             {
                 requestedUrls.Add(url);
-                if (url.StartsWith("https://mirror.example.com/", StringComparison.OrdinalIgnoreCase))
-                    throw new HttpRequestException("Mirror unreachable");
-                return Task.FromResult(minimalFeed);
+                return Task.FromResult(url.EndsWith("/wardtype-release-date.txt", StringComparison.Ordinal)
+                    ? "2026-11-26\n"
+                    : minimalFeed);
             }, repository: Repository);
 
         Assert.Equal(2, requestedUrls.Count);
+        Assert.StartsWith("https://api.github.com/repos/test-owner/wardtype-builds/releases?", requestedUrls[0]);
+        Assert.StartsWith("https://github.com/test-owner/wardtype-builds/releases/download/", requestedUrls[1]);
         Assert.True(res.HasUpdate);
         Assert.False(res.FromMirror);
         Assert.Equal(new Version(2, 0, 0), res.LatestRelease?.Version);
+        Assert.Equal(new DateOnly(2026, 11, 26), res.LatestRelease?.LicenseReleaseDate);
+    }
+
+    [Fact]
+    public async Task DownloadRejectsUntrustedMetadataOrMissingOfficialDigest()
+    {
+        var asset = new AppUpdateAsset("WardType-v2.0.0-win-x64.zip",
+            "https://github.com/test-owner/wardtype-builds/releases/download/v2.0.0/WardType-v2.0.0-win-x64.zip", 12, null);
+        var release = new AppReleaseInfo("v2.0.0", new Version(2, 0, 0), "Test release", "",
+            Repository.ReleasesPageUrl, null, false, false, new[] { asset }, null);
+        var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+
+        await Assert.ThrowsAsync<CoreException>(() => AppUpdateManager.DownloadAndVerifyAsync(
+            release, asset, null, dir, null, null, CancellationToken.None, Repository));
+        await Assert.ThrowsAsync<CoreException>(() => AppUpdateManager.DownloadAndVerifyAsync(
+            release with { FromMirror = true }, asset with { Sha256Digest = new string('a', 64) },
+            null, dir, null, null, CancellationToken.None, Repository));
+        Assert.False(Directory.Exists(dir));
     }
 
     [Fact]
@@ -145,6 +170,7 @@ public sealed class AppUpdateManagerTests
 
             // Tampered digest fails
             Assert.Throws<CoreException>(() => AppUpdateManager.VerifyDownloadedArchive(zipPath, bytes.Length, new string('0', 64)));
+            Assert.Throws<CoreException>(() => AppUpdateManager.VerifyDownloadedArchive(zipPath, bytes.Length, null));
 
             // Wrong size fails
             Assert.Throws<CoreException>(() => AppUpdateManager.VerifyDownloadedArchive(zipPath, bytes.Length + 10, sha));

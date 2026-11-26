@@ -34,6 +34,31 @@ public static class HeadlessTestAppBuilder
 public sealed class UiHeadlessRenderTests
 {
     [AvaloniaFact]
+    public async Task ClipboardClearOnLockAndExitPreservesUnrelatedContent()
+    {
+        var window = new Window();
+        window.Show();
+        try
+        {
+            var clipboard = window.Clipboard;
+            Assert.NotNull(clipboard);
+            using var guard = new ClipboardGuard();
+
+            await guard.CopyEphemeralAsync(clipboard, "first synthetic secret", 60);
+            await clipboard.SetTextAsync("unrelated text");
+            await guard.ScrubImmediatelyAsync();
+            Assert.Equal("unrelated text", await clipboard.GetTextAsync());
+
+            await guard.CopyEphemeralAsync(clipboard, "second synthetic secret", 60);
+            await guard.ClearForShutdownAsync();
+            Assert.True(string.IsNullOrEmpty(await clipboard.GetTextAsync()));
+            await guard.CopyEphemeralAsync(clipboard, "late synthetic secret", 60);
+            Assert.True(string.IsNullOrEmpty(await clipboard.GetTextAsync()));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task MainWindow_RuleEditor_And_QuickAccess_Render_Cleanly_Without_Errors()
     {
         string tempSettings = Path.Combine(Path.GetTempPath(), "vt-ui-prefs-" + Guid.NewGuid().ToString("N") + ".json");

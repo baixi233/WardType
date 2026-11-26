@@ -113,9 +113,17 @@ public sealed class QuickUnlockStore
     }
 
     /// <summary>
-    /// Removes a signed-out or deleted account from the active Quick PIN envelope (or clears the PIN if empty).
+    /// Removes a signed-out account's enrollment. Clears the full PIN if it cannot be safely rewritten.
     /// </summary>
-    public bool TryPruneAccount(string accountId)
+    public bool TryRemoveAccountEnrollment(string accountId)
+    {
+        if (string.IsNullOrWhiteSpace(accountId))
+            return false;
+
+        return TryPruneAccount(accountId) || TryClearPin();
+    }
+
+    private bool TryPruneAccount(string accountId)
     {
         var blob = Volatile.Read(ref _activeSessionPinBlob);
         if (blob == null || !HasPinConfigured || string.IsNullOrWhiteSpace(accountId))
@@ -141,9 +149,9 @@ public sealed class QuickUnlockStore
                     remaining[kv.Key] = kv.Value;
             }
 
-            if (!removed) return false;
+            if (!removed) return true;
             if (remaining.Count == 0)
-                ClearPin();
+                return TryClearPin();
             else
                 EnrollPin(pin, remaining);
             return true;
@@ -365,13 +373,18 @@ public sealed class QuickUnlockStore
         }
     }
 
-    public void ClearPin()
+    public void ClearPin() => TryClearPin();
+
+    public bool TryClearPin()
     {
         WipeMemoryCache();
-        if (File.Exists(_pinFilePath))
+        try
         {
-            try { File.Delete(_pinFilePath); } catch { }
+            File.Delete(_pinFilePath);
+            return true;
         }
+        catch (DirectoryNotFoundException) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     public void ClearAll() => ClearPin();

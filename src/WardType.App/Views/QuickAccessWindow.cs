@@ -116,12 +116,13 @@ public sealed class QuickAccessWindow : Window
             danger: true,
             padding: new Thickness(10, 4));
         elevateBtn.IsVisible = StartupAndElevationService.IsSupported && !StartupAndElevationService.IsRunningAsAdministrator;
-        elevateBtn.Click += (_, _) =>
+        elevateBtn.Click += async (_, _) =>
         {
             if (StartupAndElevationService.TryRestartElevated(out var err))
             {
                 if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
                 {
+                    await _controller.PrepareForExitAsync();
                     if (desktop.MainWindow is MainWindow mw) mw.RequestRealExit();
                     _controller.Dispose();
                     desktop.Shutdown();

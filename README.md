@@ -45,8 +45,8 @@
 - **📋 Custom Fields (`{FIELD:Name}`), Folders, Favorites & Silent Auto-Sync**
   - Inspect, reveal, securely copy, and edit Bitwarden custom fields directly; reference them inside custom Auto-Type sequences via `{FIELD:FieldName}` (ideal for enterprise ERP/VPN tenant codes or secondary PINs).
   - Filter logins by **All / ★ Favorites / With Rules** or Bitwarden **Folders**, with optional silent background auto-sync every 15/30/60 minutes while unlocked.
-- **🚀 Bitwarden CLI Integration**
-  - WardType uses the official Bitwarden CLI to access the vault and locks the session when requested.
+- **Isolated Bitwarden CLI commands**
+  - Runs individual Bitwarden CLI processes for vault operations and cancels in-flight operations on lock.
 - **🔐 Built-in Cross-Platform Quick PIN & Strict Unlock Policy**
   - Supports built-in Quick PIN (`PBKDF2-SHA256` 210,000 iterations + `AES-256-GCM`, ASCII alphanumeric only, automatically wiped after 3 failed attempts) alongside Master Password unlock—consistent across platforms without OS biometric lock-in, supporting inline unlock inside Quick Access without losing target window focus. Local saved credentials remember server and account identity only and never persist your Master Password for silent unlock bypass.
 - **🛡️ Modern Desktop Framework Compatibility & Input Safety Guards**
@@ -56,7 +56,7 @@
   - Unified **Semi.Avalonia** interface with instant **System / Light / Dark** switching, a live 30-second countdown RFC 6238 TOTP / Steam Guard viewer, a standalone cryptographic **Password & Passphrase Generator**, Windows silent-to-tray auto-start, single-instance wake-up on re-launch, and redacted diagnostic report export.
   - Built-in official Bitwarden CLI manager supporting custom HTTPS acceleration mirror prefixes (with automatic direct fallback), enforcing ZIP size, SHA-256 digest, and Windows `Bitwarden Inc.` Authenticode signature verification.
 - **⬆️ Built-in Self-Updater & Multi-Version Changelog (About & Updates)**
-  - Checks public GitHub Releases (optional silent startup check at most once per 24h with a non-intrusive sidebar badge, zero telemetry), sharing a single global GitHub HTTPS mirror setting (configured in **Settings** or inline from **Core CLI** / **About & Updates**, with automatic direct fallback).
+  - Checks official GitHub Releases directly, with an optional silent startup check at most once per 24 hours. A configured mirror can accelerate package downloads.
   - Enforces file size and mandatory SHA-256 verification (`SHA256SUMS.txt` / GitHub digest) before atomic Windows `WardType.exe` replacement with `.bak` rollback and automatic relaunch (or opening verified `.dmg`/`.zip` packages on macOS), alongside a formatted multi-version Markdown Changelog viewer.
 - **🌐 Extensible Single-Language Pack i18n (`WardTypeData/locales/*.json`)**
   - Defaults to current OS language (`auto`) with 4 built-in languages (**Simplified Chinese `zh-CN`**, **Traditional Chinese `zh-TW`**, **English `en-US`**, **Japanese `ja-JP`**) and live hot-reload across all windows and tray menus.
@@ -141,11 +141,11 @@ flowchart LR
 
     UI --> Core
     UI --> OS
-    Vault -->|"Individual CLI commands"| BW["Official Bitwarden CLI"]
+    Vault -->|"One-shot bw CLI commands"| BW["Official Bitwarden CLI"]
 ```
 
 ### Security Boundaries (see [SECURITY.md](SECURITY.md))
-- **Zero Master Password Disk Persistence by Default**: Master passwords are passed exclusively to the local official Bitwarden CLI via scrubbed environment variables to obtain an in-memory session token; locking, OS lock screen, sleep, or inactivity timeout clear the local CLI session.
+- **Zero Master Password Disk Persistence by Default**: Master passwords are passed exclusively to the local official Bitwarden CLI via scrubbed environment variables to obtain an in-memory session token. Locking, OS lock screen, sleep, and inactivity clear the session and cancel active vault operations.
 - **Focus Re-Verification & Abort Guard**: Follows a strict **Capture → Search → Confirm → Re-Verify & Type** loop, verifying HWND/PID/TID/focus before typing and aborting immediately upon physical mouse or keyboard intervention.
 - **Supply-Chain Verification**: Validates archive byte length, SHA-256 digest, OS publisher code signatures (Windows `Bitwarden Inc.` Authenticode & macOS `codesign` Developer ID when fetched via mirrors), and binary `--version` output before activating a downloaded CLI.
 - **Unified Portable `WardTypeData/` Directory**: All runtime data (`WardTypeData/settings.json`, `WardTypeData/credentials.bin`, `WardTypeData/quick-pin.bin`, `WardTypeData/core/*/bw[.exe]`, `WardTypeData/vault/data.json`, `WardTypeData/updates/`, and optional `WardTypeData/locales/`) resides cleanly inside a single `WardTypeData/` folder—alongside `WardType.exe` on Windows/portable builds, or in `~/Library/Application Support/WardType/WardTypeData` when launched from a signed macOS `WardType.app` bundle—using relative CLI paths so backing up or migrating only requires copying `WardTypeData/`.
@@ -235,6 +235,8 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 
 Use the first command's output for `WardTypeProPublicKey` and send the resulting `.lic` from the second command to the requester.
 
+For GitHub tag releases, set the repository Actions variable `WARDTYPE_PRO_PUBLIC_KEY`. The workflow verifies the key, derives a UTC date from the tag, and publishes that same date as `wardtype-release-date.txt` for the updater's Pro entitlement check.
+
 ### Repository Structure
 
 ```text
@@ -260,7 +262,7 @@ Use the first command's output for `WardTypeProPublicKey` and send the resulting
 
 | Phase | Platform | Status & Milestones |
 | :--- | :--- | :--- |
-| **Phase 1** | **Windows** | **Implemented** — Modern Avalonia Master-Detail shell (Light/Dark), Spotlight Quick Access, Drag-to-Detect window probing (including UWP unwrapping), `wardtype://` exact & regex sync, dual-device merge & conflict guard, custom fields (`{FIELD:Name}`), folders & auto-sync, standalone Password/Passphrase Generator, interactive hotkey recorder, built-in Quick PIN, single-language pack i18n (x64 & ARM64). |
+| **Phase 1** | **Windows** | **Implemented** — Modern Avalonia Master-Detail shell (Light/Dark), Spotlight Quick Access, Drag-to-Detect window probing (including UWP unwrapping), `wardtype://` exact & regex sync, dual-device merge & conflict guard, custom fields (`{FIELD:Name}`), folders & auto-sync, standalone Password/Passphrase Generator, interactive hotkey recorder, built-in Quick PIN, and single-language pack i18n (x64 & ARM64). |
 | **Phase 2** | **macOS** | **Implemented** — Native `NSWorkspace` / `NSRunningApplication` (Bundle ID, App Name, native app icon PNG & focus restoration), Accessibility API (`AXUIElement`) focused window title reading & one-click permission guidance, `CGWindowListCopyWindowInfo` Drag-to-Detect cursor probing, `CGEvent` Unicode Auto-Type with live physical-interruption abort guard, Carbon `RegisterEventHotKey` global shortcuts, `CGSession` screen-lock & sleep auto-lock, `codesign` CLI verification, and automated `.app` / `.dmg` / `.zip` releases for Apple Silicon (`macos-arm64`) & Intel (`macos-x64`). |
 | **Phase 3** | **Linux — X11 (`x64` & `arm64`)** | **Planned** — Full native X11 platform layer (`libX11` / `libXtst` window capture, Drag-to-Detect, Unicode-safe XTest injection with user-interruption guard, `XGrabKey` global shortcuts, D-Bus screen-lock/sleep monitoring), Wayland graceful fallback (`--quick-access` + ephemeral copy), and automated `AppImage` / `.tar.gz` builds for `linux-x64` & `linux-arm64`. |
 

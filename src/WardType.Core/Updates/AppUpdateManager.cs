@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -31,6 +32,8 @@ public sealed record AppReleaseInfo(
     IReadOnlyList<AppUpdateAsset> Assets,
     AppUpdateAsset? Sha256SumsAsset)
 {
+    public DateOnly? LicenseReleaseDate { get; init; }
+
     public string DisplayLabel => PublishedAt.HasValue
         ? $"v{Version}  ·  {PublishedAt.Value.ToLocalTime():yyyy-MM-dd}"
         : $"v{Version}";
@@ -48,7 +51,7 @@ public sealed record AppUpdateCheckResult(
 
 /// <summary>
 /// Zero-telemetry WardType self-updater backed by GitHub Releases API:
-/// - Reuses the user's configured HTTPS GitHub acceleration mirror with automatic direct fallback.
+/// - Fetches release metadata and digests from GitHub and verifies mirrored package downloads.
 /// - Matches the running OS, CPU architecture, and Portable vs Standalone distribution.
 /// - Enforces byte-size and SHA-256 verification (GitHub Release asset digest or SHA256SUMS.txt).
 /// - Stages safe self-replacement with rollback backup on Windows and opens verified DMG/archive on macOS.
@@ -62,6 +65,7 @@ public static class AppUpdateManager
     public static string RepositoryNotConfigured => I18n.S(
         "此构建未配置 WardType 更新仓库。", "This build has no WardType update repository configured.");
 
+    private const string ReleaseDateAssetName = "wardtype-release-date.txt";
     private const long MaxArchiveBytes = 250L * 1024 * 1024;
     private const long StandaloneExeThresholdBytes = 40L * 1024 * 1024;
 
@@ -300,55 +304,37 @@ public static class AppUpdateManager
 
     public static async Task<AppUpdateCheckResult> CheckForUpdatesAsync(
         Version currentVersion,
-        string? mirrorPrefix,
         Action<string>? onStatus,
         CancellationToken token,
         Func<string, CancellationToken, Task<string>>? customFeedFetcher = null, GitHubReleaseRepository? repository = null)
     {
         repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
         string officialUrl = repository.ReleasesApi + "?per_page=15";
-        string normalizedMirror = string.IsNullOrWhiteSpace(mirrorPrefix)
-            ? string.Empty
-            : CoreManager.NormalizeMirror(mirrorPrefix);
-
         Func<string, CancellationToken, Task<string>> fetcher = customFeedFetcher ?? FetchStringAsync;
-
-        string json;
-        bool fromMirror = false;
-
-        if (!string.IsNullOrEmpty(normalizedMirror))
+        onStatus?.Invoke(I18n.S("正在从官方 GitHub 检查 WardType 更新…", "Checking for WardType updates on GitHub…"));
+        string json = await fetcher(officialUrl, token).ConfigureAwait(false);
+        var releases = ParseReleasesJson(json, fromMirror: false, repository);
+        var latest = releases.FirstOrDefault();
+        if (latest is { } release && release.Version > currentVersion &&
+            release.Assets.FirstOrDefault(a => string.Equals(a.FileName, ReleaseDateAssetName, StringComparison.Ordinal)) is { } dateAsset)
         {
             try
             {
-                onStatus?.Invoke(I18n.S("正在通过 GitHub 加速通道检查 WardType 更新…", "Checking WardType updates via GitHub mirror…"));
-                json = await fetcher(ApplyMirror(normalizedMirror, officialUrl), token).ConfigureAwait(false);
-                fromMirror = true;
+                string dateText = await fetcher(dateAsset.DownloadUrl, token).ConfigureAwait(false);
+                if ((dateAsset.Sha256Digest == null || string.Equals(dateAsset.Sha256Digest,
+                        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(dateText))), StringComparison.OrdinalIgnoreCase)) &&
+                    DateOnly.TryParseExact(dateText.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                    releases[0] = latest = release with { LicenseReleaseDate = date };
             }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch
-            {
-                onStatus?.Invoke(I18n.S("加速通道检查失败，正在自动回退直连 GitHub…", "Mirror check failed; falling back to direct GitHub…"));
-                json = await fetcher(officialUrl, token).ConfigureAwait(false);
-                fromMirror = false;
-            }
+            catch (HttpRequestException) { }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
         }
-        else
-        {
-            onStatus?.Invoke(I18n.S("正在检查 WardType 最新版本…", "Checking for WardType updates…"));
-            json = await fetcher(officialUrl, token).ConfigureAwait(false);
-        }
-
-        var releases = ParseReleasesJson(json, fromMirror, repository);
-        var latest = releases.FirstOrDefault();
         string rid = GetCurrentRuntimeIdentifier();
         bool preferStandalone = IsCurrentRuntimeSelfContained();
         var asset = latest != null ? SelectBestAsset(latest, rid, preferStandalone) : null;
         bool hasUpdate = latest != null && latest.Version > currentVersion;
 
-        return new AppUpdateCheckResult(currentVersion, releases, latest, asset, hasUpdate, fromMirror);
+        return new AppUpdateCheckResult(currentVersion, releases, latest, asset, hasUpdate, FromMirror: false);
     }
 
     public static async Task<string> DownloadAndVerifyAsync(
@@ -363,7 +349,7 @@ public static class AppUpdateManager
         repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
         if (!IsSafeAssetFileName(asset.FileName))
             throw new CoreException(I18n.S("更新包文件名非法，已取消下载。", "Invalid update asset filename; download refused."));
-        if (!repository.AllowsDownload(asset.DownloadUrl))
+        if (release.FromMirror || !repository.AllowsDownload(asset.DownloadUrl))
             throw new CoreException(I18n.S("更新包下载地址不在官方 GitHub Release 白名单内，已拒绝下载。", "Update download URL is outside the official GitHub Releases allowlist; download refused."));
         if (asset.SizeBytes > MaxArchiveBytes)
             throw new CoreException(I18n.S("更新包体积超出安全上限，已取消下载。", "Update package exceeds safety size limit."));
@@ -377,19 +363,16 @@ public static class AppUpdateManager
         if (string.IsNullOrEmpty(expectedSha256) && release.Sha256SumsAsset != null && repository.AllowsDownload(release.Sha256SumsAsset.DownloadUrl))
         {
             onStatus?.Invoke(I18n.S("正在获取发布校验文件 SHA256SUMS.txt…", "Fetching SHA256SUMS.txt…"));
-            string sumsText = await DownloadTextWithMirrorFallbackAsync(
-                release.Sha256SumsAsset.DownloadUrl,
-                normalizedMirror,
-                token).ConfigureAwait(false);
+            string sumsText = await FetchStringAsync(release.Sha256SumsAsset.DownloadUrl, token).ConfigureAwait(false);
             var sumsMap = ParseSha256Sums(sumsText);
             sumsMap.TryGetValue(asset.FileName, out expectedSha256);
         }
 
-        if (string.IsNullOrEmpty(expectedSha256) && (!string.IsNullOrEmpty(normalizedMirror) || release.FromMirror))
+        if (string.IsNullOrEmpty(expectedSha256) || !Sha256HexRegex.IsMatch(expectedSha256))
         {
             throw new CoreException(I18n.S(
-                "未找到该更新包的 SHA-256 校验摘要，为确保安全已拒绝通过镜像下载。",
-                "SHA-256 digest is missing for this release asset; mirror download refused for safety."));
+                "未找到该更新包的官方 SHA-256 摘要，已取消更新。",
+                "No official SHA-256 digest is available for this update. Installation was canceled."));
         }
 
         Directory.CreateDirectory(updatesDirectory);
@@ -400,17 +383,15 @@ public static class AppUpdateManager
         try
         {
             onStatus?.Invoke(I18n.Format("正在下载 WardType v{0}…", "Downloading WardType v{0}…", release.Version));
-            await DownloadFileWithMirrorFallbackAsync(
+            await DownloadVerifiedFileWithMirrorFallbackAsync(
                 asset.DownloadUrl,
                 normalizedMirror,
                 archivePath,
                 asset.SizeBytes,
+                expectedSha256,
                 progress,
                 onStatus,
                 token).ConfigureAwait(false);
-
-            onStatus?.Invoke(I18n.S("下载完成，正在核验 SHA-256 完整性…", "Download complete. Verifying SHA-256 integrity…"));
-            VerifyDownloadedArchive(archivePath, asset.SizeBytes, expectedSha256);
 
             string finalArchive = Path.Combine(updatesDirectory, asset.FileName);
             File.Move(archivePath, finalArchive, overwrite: true);
@@ -434,13 +415,13 @@ public static class AppUpdateManager
         if (expectedSize > 0 && fi.Length != expectedSize)
             throw new CoreException(I18n.S("更新包字节大小与发布清单不一致，已拒绝安装。", "Downloaded file size does not match release metadata."));
 
-        if (!string.IsNullOrEmpty(expectedSha256))
-        {
-            using var fs = File.OpenRead(archivePath);
-            string actual = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
-            if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
-                throw new CoreException(I18n.S("更新包 SHA-256 摘要校验失败，文件可能已损坏或被篡改，已拒绝安装。", "SHA-256 digest verification failed. Installation aborted."));
-        }
+        if (string.IsNullOrEmpty(expectedSha256) || !Sha256HexRegex.IsMatch(expectedSha256))
+            throw new CoreException(I18n.S("缺少有效的 SHA-256 摘要。", "A valid SHA-256 digest is required."));
+
+        using var fs = File.OpenRead(archivePath);
+        string actual = Convert.ToHexString(SHA256.HashData(fs));
+        if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
+            throw new CoreException(I18n.S("更新包 SHA-256 摘要校验失败，文件可能已损坏或被篡改，已拒绝安装。", "SHA-256 digest verification failed. Installation aborted."));
     }
 
     /// <summary>
@@ -580,37 +561,32 @@ del /F /Q "%~f0" >nul 2>&1
         return await resp.Content.ReadAsStringAsync(token).ConfigureAwait(false);
     }
 
-    private static async Task<string> DownloadTextWithMirrorFallbackAsync(string officialUrl, string mirrorPrefix, CancellationToken token)
-    {
-        if (!string.IsNullOrEmpty(mirrorPrefix))
-        {
-            try
-            {
-                return await FetchStringAsync(ApplyMirror(mirrorPrefix, officialUrl), token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) { throw; }
-            catch { }
-        }
-        return await FetchStringAsync(officialUrl, token).ConfigureAwait(false);
-    }
-
-    private static async Task DownloadFileWithMirrorFallbackAsync(
+    private static async Task DownloadVerifiedFileWithMirrorFallbackAsync(
         string officialUrl,
         string mirrorPrefix,
         string destinationPath,
         long expectedSize,
+        string expectedSha256,
         IProgress<int>? progress,
         Action<string>? onStatus,
         CancellationToken token)
     {
+        async Task DownloadAndCheckAsync(string url)
+        {
+            await DownloadFileCoreAsync(url, destinationPath, expectedSize, progress, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            onStatus?.Invoke(I18n.S("下载完成，正在核验 SHA-256 完整性…", "Download complete. Verifying SHA-256 integrity…"));
+            VerifyDownloadedArchive(destinationPath, expectedSize, expectedSha256);
+        }
+
         if (!string.IsNullOrEmpty(mirrorPrefix))
         {
             try
             {
-                await DownloadFileCoreAsync(ApplyMirror(mirrorPrefix, officialUrl), destinationPath, expectedSize, progress, token).ConfigureAwait(false);
+                await DownloadAndCheckAsync(ApplyMirror(mirrorPrefix, officialUrl)).ConfigureAwait(false);
                 return;
             }
-            catch (OperationCanceledException) { throw; }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch
             {
                 onStatus?.Invoke(I18n.S("镜像下载失败，正在自动回退直连 GitHub 下载…", "Mirror download failed; falling back to direct GitHub…"));
@@ -618,7 +594,7 @@ del /F /Q "%~f0" >nul 2>&1
             }
         }
 
-        await DownloadFileCoreAsync(officialUrl, destinationPath, expectedSize, progress, token).ConfigureAwait(false);
+        await DownloadAndCheckAsync(officialUrl).ConfigureAwait(false);
     }
 
     private static async Task DownloadFileCoreAsync(

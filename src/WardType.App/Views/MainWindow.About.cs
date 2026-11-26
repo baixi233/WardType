@@ -183,7 +183,7 @@ public sealed partial class MainWindow
                 new Border { Height = 1, Background = UiPalette.BorderSubtle },
                 UiControls.SettingToggleRow(
                     I18n.S("启动时静默检查更新", "Check for Updates Silently on Startup"),
-                    I18n.S("每 24 小时最多查询一次公开 GitHub Releases（复用加速前缀、零遥测，发现新版仅在侧栏轻提示）", "Checks public GitHub Releases at most once every 24h (reuses mirror prefix, zero telemetry; sidebar badge only)"),
+                    I18n.S("每 24 小时最多直连 GitHub 查询一次公开发行记录，发现新版时在侧栏提示", "Checks official GitHub releases at most once every 24 hours and shows new versions in the sidebar"),
                     _autoCheckUpdatesToggle),
                 dataDirText
             }
@@ -279,8 +279,8 @@ public sealed partial class MainWindow
                 new TextBlock
                 {
                     Text = I18n.S(
-                        "支持通过全局 GitHub 加速前缀加速查询与下载（失败自动回退直连）。安装前强制核验文件大小与 SHA-256 摘要，Windows 自动备份旧版本并安全替换重启。",
-                        "Supports the global GitHub mirror prefix for faster checks and downloads (auto-falls back to direct). Enforces file size and SHA-256 verification before Windows atomic self-replacement or macOS DMG opening."),
+                        "直接从 GitHub 获取发行信息和 SHA-256 摘要。镜像可加速安装包下载，安装前始终核对官方摘要。",
+                        "Release information and SHA-256 checksums come directly from GitHub. Mirrors can speed up package downloads, which are always checked against the official checksum."),
                     FontSize = 12,
                     Foreground = UiPalette.InkMuted,
                     TextWrapping = TextWrapping.Wrap
@@ -444,12 +444,18 @@ public sealed partial class MainWindow
                 _downloadUpdateBtn.IsVisible = false;
             }
 
-            if (_controller.Edition.IsOutsideUpdatePeriod(latest.PublishedAt))
+            if (_controller.Edition.IsOutsideUpdatePeriod(latest.LicenseReleaseDate))
                 _aboutUpdateStatusDetail.Text += "\n" + I18n.S(
                     "此版本超出当前 Pro 更新期，升级后将以 Free 模式运行。",
                     "This release is outside your Pro update period and will run in Free mode.",
                     "此版本超出目前 Pro 更新期，升級後將以 Free 模式執行。",
                     "このリリースは Pro の更新期間外のため、更新後は Free モードで動作します。");
+            else if (_controller.IsProActive && !latest.LicenseReleaseDate.HasValue)
+                _aboutUpdateStatusDetail.Text += "\n" + I18n.S(
+                    "无法确认新版本是否在当前 Pro 更新期内。",
+                    "Could not confirm whether this release is covered by your Pro license.",
+                    "無法確認新版是否在目前 Pro 更新期內。",
+                    "このリリースが現在の Pro 更新期間内か確認できません。");
 
             _aboutUpdateBanner.Background = UiPalette.AccentSoftBg;
             _aboutUpdateBanner.BorderBrush = UiPalette.AccentSoftBorder;
@@ -640,6 +646,7 @@ public sealed partial class MainWindow
                     Preferences.UpdatesDirectory);
 
                 _footerStatusText.Text = I18n.S("校验通过，正在自动替换并重启 WardType…", "Verified! Applying update and restarting WardType…");
+                await _controller.PrepareForExitAsync();
                 RequestRealExit();
                 _controller.Dispose();
                 AppUpdateManager.LaunchWindowsUpdaterScript(scriptPath);

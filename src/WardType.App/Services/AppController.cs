@@ -52,6 +52,7 @@ public sealed class AppController : IDisposable
     private bool _disposed;
     private bool _hotkeyAvailable;
     private long _vaultDataVersion;
+    private long _vaultLockGeneration;
     private string _lastStatusMessage = string.Empty;
     private AppUpdateCheckResult? _latestUpdateCheck;
 
@@ -134,8 +135,7 @@ public sealed class AppController : IDisposable
         Platform.SessionMonitor.SessionLockedOrSuspended += () =>
             Dispatcher.UIThread.Post(() =>
             {
-                if (IsUnlocked)
-                    LockVault(I18n.S("系统锁屏或挂起，保管库已自动锁定。", "System locked or suspended; vault locked automatically."));
+                LockVault(I18n.S("系统锁屏或挂起，保管库已自动锁定。", "System locked or suspended; vault locked automatically."));
             });
 
         _idleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -161,9 +161,7 @@ public sealed class AppController : IDisposable
         if (_customVaultFactory != null)
             return _customVaultFactory(profile, _cliPath);
 
-        return new BitwardenCliVault(
-            _cliPath,
-            Preferences.GetAccountVaultDirectory(profile.Id, _dataDirectory));
+        return new BitwardenCliVault(_cliPath, Preferences.GetAccountVaultDirectory(profile.Id, _dataDirectory));
     }
 
     private AccountSession CreateSession(AccountProfile profile, IVault? vault = null) =>
@@ -341,21 +339,25 @@ public sealed class AppController : IDisposable
     {
         var session = FindAccount(accountId);
         if (session == null) return;
-        await LogoutAccountAsync(accountId);
+        if (!await LogoutAccountAsync(accountId))
+            return;
+
+        string accountDir = Preferences.GetAccountDirectory(session.Id, _dataDirectory);
+        try { Directory.Delete(accountDir, recursive: true); }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ReportStatus(I18n.S("无法删除保管库的本地数据，请关闭占用文件的程序后重试。",
+                "Could not remove the vault's local data. Close any program using those files and try again."));
+            return;
+        }
 
         _accounts.Remove(session);
         Preferences.Accounts.RemoveAll(a => string.Equals(a.Id, session.Id, StringComparison.OrdinalIgnoreCase));
         Preferences.Normalize();
         Preferences.Save();
 
-        string accountDir = Preferences.GetAccountDirectory(session.Id, _dataDirectory);
         session.Dispose();
-        TryDeleteDirectory(accountDir);
-
-        if (Preferences.Accounts.Count == 0)
-            QuickUnlock.ClearAll();
-        else
-            QuickUnlock.TryPruneAccount(session.Id);
 
         if (_accounts.Count == 0 && Preferences.Accounts.Count > 0)
         {
@@ -509,7 +511,6 @@ public sealed class AppController : IDisposable
         {
             var result = await AppUpdateManager.CheckForUpdatesAsync(
                 AppUpdateManager.GetCurrentVersion(),
-                Preferences.GitHubMirror,
                 silent ? null : msg => Dispatcher.UIThread.Post(() => ReportStatus(msg)),
                 externalToken);
 
@@ -670,7 +671,7 @@ public sealed class AppController : IDisposable
             {
                 acc.Status = await acc.Vault.StatusAsync(token);
                 acc.LastError = null;
-            }, silentStatus: true));
+            }, silentStatus: true, countsAsActivity: false));
 
             if (SignedInAccountCount == 0)
             {
@@ -852,6 +853,7 @@ public sealed class AppController : IDisposable
     public async Task<bool> UnlockWithPinAsync(string pin)
     {
         if (_disposed) return false;
+        long lockGeneration = Volatile.Read(ref _vaultLockGeneration);
         TouchActivity();
 
         IReadOnlyDictionary<string, string> sessionMap;
@@ -866,13 +868,13 @@ public sealed class AppController : IDisposable
             return false;
         }
 
-        var targets = new List<(AccountSession Session, string SessionKey)>();
+        var targets = new List<(AccountSession Session, string SessionKey, CancellationToken Token)>();
         foreach (var acc in _accounts)
         {
             if (acc.IsUnlocked) continue;
             if (sessionMap.TryGetValue(acc.Id, out var key) && !string.IsNullOrWhiteSpace(key))
             {
-                targets.Add((acc, key));
+                targets.Add((acc, key, acc.LifetimeToken));
             }
         }
 
@@ -903,12 +905,18 @@ public sealed class AppController : IDisposable
                 acc.IsBusy = true;
                 try
                 {
-                    var token = acc.LifetimeToken;
+                    var token = pair.Token;
+                    token.ThrowIfCancellationRequested();
                     await acc.Vault.UnlockWithSessionAsync(pair.SessionKey, token);
+                    token.ThrowIfCancellationRequested();
                     acc.Status = VaultStatus.SignedIn;
                     acc.LastError = null;
                     await ReloadAccountEntriesCoreAsync(acc, token, emitEvents: false);
                     Interlocked.Increment(ref unlockedNow);
+                }
+                catch (OperationCanceledException) when (pair.Token.IsCancellationRequested)
+                {
+                    acc.Lock();
                 }
                 catch (Exception ex)
                 {
@@ -929,6 +937,9 @@ public sealed class AppController : IDisposable
 
             RebuildAggregatedSnapshots(bumpVersion: true);
             VaultDataReloaded?.Invoke();
+
+            if (lockGeneration != Volatile.Read(ref _vaultLockGeneration))
+                return false;
 
             if (unlockedNow > 0)
             {
@@ -985,9 +996,14 @@ public sealed class AppController : IDisposable
 
     public void ClearQuickPin()
     {
-        QuickUnlock.ClearPin();
+        if (!QuickUnlock.TryClearPin())
+            ReportStatus(PinCleanupError);
         StateChanged?.Invoke();
     }
+
+    private static string PinCleanupError =>
+        I18n.S("无法清除本机快捷 PIN 文件，请检查数据目录的写入权限后重试。",
+            "Could not clear the local Quick PIN file. Check write permissions for the data directory and try again.");
 
     private bool TryAutoRefreshQuickPinWithUnlockedSessions()
     {
@@ -1014,6 +1030,7 @@ public sealed class AppController : IDisposable
         if (session == null || !session.IsUnlocked) return;
 
         session.Lock();
+        _ = ClipboardGuard.ScrubImmediatelyAsync();
         RebuildAggregatedSnapshots(bumpVersion: true);
         ReportStatus(reason ?? I18n.Format("保管库「{0}」已锁定。", "Vault '{0}' locked.", session.DisplayLabel));
         VaultDataReloaded?.Invoke();
@@ -1022,11 +1039,13 @@ public sealed class AppController : IDisposable
         StateChanged?.Invoke();
     }
 
-    public void LockVault(string? reason = null, IClipboard? clipboardToScrub = null)
+    public void LockVault(string? reason = null)
     {
-        if (!IsUnlocked && AccountStatus != VaultStatus.SignedIn)
+        _ = ClipboardGuard.ScrubImmediatelyAsync();
+        if (!IsUnlocked && !IsBusy && AccountStatus != VaultStatus.SignedIn)
             return;
 
+        Interlocked.Increment(ref _vaultLockGeneration);
         reason ??= I18n.S("保管库已锁定。", "Vault locked.");
         QuickUnlock.WipeMemoryCache();
         foreach (var acc in _accounts)
@@ -1034,9 +1053,6 @@ public sealed class AppController : IDisposable
             acc.Lock();
         }
         RebuildAggregatedSnapshots(bumpVersion: true);
-
-        if (clipboardToScrub != null)
-            _ = ClipboardGuard.ScrubImmediatelyAsync(clipboardToScrub);
 
         ReportStatus(reason);
         VaultLocked?.Invoke();
@@ -1046,21 +1062,26 @@ public sealed class AppController : IDisposable
 
     public Task LogoutAsync() => PrimaryAccount != null ? LogoutAccountAsync(PrimaryAccount.Id) : Task.CompletedTask;
 
-    public async Task LogoutAccountAsync(string accountId)
+    public async Task<bool> LogoutAccountAsync(string accountId)
     {
         var session = ResolveAccountOrPrimary(accountId);
-        if (session == null) return;
+        if (session == null || session.IsBusy) return false;
+        bool signedOut = false;
         session.Lock();
+        _ = ClipboardGuard.ScrubImmediatelyAsync();
         RebuildAggregatedSnapshots(bumpVersion: true);
         if (!IsUnlocked) VaultLocked?.Invoke();
         StateChanged?.Invoke();
 
         await RunForAccountAsync(session, async token =>
         {
-            if (session.Status == VaultStatus.SignedIn && (!string.IsNullOrEmpty(_cliPath) || _customVaultFactory != null || session.Vault is not BitwardenCliVault))
-            {
-                try { await session.Vault.LogoutAsync(token); } catch { }
-            }
+            bool hadPin = QuickUnlock.HasPinConfigured;
+            bool isOnlyProfile = Preferences.Accounts.Count <= 1;
+            if (!(isOnlyProfile ? QuickUnlock.TryClearPin() : QuickUnlock.TryRemoveAccountEnrollment(session.Id)))
+                throw new VaultException(PinCleanupError);
+
+            if (session.Status == VaultStatus.SignedIn)
+                await session.Vault.LogoutAsync(token);
             session.Status = VaultStatus.SignedOut;
             session.LastError = null;
             session.Entries.Clear();
@@ -1077,22 +1098,17 @@ public sealed class AppController : IDisposable
             foreach (var k in keysToRemove) Preferences.Bindings.Remove(k);
             Preferences.Save();
 
-            bool hasSuspendedAccounts = Preferences.Accounts.Count > _accounts.Count;
-            if (SignedInAccountCount == 0 && !hasSuspendedAccounts)
-            {
-                QuickUnlock.ClearAll();
-            }
-            else
-            {
-                QuickUnlock.TryPruneAccount(session.Id);
-            }
-
             RebuildAggregatedSnapshots(bumpVersion: true);
             VaultDataReloaded?.Invoke();
-            ReportStatus(HasMultipleAccounts || hasSuspendedAccounts
+            string message = !isOnlyProfile
                 ? I18n.Format("「{0}」已退出登录并清除本机账号凭据。", "Signed out of '{0}' and cleared its saved credentials.", session.DisplayLabel)
-                : I18n.S("已退出登录并清除本机账号凭据与快捷 PIN。", "Signed out and cleared saved local credentials and Quick PIN."));
+                : I18n.S("已退出登录并清除本机账号凭据与快捷 PIN。", "Signed out and cleared saved local credentials and Quick PIN.");
+            if (!isOnlyProfile && hadPin && !QuickUnlock.HasPinConfigured)
+                message += " " + I18n.S("请为其余账号重新设置快捷 PIN。", "Set up Quick PIN again for the remaining accounts.");
+            ReportStatus(message);
+            signedOut = true;
         });
+        return signedOut;
     }
 
     public async Task ResetApplicationAsync(bool deleteDownloadedCores)
@@ -1103,6 +1119,11 @@ public sealed class AppController : IDisposable
 
         try
         {
+            if (!QuickUnlock.TryClearPin())
+            {
+                ReportStatus(PinCleanupError);
+                return;
+            }
             foreach (var acc in _accounts)
             {
                 if (acc.Status == VaultStatus.SignedIn && !string.IsNullOrEmpty(_cliPath))
@@ -1114,8 +1135,6 @@ public sealed class AppController : IDisposable
                 acc.Dispose();
             }
             _accounts.Clear();
-
-            QuickUnlock.ClearAll();
 
             if (StartupAndElevationService.IsSupported)
             {
@@ -1209,7 +1228,7 @@ public sealed class AppController : IDisposable
         }, silentStatus: true, onError: _ =>
         {
             lock (failedLabels) failedLabels.Add(acc.DisplayLabel);
-        }));
+        }, countsAsActivity: !silentStatus));
 
         RebuildAggregatedSnapshots(bumpVersion: true);
         _syncWatch.Restart();
@@ -1518,14 +1537,16 @@ public sealed class AppController : IDisposable
         AccountSession session,
         Func<CancellationToken, Task> action,
         bool silentStatus = false,
-        Action<Exception>? onError = null)
+        Action<Exception>? onError = null,
+        bool countsAsActivity = true)
     {
         if (_disposed) return;
         if (!await session.OperationLock.WaitAsync(0))
             return;
 
         session.IsBusy = true;
-        TouchActivity();
+        if (countsAsActivity)
+            TouchActivity();
         if (!silentStatus) ReportStatus(I18n.S("处理中…", "Working…"));
         StateChanged?.Invoke();
 
@@ -1686,6 +1707,12 @@ public sealed class AppController : IDisposable
             _syncWatch.Restart();
             VaultDataReloaded?.Invoke();
         }
+    }
+
+    internal async Task PrepareForExitAsync()
+    {
+        try { await ClipboardGuard.ClearForShutdownAsync().WaitAsync(TimeSpan.FromSeconds(2)); }
+        catch (TimeoutException) { }
     }
 
     public void Dispose()

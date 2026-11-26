@@ -114,8 +114,10 @@ public partial class App : Application
             _controller.StateChanged += SyncTrayLockAvailability;
 
         var exitItem = new NativeMenuItem();
-        exitItem.Click += (_, _) =>
+        exitItem.Click += async (_, _) =>
         {
+            if (_controller != null)
+                await _controller.PrepareForExitAsync();
             _mainWindow?.RequestRealExit();
             _controller?.Dispose();
             desktop.Shutdown();

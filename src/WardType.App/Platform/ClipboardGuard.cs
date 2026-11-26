@@ -8,72 +8,72 @@ namespace WardType.App.Platform;
 /// </summary>
 public sealed class ClipboardGuard : IDisposable
 {
+    private readonly SemaphoreSlim _gate = new(1, 1);
     private CancellationTokenSource? _clearCts;
-    private string? _lastCopiedSecret;
+    private (IClipboard Clipboard, string Secret)? _lastCopy;
+    private bool _stopping;
 
     public async Task CopyEphemeralAsync(IClipboard? clipboard, string text, int clearAfterSeconds)
     {
         if (clipboard == null || string.IsNullOrEmpty(text))
             return;
 
-        CancelPendingClear();
-        _lastCopiedSecret = text;
-        await clipboard.SetTextAsync(text);
-
-        if (clearAfterSeconds <= 0)
-            return;
-
-        var cts = new CancellationTokenSource();
-        CancellationToken token = cts.Token;
-        _clearCts = cts;
-        string snapshot = text;
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(TimeSpan.FromSeconds(clearAfterSeconds), token);
-                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
-                {
-                    if (token.IsCancellationRequested) return;
-                    try
-                    {
-                        string? current = await clipboard.GetTextAsync();
-                        if (!token.IsCancellationRequested && string.Equals(current, snapshot, StringComparison.Ordinal))
-                        {
-                            await clipboard.SetTextAsync(string.Empty);
-                        }
-                    }
-                    catch { }
-                });
-            }
-            catch (OperationCanceledException) { }
-        });
-    }
-
-    public async Task ScrubImmediatelyAsync(IClipboard? clipboard)
-    {
-        string? tracked = _lastCopiedSecret;
-        CancelPendingClear();
-        if (clipboard == null || string.IsNullOrEmpty(tracked))
-            return;
-
+        await _gate.WaitAsync();
         try
         {
-            string? current = await clipboard.GetTextAsync();
-            if (string.Equals(current, tracked, StringComparison.Ordinal))
+            if (_stopping) return;
+            await clipboard.SetTextAsync(text);
+            CancelPendingClear();
+            _lastCopy = (clipboard, text);
+            if (clearAfterSeconds > 0)
             {
-                await clipboard.SetTextAsync(string.Empty);
+                _clearCts = new CancellationTokenSource();
+                _ = ClearAfterDelayAsync(clearAfterSeconds, _clearCts.Token);
             }
         }
-        catch { }
+        finally { _gate.Release(); }
+    }
+
+    private async Task ClearAfterDelayAsync(int seconds, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(seconds), token);
+            await ScrubAsync(token);
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    public Task ScrubImmediatelyAsync() => ScrubAsync(CancellationToken.None);
+
+    public Task ClearForShutdownAsync()
+    {
+        _stopping = true;
+        return ScrubImmediatelyAsync();
+    }
+
+    private async Task ScrubAsync(CancellationToken token)
+    {
+        await _gate.WaitAsync(token);
+        try
+        {
+            if (_lastCopy is not { } tracked) return;
+            string? current = await tracked.Clipboard.GetTextAsync();
+            if (string.Equals(current, tracked.Secret, StringComparison.Ordinal))
+                await tracked.Clipboard.SetTextAsync(string.Empty);
+            _lastCopy = null;
+            CancelPendingClear();
+        }
+        catch
+        {
+            // Keep the captured clipboard so a later lock or exit can retry.
+        }
+        finally { _gate.Release(); }
     }
 
     private void CancelPendingClear()
     {
-        _lastCopiedSecret = null;
-        var prior = _clearCts;
-        _clearCts = null;
+        var prior = Interlocked.Exchange(ref _clearCts, null);
         if (prior != null)
         {
             prior.Cancel();
@@ -81,5 +81,10 @@ public sealed class ClipboardGuard : IDisposable
         }
     }
 
-    public void Dispose() => CancelPendingClear();
+    public void Dispose()
+    {
+        _stopping = true;
+        _lastCopy = null;
+        CancelPendingClear();
+    }
 }

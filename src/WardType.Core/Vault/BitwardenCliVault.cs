@@ -12,10 +12,7 @@ namespace WardType.Core.Vault;
 
 /// <summary>
 /// Bitwarden CLI vault adapter with:
-/// 1. Runs CLI commands in individual processes.
-/// 2. Lossless JSON round-tripping (preserves all Bitwarden fields, custom fields, website URIs & match types).
-/// 3. Desktop URI rules stored as match=5 (Never) in login.uris.
-/// 4. Dual-device optimistic concurrency check & safe desktop rule diff merging.
+/// One-shot CLI processes, lossless vault JSON updates, and concurrency checks for desktop rules.
 /// </summary>
 public sealed class BitwardenCliVault : IVault
 {
@@ -272,6 +269,7 @@ public sealed class BitwardenCliVault : IVault
         ValidateSessionFormat(key);
         token.ThrowIfCancellationRequested();
         Interlocked.Exchange(ref _sessionKey, key);
+
     }
 
     public async Task UnlockWithSessionAsync(string sessionKey, CancellationToken token)
@@ -293,6 +291,7 @@ public sealed class BitwardenCliVault : IVault
                 throw new VaultException(I18n.S("快捷解锁会话已失效，请使用主密码重新解锁。", "Quick unlock session expired. Please unlock with your master password."));
         }
 
+        token.ThrowIfCancellationRequested();
         Interlocked.Exchange(ref _sessionKey, sessionKey);
     }
 
@@ -567,7 +566,7 @@ public sealed class BitwardenCliVault : IVault
 
     private async Task<JsonObject> PersistItemObjectAsync(string? id, JsonObject item, string key, CancellationToken token)
     {
-        // CLI input: base64-encoded UTF-8 JSON on stdin
+        // Bitwarden accepts base64-encoded UTF-8 JSON on stdin.
         byte[] utf8 = Encoding.UTF8.GetBytes(item.ToJsonString());
         string encoded;
         try
@@ -760,6 +759,7 @@ public sealed class BitwardenCliVault : IVault
         string? standardInput = null,
         IReadOnlyDictionary<string, string>? extraEnv = null)
     {
+        token.ThrowIfCancellationRequested();
         EnsureCliAvailable();
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);

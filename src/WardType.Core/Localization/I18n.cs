@@ -1030,14 +1030,14 @@ public static class I18n
             "Lightweight, zero-telemetry desktop client and Auto-Type companion for Bitwarden and Vaultwarden.",
             "Bitwarden / Vaultwarden 向けの軽量・ゼロテレメトリなデスクトップクライアント＆ 自動入力ツール。");
         Seed("启动时静默检查更新", "Check for Updates Silently on Startup", "起動時にバックグラウンドで更新を確認");
-        Seed("每 24 小时最多查询一次公开 GitHub Releases（复用加速前缀、零遥测，发现新版仅在侧栏轻提示）",
-            "Checks public GitHub Releases at most once every 24h (reuses mirror prefix, zero telemetry; sidebar badge only)",
-            "24 時間に最大 1 回公開 GitHub Releases を確認します（ミラー設定を共用・ゼロテレメトリ・サイドバー通知のみ）");
+        Seed("每 24 小时最多直连 GitHub 查询一次公开发行记录，发现新版时在侧栏提示",
+            "Checks official GitHub releases at most once every 24 hours and shows new versions in the sidebar",
+            "公式 GitHub リリースを 24 時間に最大 1 回確認し、新版をサイドバーに表示します");
         Seed("便携数据目录：{0}", "Portable Data Directory: {0}", "ポータブルデータフォルダ: {0}");
         Seed("软件更新（SHA-256 完整性校验）", "Software Update (SHA-256 Verified)", "ソフトウェア更新（SHA-256 検証付き）");
-        Seed("支持通过全局 GitHub 加速前缀加速查询与下载（失败自动回退直连）。安装前强制核验文件大小与 SHA-256 摘要，Windows 自动备份旧版本并安全替换重启。",
-            "Supports the global GitHub mirror prefix for faster checks and downloads (auto-falls back to direct). Enforces file size and SHA-256 verification before Windows atomic self-replacement or macOS DMG opening.",
-            "グローバル GitHub ミラー設定で高速に確認・ダウンロード可能（失敗時は直接接続へ切替）。SHA-256 とサイズを検証後、Windows は安全に自動置換・再起動します。");
+        Seed("直接从 GitHub 获取发行信息和 SHA-256 摘要。镜像可加速安装包下载，安装前始终核对官方摘要。",
+            "Release information and SHA-256 checksums come directly from GitHub. Mirrors can speed up package downloads, which are always checked against the official checksum.",
+            "リリース情報と SHA-256 チェックサムは GitHub から直接取得します。ミラーはダウンロードの高速化に使用でき、インストール前には公式チェックサムを必ず検証します。");
         Seed("Auto-Type 行为、服务器与网络", "Auto-Type Behavior, Server & Network", "自動入力の動作・サーバー・ネットワーク");
         Seed("GitHub HTTPS 加速前缀（可选，全局应用于核心下载与软件更新）",
             "GitHub HTTPS Mirror Prefix (Optional, shared by Core CLI & App Updates)",
@@ -1145,7 +1145,6 @@ public static class I18n
         Seed("切换主密码", "Master Password", "マスターパスワードへ");
         Seed("加速查询失败（{0}）；回退直连也失败（{1}）。", "Mirror failed ({0}); fallback direct connection also failed ({1}).", "ミラー経由の取得に失敗 ({0}) し、直接接続への切替も失敗しました ({1})。");
         Seed("加速查询失败，正在自动回退直连 GitHub…", "Mirror query failed, falling back to direct GitHub…", "ミラー経由の確認に失敗しました。GitHub 直接接続へ切り替えています…");
-        Seed("加速通道检查失败，正在自动回退直连 GitHub…", "Mirror check failed; falling back to direct GitHub…", "ミラー経由の更新確認に失敗しました。GitHub 直接接続へ切り替えています…");
         Seed("匹配值 / 正则表达式", "Match Value / Regex Pattern", "一致値 / 正規表現パターン");
         Seed("匹配字段", "Target Field", "対象フィールド");
         Seed("匹配方式", "Match Mode", "一致モード");
@@ -1254,7 +1253,7 @@ public static class I18n
         Seed("更新失败：{0}", "Update failed: {0}", "更新に失敗しました: {0}");
         Seed("服务器地址 (HTTPS)", "Server URL (HTTPS)", "サーバー URL (HTTPS)");
         Seed("服务器地址不能为空。", "Server URL cannot be empty.", "サーバー URL を入力してください。");
-        Seed("未找到该更新包的 SHA-256 校验摘要，为确保安全已拒绝通过镜像下载。", "SHA-256 digest is missing for this release asset; mirror download refused for safety.", "SHA-256 ダイジェストが見つからないため、安全のためミラーからのダウンロードを中止しました。");
+        Seed("未找到该更新包的官方 SHA-256 摘要，已取消更新。", "No official SHA-256 digest is available for this update. Installation was canceled.", "公式 SHA-256 チェックサムが取得できないため、更新を中止しました。");
         Seed("未找到附带 SHA-256 摘要的当前平台稳定版 CLI。", "No stable CLI release with SHA-256 digest was found for this platform.", "このプラットフォーム向けの SHA-256 付き安定版 CLI が見つかりませんでした。");
         Seed("未捕获到外部应用窗口（可重试拖动，或直接在下方输入）。", "No external window captured (drag again or enter manually below).", "外部アプリウィンドウを取得できませんでした（再度ドラッグするか下に入力してください）。");
         Seed("未检测到可填充的外部目标窗口（请先激活要输入的软件窗口再按快捷键）。", "No external target window detected. Focus the target application window before pressing the shortcut.", "対象ウィンドウが検出されませんでした。入力先のアプリ画面をアクティブにしてからショートカットを押してください。");
@@ -1293,12 +1292,11 @@ public static class I18n
         Seed("正在同步最新条目并合并桌面规则…", "Syncing latest item and merging desktop rules…", "最新データを同期してデスクトップルールをマージ中…");
         Seed("正在录制「{0}」：请直接按下新组合键（支持 Ctrl / Alt / Shift / Win + 字母、数字、空格、回车或功能键；按 Esc 取消）。", "Recording '{0}': press a new key combination now (Ctrl / Alt / Shift / Win + key; press Esc to cancel).", "「{0}」を録音中: 新しいキーの組み合わせを押してください（Esc でキャンセル）。");
         Seed("正在探测… 将指针移到目标应用窗口上松开鼠标！", "Detecting… Move cursor over target window and release!", "検出中… 対象アプリウィンドウ上へ移動してマウスを離してください！");
-        Seed("正在检查 WardType 最新版本…", "Checking for WardType updates…", "WardType の最新バージョンを確認中…");
+        Seed("正在从官方 GitHub 检查 WardType 更新…", "Checking for WardType updates on GitHub…", "公式 GitHub で WardType の更新を確認中…");
         Seed("正在直连 GitHub 查询 CLI 版本…", "Querying CLI releases directly from GitHub…", "GitHub から直接 CLI バージョン一覧を取得中…");
         Seed("正在获取发布校验文件 SHA256SUMS.txt…", "Fetching SHA256SUMS.txt…", "チェックサムファイル SHA256SUMS.txt を取得中…");
         Seed("正在退出账号…", "Signing out…", "サインアウト中…");
         Seed("正在通过 GitHub 加速地址查询 CLI 版本…", "Querying CLI releases via GitHub mirror…", "GitHub ミラー経由で CLI バージョン一覧を取得中…");
-        Seed("正在通过 GitHub 加速通道检查 WardType 更新…", "Checking WardType updates via GitHub mirror…", "GitHub ミラー経由で WardType の更新を確認中…");
         Seed("正在配置服务器并向 Bitwarden CLI 验证凭据…", "Configuring server and verifying credentials with Bitwarden CLI…", "サーバーを設定し Bitwarden CLI で認証中…");
         Seed("没有匹配的登录条目。", "No matching login items found.", "一致するログイン項目がありません。");
         Seed("浏览器 EXE 不参与应用匹配", "Browser EXE Ignored", "ブラウザ EXE は除外");

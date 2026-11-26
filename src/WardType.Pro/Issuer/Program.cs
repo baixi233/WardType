@@ -5,6 +5,15 @@ using WardType.Pro.Licensing;
 
 try
 {
+    if (args is ["validate-build"])
+    {
+        if (OfflineLicenseVerifier.FromBuild() != null)
+            return 0;
+
+        Console.Error.WriteLine("Expected a valid WardType P-256 public key and UTC release date.");
+        return 1;
+    }
+
     if (args is ["public-key", var privatePem])
     {
         using var signer = ReadSigningKey(privatePem);

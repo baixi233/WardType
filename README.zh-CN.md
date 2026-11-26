@@ -45,8 +45,8 @@
 - **📋 自定义字段 (`{FIELD:字段名}`)、文件夹筛选与后台自动同步**
   - 主界面详情页直接展示、显隐切换、一键复制并编辑 Bitwarden 自定义字段；桌面规则序列支持 `{FIELD:字段名}` 占位符自动键入（适配企业 ERP/VPN 租户编码或二级口令）。
   - 支持按 **全部 / ★ 收藏 / 已绑规则** 以及 Bitwarden **文件夹** 筛选条目，支持解锁后每隔 15/30/60 分钟无感后台定时自动同步。
-- **🚀 Bitwarden CLI 集成**
-  - WardType 通过官方 Bitwarden CLI 访问保管库，并在锁定时关闭本地会话。
+- **独立的 Bitwarden CLI 调用**
+  - 保管库操作通过单次 Bitwarden CLI 进程执行，锁定时取消正在进行的操作。
 - **🔐 跨平台内置快捷 PIN 与严格解锁保护**
   - 支持软件内置快捷 PIN（`PBKDF2-SHA256` 210,000 次迭代 + `AES-256-GCM` 加密，仅限半角字母数字，连续输错 3 次自动擦除）与主密码解锁；不依赖系统级生物识别 API，跨平台体验完全一致，唤起快捷填充面板时可直接内联解锁，不丢失原目标窗口焦点。本机加密保存的账号信息仅记住服务器与账号标识，绝不持久化主密码绕过解锁验证。
 - **🛡️ 现代桌面框架兼容与输入安全防线**
@@ -56,7 +56,7 @@
   - 全应用基于 **Semi.Avalonia** 统一视觉体系，支持顶部快捷切换 **跟随系统 / 浅色 / 深色** 主题，内置 30 秒实时倒计时的 RFC 6238 TOTP / Steam Guard 动态验证码看板、独立**密码与随机短语 (Passphrase) 生成器**、Windows 开机静默托盘自启、单实例二次点击唤醒与脱敏诊断报告导出。
   - 应用内支持配置 GitHub HTTPS 加速前缀（失败自动回退直连），一键下载、切换官方 `bw` 核心，强制校验压缩包字节大小、SHA-256 摘要及 Windows `Bitwarden Inc.` Authenticode 数字签名。
 - **⬆️ 内置软件自更新与多版本更新日志（关于与更新）**
-  - 直接查询公开 GitHub Releases（支持可选启动静默检查，每 24 小时最多一次、零遥测，发现新版仅在侧栏展示轻提示徽章），与「核心管理」共用同一份全局 GitHub HTTPS 加速前缀（归属「偏好设置」，并在核心管理与关于页支持原地一键配置，失败自动回退直连）。
+  - 直连官方 GitHub Releases 查询，可选启动时静默检查，每 24 小时最多一次。配置加速前缀后可加速安装包下载。
   - 安装前强制核验文件字节大小与 SHA-256 摘要（支持 `SHA256SUMS.txt` 与 GitHub 官方 digest）；Windows 端自动备份旧版执行原子替换并重启（失败自动回滚），macOS 端自动在 Finder 中打开已校验的 `.dmg`/`.zip` 安装包，并内置多版本格式化 Markdown 更新日志浏览器。
 - **🌐 可扩展单语言包国际化 (`WardTypeData/locales/*.json`)**
   - 默认自动跟随当前系统语言（`auto`），内置 **简体中文 (`zh-CN`)**、**繁體中文 (`zh-TW`)**、**English (`en-US`)** 与 **日本語 (`ja-JP`)** 四套常用单语言包，可在偏好设置中即时热切换（主窗口、弹窗与系统托盘菜单无需重启立即刷新）。
@@ -141,11 +141,11 @@ flowchart LR
 
     UI --> Core
     UI --> OS
-    Vault -->|"单次 CLI 命令"| BW["Official Bitwarden CLI"]
+    Vault -->|"单次 bw CLI 调用"| BW["Official Bitwarden CLI"]
 ```
 
 ### 安全边界说明（详见 [SECURITY.md](SECURITY.md)）
-- **默认零主密码持久化**：主密码仅通过清洗后的环境变量传递给本地官方 Bitwarden CLI 换取内存解锁会话密钥，默认绝不写入磁盘；进程锁定、系统锁屏、睡眠挂起或闲置超时会清除本地 CLI 会话。
+- **默认零主密码持久化**：主密码仅通过清洗后的环境变量传递给本地官方 Bitwarden CLI 换取内存解锁会话密钥，默认绝不写入磁盘。主动锁定、系统锁屏、睡眠或闲置超时会清除会话并取消正在执行的保管库操作。
 - **填充焦点复核与中断保护**：快捷填充流程严格遵循 **「捕获 → 查找 → 确认 → 复核输入」** 四步闭环。切回原窗口后再次核验顶层窗口句柄、所属进程与线程及控件焦点；输入过程中实时监测物理鼠标按键与键盘修饰键/`Esc` 键，目标切换或人为干预时立即中止。
 - **供应链多重校验**：核心管理器从 GitHub Releases（或用户配置的 HTTPS 镜像加速站）获取 `bw` 发行包时，严格核验 ZIP 文件字节长度与 SHA-256 哈希；经镜像渠道取得元数据时，安装前额外调用系统原生代码签名校验（Windows Authenticode 与 macOS `codesign` 核验 `Bitwarden Inc.` 官方发布者），并在启用时复核二进制报告版本号。
 - **统一绿色便携 `WardTypeData/` 数据目录**：所有本地运行数据（`WardTypeData/settings.json`、`WardTypeData/credentials.bin`、`WardTypeData/quick-pin.bin`、`WardTypeData/core/*/bw[.exe]`、`WardTypeData/vault/data.json`、`WardTypeData/updates/` 以及可选的 `WardTypeData/locales/`）统一收敛在单个 `WardTypeData/` 目录内（Windows/便携模式位于程序同级 `WardTypeData/`，macOS `.app` 应用包模式位于 `~/Library/Application Support/WardType/WardTypeData` 以保持签名包只读完整），且内部核心路径自动保存为相对路径——日后备份或迁移目录只需整体复制 `WardTypeData/` 文件夹即可。
@@ -235,6 +235,8 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 
 第一条命令的输出用于设置 `WardTypeProPublicKey`，第二条命令生成的 `.lic` 交给申请人。
 
+通过 GitHub 标签发行前，在仓库的 Actions 变量中设置 `WARDTYPE_PRO_PUBLIC_KEY`。流水线会验证公钥，从标签提取固定的 UTC 日期，并把同一天发布为 `wardtype-release-date.txt`，供更新器判断 Pro 更新资格。
+
 ### 目录结构
 
 ```text
@@ -260,7 +262,7 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 
 | 阶段 | 平台范围 | 状态与验收重点 |
 | :--- | :--- | :--- |
-| **Phase 1** | **Windows** | **已实现** — 完整支持现代 Avalonia 主从界面（深浅主题）、Spotlight 快捷填充、按住拖动窗口探测（含 UWP 穿透）、`wardtype://` 精确与正则规则同步、双设备并发合并与冲突保护、自定义字段（`{FIELD:字段名}`）、文件夹筛选与自动同步、独立密码/短语生成器、自定义热键录制、内置快捷 PIN 解锁、单语言包 i18n （x64 与 ARM64）。 |
+| **Phase 1** | **Windows** | **已实现** — 完整支持现代 Avalonia 主从界面（深浅主题）、Spotlight 快捷填充、按住拖动窗口探测（含 UWP 穿透）、`wardtype://` 精确与正则规则同步、双设备并发合并与冲突保护、自定义字段（`{FIELD:字段名}`）、文件夹筛选与自动同步、独立密码/短语生成器、自定义热键录制、内置快捷 PIN 解锁与单语言包 i18n（x64 与 ARM64）。 |
 | **Phase 2** | **macOS** | **已实现** — 原生集成 `NSWorkspace` / `NSRunningApplication`（Bundle ID、应用名、原生应用图标 PNG 与窗口焦点恢复）、Accessibility API（`AXUIElement` 焦点窗口标题读取与一键授权引导）、`CGWindowListCopyWindowInfo` 按住拖动探测、`CGEvent` Unicode 自动填充与物理键鼠干预实时中止、Carbon `RegisterEventHotKey` 全局热键、`CGSession` 锁屏/休眠自动锁定、`codesign` 核心签名校验，以及 Apple Silicon (`macos-arm64`) & Intel (`macos-x64`) 的 `.app` / `.dmg` / `.zip` 自动发布流水线。 |
 | **Phase 3** | **Linux — X11 (`x64` & `arm64`)** | **规划中** — 完整原生 X11 平台层（`libX11` / `libXtst` 窗口捕获、拖动探测、支持 Unicode 的 XTest 安全注入与物理键鼠中止保护、`XGrabKey` 全局热键、D-Bus 锁屏/休眠监听），兼容 Wayland 优雅降级（`--quick-access` 触发与安全复制），并提供 `linux-x64` 与 `linux-arm64` 的 `AppImage` / `.tar.gz` 自动构建。 |
 

@@ -6,7 +6,7 @@ namespace WardType.App.Services;
 
 /// <summary>
 /// Isolated runtime session for a single Bitwarden / Vaultwarden account.
-/// Each session owns its own <see cref="IVault"/> (separate BITWARDENCLI_APPDATA_DIR),
+/// Each session owns its own <see cref="IVault"/> with a separate BITWARDENCLI_APPDATA_DIR,
 /// encrypted <see cref="SavedCredentialStore"/>, operation semaphore, cancellation lifetime, and cached items,
 /// so slow or unreachable self-hosted servers never block other parallel accounts.
 /// </summary>
