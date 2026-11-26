@@ -2771,11 +2771,21 @@ public sealed partial class MainWindow : Window
         {
             if (!_autoStartCheck.IsVisible || _suppressThemeSelectionEvent) return;
             bool desired = _autoStartCheck.IsChecked == true;
-            if (StartupAndElevationService.SetAutoStartEnabled(desired))
+            bool preferElevated = _controller.Preferences.AlwaysRunAsAdmin;
+            if (StartupAndElevationService.SetAutoStartEnabled(desired, preferElevated))
             {
-                ShowTransientFooterNotice(desired
-                    ? I18n.S("已开启 Windows 开机自启（最小化至系统托盘）。", "Enabled Windows startup (minimized to tray).")
-                    : I18n.S("已关闭 Windows 开机自启。", "Disabled Windows startup."));
+                if (desired && preferElevated && StartupAndElevationService.IsRunningAsAdministrator)
+                {
+                    ShowTransientFooterNotice(I18n.S(
+                        "已开启 Windows 开机自启（管理员模式，静默最小化至系统托盘）。",
+                        "Enabled Windows startup (Administrator mode, minimized to tray)."));
+                }
+                else
+                {
+                    ShowTransientFooterNotice(desired
+                        ? I18n.S("已开启 Windows 开机自启（最小化至系统托盘）。", "Enabled Windows startup (minimized to tray).")
+                        : I18n.S("已关闭 Windows 开机自启。", "Disabled Windows startup."));
+                }
             }
             else
             {
@@ -3155,23 +3165,59 @@ public sealed partial class MainWindow : Window
 
         var elevateSelfBtn = UiControls.ActionButton(
             StartupAndElevationService.IsRunningAsAdministrator
-                ? I18n.S("当前已运行在管理员权限下", "Currently running with Administrator privileges")
+                ? I18n.S("切换为普通权限重启", "Restart as Standard User")
                 : I18n.S("以管理员身份重启（支持管理员权限软件填充）", "Restart as Administrator (Support Elevated Apps)"),
             UiIcons.Shield);
         elevateSelfBtn.IsVisible = StartupAndElevationService.IsSupported;
-        elevateSelfBtn.IsEnabled = !StartupAndElevationService.IsRunningAsAdministrator;
         elevateSelfBtn.Click += (_, _) =>
         {
-            if (StartupAndElevationService.TryRestartElevated(out var err))
+            if (StartupAndElevationService.IsRunningAsAdministrator)
             {
-                RequestRealExit();
-                _controller.Dispose();
-                if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-                    desktop.Shutdown();
+                bool prevAlwaysAdmin = _controller.Preferences.AlwaysRunAsAdmin;
+                _controller.Preferences.AlwaysRunAsAdmin = false;
+                _controller.Preferences.Save();
+                StartupAndElevationService.SyncAutoStartRegistration(preferElevated: false);
+
+                if (StartupAndElevationService.TryRestartAsStandardUser(out var err))
+                {
+                    RequestRealExit();
+                    _controller.Dispose();
+                    if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                        desktop.Shutdown();
+                }
+                else
+                {
+                    _controller.Preferences.AlwaysRunAsAdmin = prevAlwaysAdmin;
+                    _controller.Preferences.Save();
+                    StartupAndElevationService.SyncAutoStartRegistration(preferElevated: prevAlwaysAdmin);
+                    ShowTransientFooterNotice(
+                        err ?? I18n.S("无法以普通权限重启（请通过打包后的 WardType.exe 运行）。", "Could not restart as standard user (run from packaged WardType.exe)."),
+                        isError: true);
+                }
             }
-            else if (!string.IsNullOrEmpty(err))
+            else
             {
-                ShowTransientFooterNotice(err, isError: true);
+                bool prevAlwaysAdmin = _controller.Preferences.AlwaysRunAsAdmin;
+                _controller.Preferences.AlwaysRunAsAdmin = true;
+                _controller.Preferences.Save();
+
+                if (StartupAndElevationService.TryRestartElevated(out var err, out bool cancelled))
+                {
+                    RequestRealExit();
+                    _controller.Dispose();
+                    if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                        desktop.Shutdown();
+                }
+                else
+                {
+                    _controller.Preferences.AlwaysRunAsAdmin = prevAlwaysAdmin;
+                    _controller.Preferences.Save();
+                    ShowTransientFooterNotice(
+                        cancelled
+                            ? I18n.S("已取消管理员授权。", "Administrator prompt canceled.")
+                            : (err ?? I18n.S("无法以管理员身份重启（请通过打包后的 WardType.exe 运行）。", "Could not restart as Administrator (run from packaged WardType.exe).")),
+                        isError: true);
+                }
             }
         };
 
@@ -4319,8 +4365,8 @@ public sealed partial class MainWindow : Window
             _railPrivilegeBadgeBtn.Cursor = Cursor.Default;
             _railPrivilegeBadgeBtn.IsVisible = true;
             ToolTip.SetTip(_railPrivilegeBadgeBtn, I18n.S(
-                "当前以 Windows 管理员权限运行，可直接向管理员权限软件自动填充。",
-                "Running as Windows Administrator; Auto-Type into elevated windows is enabled."));
+                "当前以 Windows 管理员权限运行，可直接向管理员权限软件自动填充（可在偏好设置中切换为普通权限重启）。",
+                "Running as Windows Administrator; Auto-Type into elevated windows is enabled (switch back to standard privileges in Settings)."));
             return;
         }
 

@@ -407,6 +407,29 @@ public sealed class CandidateRankerAndSecurityTests
 
         p.ResetToDefaults(clearCliPath: true);
         Assert.Null(p.Cli);
+        Assert.False(p.AlwaysRunAsAdmin);
+    }
+
+    [Fact]
+    public void Preferences_AlwaysRunAsAdmin_Persists_And_Resets()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "vt-admin-pref-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string settingsPath = Path.Combine(tempDir, "settings.json");
+            var prefs = new WardType.Core.Configuration.Preferences { AlwaysRunAsAdmin = true };
+            prefs.Save(settingsPath);
+
+            var reloaded = WardType.Core.Configuration.Preferences.Load(settingsPath);
+            Assert.True(reloaded.AlwaysRunAsAdmin);
+
+            reloaded.ResetToDefaults(clearCliPath: false);
+            Assert.False(reloaded.AlwaysRunAsAdmin);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
     }
 
     [Fact]

@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
 using Avalonia;
+using WardType.App.Platform.Windows;
 using WardType.Core.Configuration;
 using WardType.Core.Localization;
 
@@ -9,6 +11,7 @@ namespace WardType.App;
 /// <summary>
 /// Application entry point enforcing single-instance execution per user session via a named mutex,
 /// waking an already-running instance via Named Pipe when re-launched,
+/// supporting optional persistent Windows elevation ("--no-elevate" overrides for standard-user restart),
 /// and supporting silent tray startup ("--tray") as well as headless language pack export ("--export-locales").
 /// </summary>
 public static class Program
@@ -30,22 +33,41 @@ public static class Program
         }
 
         bool isRestarting = args.Any(a => string.Equals(a, "--restarting", StringComparison.OrdinalIgnoreCase));
+        bool noElevate = args.Any(a => string.Equals(a, "--no-elevate", StringComparison.OrdinalIgnoreCase));
+        bool trayMode = args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
 
-        using var mutex = new Mutex(initiallyOwned: false, name: MutexName);
-        bool ownsInstance;
-        try
-        {
-            ownsInstance = mutex.WaitOne(isRestarting ? 5000 : 0);
-        }
-        catch (AbandonedMutexException)
-        {
-            ownsInstance = true;
-        }
-
-        if (!ownsInstance)
+        if (!TryAcquireSingleInstanceMutex(isRestarting, out var mutex))
         {
             TrySignalExistingInstance();
             return 0;
+        }
+
+        // On Windows, if the user enabled "Always Launch as Administrator", elevate automatically
+        // unless this launch explicitly requested standard user mode (--no-elevate).
+        if (OperatingSystem.IsWindows() && Preferences.IsRunningStandaloneExecutable)
+        {
+            var bootPrefs = Preferences.Load();
+            if (!noElevate && bootPrefs.AlwaysRunAsAdmin && !StartupAndElevationService.IsRunningAsAdministrator)
+            {
+                ReleaseAndDisposeMutex(mutex);
+                mutex = null;
+
+                string? forwardedArgs = trayMode ? "--tray" : null;
+                if (StartupAndElevationService.TryRestartElevated(out _, out _, forwardedArgs))
+                {
+                    return 0;
+                }
+
+                // UAC prompt was canceled or unavailable: gracefully fall back to running as standard user.
+                if (!TryAcquireSingleInstanceMutex(waitForExit: true, out mutex))
+                {
+                    return 0;
+                }
+            }
+            else if (StartupAndElevationService.IsRunningAsAdministrator)
+            {
+                StartupAndElevationService.SyncAutoStartRegistration(bootPrefs.AlwaysRunAsAdmin);
+            }
         }
 
         using var pipeCts = new CancellationTokenSource();
@@ -53,14 +75,67 @@ public static class Program
 
         try
         {
-            App.StartInTrayMode = args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
+            App.StartInTrayMode = trayMode;
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         finally
         {
             pipeCts.Cancel();
-            mutex.ReleaseMutex();
+            ReleaseAndDisposeMutex(mutex);
         }
+    }
+
+    private static bool TryAcquireSingleInstanceMutex(bool waitForExit, out Mutex? acquiredMutex)
+    {
+        acquiredMutex = null;
+        var sw = Stopwatch.StartNew();
+        int maxWaitMs = waitForExit ? 5000 : 0;
+
+        while (true)
+        {
+            Mutex? candidate = null;
+            try
+            {
+                candidate = new Mutex(initiallyOwned: false, name: MutexName);
+                int remainingMs = Math.Max(0, maxWaitMs - (int)sw.ElapsedMilliseconds);
+                bool owned;
+                try
+                {
+                    owned = candidate.WaitOne(waitForExit ? Math.Min(remainingMs, 250) : 0);
+                }
+                catch (AbandonedMutexException)
+                {
+                    owned = true;
+                }
+
+                if (owned)
+                {
+                    acquiredMutex = candidate;
+                    return true;
+                }
+
+                candidate.Dispose();
+                candidate = null;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // An elevated instance currently holds the named mutex; wait for it to exit when restarting.
+                candidate?.Dispose();
+                candidate = null;
+            }
+
+            if (!waitForExit || sw.ElapsedMilliseconds >= maxWaitMs)
+                return false;
+
+            Thread.Sleep(100);
+        }
+    }
+
+    private static void ReleaseAndDisposeMutex(Mutex? mutex)
+    {
+        if (mutex == null) return;
+        try { mutex.ReleaseMutex(); } catch { }
+        try { mutex.Dispose(); } catch { }
     }
 
     public static AppBuilder BuildAvaloniaApp() =>
@@ -81,7 +156,7 @@ public static class Program
         }
         catch
         {
-            // Ignore if the existing process is currently exiting.
+            // Ignore if the existing process is currently exiting or running at a higher integrity level.
         }
     }
 

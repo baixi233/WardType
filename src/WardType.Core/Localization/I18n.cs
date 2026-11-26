@@ -1462,6 +1462,22 @@ public static class I18n
         Seed("已关闭：自动填充后不再自动复制 2FA 验证码。", "Disabled: Do not copy 2FA TOTP code after autofill.", "無効化: 自動入力後に 2FA コードを自動コピーしません。");
         Seed("已生效：Bitwarden 服务器地址已更新为 {0}", "Applied: Bitwarden server URL updated to {0}", "反映済み: Bitwarden サーバー URL を {0} に更新しました");
         Seed("已生效：全局默认按键序列已更新为 {0}", "Applied: Global default sequence updated to {0}", "反映済み: グローバル既定シーケンスを {0} に更新しました");
+
+        // Persistent Administrator Launch & Standard User Switch
+        Seed("已开启 Windows 开机自启（管理员模式，静默最小化至系统托盘）。",
+            "Enabled Windows startup (Administrator mode, minimized to tray).",
+            "Windows 起動時の自動起動を有効にしました（管理者モード・トレイ最小化）。");
+        Seed("无法以管理员身份重启（请通过打包后的 WardType.exe 运行）。",
+            "Could not restart as Administrator (run from packaged WardType.exe).",
+            "管理者として再起動できませんでした（パッケージ版の WardType.exe から実行してください）。");
+        Seed("切换为普通权限重启", "Restart as Standard User", "標準権限で再起動");
+        Seed("已取消管理员授权。", "Administrator prompt canceled.", "管理者権限の昇格をキャンセルしました。");
+        Seed("无法以普通权限重启（请通过打包后的 WardType.exe 运行）。",
+            "Could not restart as standard user (run from packaged WardType.exe).",
+            "標準権限で再起動できませんでした（パッケージ版の WardType.exe から実行してください）。");
+        Seed("当前以 Windows 管理员权限运行，可直接向管理员权限软件自动填充（可在偏好设置中切换为普通权限重启）。",
+            "Running as Windows Administrator; Auto-Type into elevated windows is enabled (switch back to standard privileges in Settings).",
+            "Windows 管理者権限で実行中です。管理者アプリへの自動入力が有効です（設定から標準権限へ切り替え可能）。");
     }
 
     private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>
