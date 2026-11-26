@@ -107,7 +107,8 @@ public static class CandidateRanker
         IEnumerable<LoginSummary> entries,
         WindowContext? context,
         IReadOnlyDictionary<string, string>? localBindings,
-        string? searchQuery)
+        string? searchQuery,
+        bool includeRegex = true)
     {
         string? preferredId = null;
         if (context != null &&
@@ -130,7 +131,7 @@ public static class CandidateRanker
             if (keywords.Length > 0 && !MatchesQuery(entry, keywords))
                 continue;
 
-            var (tier, matchedRule) = EvaluateEntry(entry, context, preferredId);
+            var (tier, matchedRule) = EvaluateEntry(entry, context, preferredId, includeRegex);
             results.Add(new RankedCandidate
             {
                 Entry = entry,
@@ -165,7 +166,8 @@ public static class CandidateRanker
     private static (MatchTier Tier, DesktopUriRule? Rule) EvaluateEntry(
         LoginSummary entry,
         WindowContext? context,
-        string? preferredId)
+        string? preferredId,
+        bool includeRegex)
     {
         if (context == null)
             return (MatchTier.Unmatched, null);
@@ -183,7 +185,7 @@ public static class CandidateRanker
         foreach (var rule in entry.DesktopRules)
         {
             // Only evaluate rules belonging to the current desktop platform.
-            if (rule.Platform != context.Platform)
+            if (rule.Platform != context.Platform || (!includeRegex && rule.MatchKind == RuleMatchKind.Regex))
                 continue;
 
             var tier = EvaluateRuleAgainstWindow(rule, context);

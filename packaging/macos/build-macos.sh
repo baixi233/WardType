@@ -106,6 +106,10 @@ dotnet publish "${REPO_ROOT}/src/WardType.App/WardType.App.csproj" \
 
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 cp -R "${PUBLISH_DIR}/"* "${MACOS_DIR}/"
+cp "${REPO_ROOT}/LICENSE" "${RESOURCES_DIR}/LICENSE"
+if [[ "${EnableWardTypePro:-}" != "false" && -f "${REPO_ROOT}/src/WardType.Pro/LICENSE-COMMERCIAL" ]]; then
+  cp "${REPO_ROOT}/src/WardType.Pro/LICENSE-COMMERCIAL" "${RESOURCES_DIR}/LICENSE-COMMERCIAL"
+fi
 chmod +x "${MACOS_DIR}/WardType"
 
 # Build genuine multi-resolution Retina .icns icon from brand artwork

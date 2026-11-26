@@ -35,6 +35,8 @@ public sealed class AppController : IDisposable
 
     private readonly string _dataDirectory;
     private readonly Func<AccountProfile, string?, IVault>? _customVaultFactory;
+    internal AppEdition Edition { get; }
+    public bool IsProActive => Edition.IsProActive;
     private readonly List<AccountSession> _accounts = new();
     private readonly object _snapshotLock = new();
     private IReadOnlyList<LoginSummary> _entriesSnapshot = Array.Empty<LoginSummary>();
@@ -66,11 +68,20 @@ public sealed class AppController : IDisposable
         Preferences? customPreferences = null,
         Func<AccountProfile, string?, IVault>? customVaultFactory = null,
         string? customDataDirectory = null)
+        : this(customPlatform, customVault, customPreferences, customVaultFactory, customDataDirectory, null)
+    {
+    }
+
+    internal AppController(
+        PlatformServices? customPlatform, IVault? customVault, Preferences? customPreferences,
+        Func<AccountProfile, string?, IVault>? customVaultFactory, string? customDataDirectory,
+        AppEdition? edition)
     {
         _dataDirectory = string.IsNullOrWhiteSpace(customDataDirectory)
             ? Preferences.DataDirectory
             : customDataDirectory;
         _customVaultFactory = customVaultFactory;
+        Edition = edition ?? AppEdition.Create(_dataDirectory);
 
         if (customVault == null && customVaultFactory == null)
         {
@@ -109,14 +120,12 @@ public sealed class AppController : IDisposable
 
         _initializing = !string.IsNullOrEmpty(_cliPath) && customVault == null && customVaultFactory == null;
 
-        for (int i = 0; i < Preferences.Accounts.Count; i++)
+        foreach (var profile in Edition.SelectProfiles(Preferences.Accounts))
         {
-            var profile = Preferences.Accounts[i];
-            IVault vault = (i == 0 && customVault != null)
+            IVault vault = (_accounts.Count == 0 && customVault != null)
                 ? customVault
                 : CreateVaultForProfile(profile);
-            var creds = new SavedCredentialStore(Preferences.GetAccountDirectory(profile.Id, _dataDirectory));
-            _accounts.Add(new AccountSession(profile, vault, creds));
+            _accounts.Add(CreateSession(profile, vault));
         }
 
         Platform.HotkeyService.HotkeyPressed += () =>
@@ -139,8 +148,7 @@ public sealed class AppController : IDisposable
                 return;
             }
 
-            if (IsUnlocked && !IsBusy && Preferences.AutoSyncMinutes > 0 &&
-                _syncWatch.Elapsed >= TimeSpan.FromMinutes(Preferences.AutoSyncMinutes))
+            if (IsUnlocked && !IsBusy && Edition.ShouldSyncInBackground(Preferences, _syncWatch.Elapsed))
             {
                 _ = TrySilentBackgroundSyncAsync();
             }
@@ -156,6 +164,48 @@ public sealed class AppController : IDisposable
         return new BitwardenCliVault(
             _cliPath,
             Preferences.GetAccountVaultDirectory(profile.Id, _dataDirectory));
+    }
+
+    private AccountSession CreateSession(AccountProfile profile, IVault? vault = null) =>
+        new(profile, vault ?? CreateVaultForProfile(profile),
+            new SavedCredentialStore(Preferences.GetAccountDirectory(profile.Id, _dataDirectory)))
+        {
+            Status = string.IsNullOrEmpty(_cliPath) ? VaultStatus.Unknown : VaultStatus.SignedOut
+        };
+
+    internal async Task<bool> TryChangeEditionAsync(Func<bool> change)
+    {
+        if (_disposed || IsBusy || _initializing)
+            return false;
+
+        bool wasPro = IsProActive;
+        if (!change())
+            return false;
+        if (wasPro == IsProActive)
+            return true;
+
+        var enabledProfiles = Edition.SelectProfiles(Preferences.Accounts).ToArray();
+        var suspended = _accounts.Where(a => !enabledProfiles.Contains(a.Profile)).ToArray();
+        foreach (var account in suspended)
+        {
+            account.Lock();
+            _accounts.Remove(account);
+            account.Dispose();
+        }
+
+        foreach (var profile in enabledProfiles)
+        {
+            if (FindAccount(profile.Id) == null)
+                _accounts.Add(CreateSession(profile));
+        }
+
+        RebuildAggregatedSnapshots();
+        VaultDataReloaded?.Invoke();
+        StateChanged?.Invoke();
+        UpdateCheckChanged?.Invoke();
+        if (IsProActive && _accounts.Count > 1)
+            await InitializeStatusAsync();
+        return true;
     }
 
     public IReadOnlyList<AccountSession> Accounts => _accounts;
@@ -208,7 +258,7 @@ public sealed class AppController : IDisposable
     }
 
     public AccountSession? ResolveAccountOrPrimary(string? accountId) =>
-        FindAccount(accountId) ?? PrimaryAccount;
+        FindAccount(accountId);
 
     public IReadOnlyList<VaultFolder> GetFoldersForAccount(string? accountId)
     {
@@ -227,16 +277,7 @@ public sealed class AppController : IDisposable
     {
         lock (_snapshotLock)
         {
-            var mergedEntries = new List<LoginSummary>();
-            var mergedFolders = new List<VaultFolder>();
-            foreach (var acc in _accounts)
-            {
-                if (!acc.IsUnlocked) continue;
-                mergedEntries.AddRange(acc.Entries);
-                mergedFolders.AddRange(acc.Folders);
-            }
-            _entriesSnapshot = mergedEntries;
-            _foldersSnapshot = mergedFolders;
+            (_entriesSnapshot, _foldersSnapshot) = Edition.CollectUnlocked(_accounts);
             if (bumpVersion) _vaultDataVersion++;
         }
     }
@@ -246,6 +287,9 @@ public sealed class AppController : IDisposable
     // =========================================================================
     public AccountSession AddAccountProfile(string? label, string server, string? badgeColor = null)
     {
+        if (!IsProActive && Preferences.Accounts.Count > 0)
+            throw new VaultException(AppEdition.ProRequired);
+
         string normalizedServer = string.IsNullOrWhiteSpace(server)
             ? "https://vault.bitwarden.com"
             : server.Trim().TrimEnd('/');
@@ -263,13 +307,7 @@ public sealed class AppController : IDisposable
         Preferences.Accounts.Add(profile);
         Preferences.Save();
 
-        var session = new AccountSession(
-            profile,
-            CreateVaultForProfile(profile),
-            new SavedCredentialStore(Preferences.GetAccountDirectory(profile.Id, _dataDirectory)))
-        {
-            Status = string.IsNullOrEmpty(_cliPath) ? VaultStatus.Unknown : VaultStatus.SignedOut
-        };
+        var session = CreateSession(profile);
         _accounts.Add(session);
         StateChanged?.Invoke();
         return session;
@@ -303,7 +341,6 @@ public sealed class AppController : IDisposable
     {
         var session = FindAccount(accountId);
         if (session == null) return;
-
         await LogoutAccountAsync(accountId);
 
         _accounts.Remove(session);
@@ -315,10 +352,16 @@ public sealed class AppController : IDisposable
         session.Dispose();
         TryDeleteDirectory(accountDir);
 
-        if (_accounts.Count == 0)
+        if (Preferences.Accounts.Count == 0)
             QuickUnlock.ClearAll();
         else
             QuickUnlock.TryPruneAccount(session.Id);
+
+        if (_accounts.Count == 0 && Preferences.Accounts.Count > 0)
+        {
+            _accounts.Add(CreateSession(Preferences.Accounts[0]));
+            await InitializeStatusAsync();
+        }
 
         RebuildAggregatedSnapshots(bumpVersion: true);
         VaultDataReloaded?.Invoke();
@@ -623,13 +666,11 @@ public sealed class AppController : IDisposable
                 }
             }
 
-            var tasks = _accounts.Select(acc => RunForAccountAsync(acc, async token =>
+            await Edition.RunAcrossAccountsAsync(_accounts.ToArray(), acc => RunForAccountAsync(acc, async token =>
             {
                 acc.Status = await acc.Vault.StatusAsync(token);
                 acc.LastError = null;
-            }, silentStatus: true)).ToList();
-
-            await Task.WhenAll(tasks);
+            }, silentStatus: true));
 
             if (SignedInAccountCount == 0)
             {
@@ -673,7 +714,8 @@ public sealed class AppController : IDisposable
         string? totpCode,
         bool saveEncryptedLocally)
     {
-        var session = ResolveAccountOrPrimary(accountId) ?? AddAccountProfile(label: null, credentials.Server);
+        var session = ResolveAccountOrPrimary(accountId);
+        if (session == null) return false;
         bool ok = false;
 
         await RunForAccountAsync(session, async token =>
@@ -854,7 +896,7 @@ public sealed class AppController : IDisposable
 
         try
         {
-            var tasks = targets.Select(async pair =>
+            await Edition.RunAcrossAccountsAsync(targets, async pair =>
             {
                 var acc = pair.Session;
                 await acc.OperationLock.WaitAsync();
@@ -883,9 +925,7 @@ public sealed class AppController : IDisposable
                     acc.IsBusy = false;
                     acc.OperationLock.Release();
                 }
-            }).ToList();
-
-            await Task.WhenAll(tasks);
+            });
 
             RebuildAggregatedSnapshots(bumpVersion: true);
             VaultDataReloaded?.Invoke();
@@ -956,9 +996,10 @@ public sealed class AppController : IDisposable
 
         var fresh = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var validIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var profile in Preferences.Accounts)
+            validIds.Add(profile.Id);
         foreach (var acc in _accounts)
         {
-            validIds.Add(acc.Id);
             if (!acc.IsUnlocked) continue;
             string? key = acc.Vault.ExportSessionKey();
             if (!string.IsNullOrWhiteSpace(key))
@@ -1036,7 +1077,8 @@ public sealed class AppController : IDisposable
             foreach (var k in keysToRemove) Preferences.Bindings.Remove(k);
             Preferences.Save();
 
-            if (SignedInAccountCount == 0)
+            bool hasSuspendedAccounts = Preferences.Accounts.Count > _accounts.Count;
+            if (SignedInAccountCount == 0 && !hasSuspendedAccounts)
             {
                 QuickUnlock.ClearAll();
             }
@@ -1047,7 +1089,7 @@ public sealed class AppController : IDisposable
 
             RebuildAggregatedSnapshots(bumpVersion: true);
             VaultDataReloaded?.Invoke();
-            ReportStatus(HasMultipleAccounts
+            ReportStatus(HasMultipleAccounts || hasSuspendedAccounts
                 ? I18n.Format("「{0}」已退出登录并清除本机账号凭据。", "Signed out of '{0}' and cleared its saved credentials.", session.DisplayLabel)
                 : I18n.S("已退出登录并清除本机账号凭据与快捷 PIN。", "Signed out and cleared saved local credentials and Quick PIN."));
         });
@@ -1159,7 +1201,7 @@ public sealed class AppController : IDisposable
         int succeeded = 0;
         var failedLabels = new List<string>();
 
-        var tasks = unlocked.Select(acc => RunForAccountAsync(acc, async token =>
+        await Edition.RunAcrossAccountsAsync(unlocked, acc => RunForAccountAsync(acc, async token =>
         {
             await acc.Vault.SyncAsync(token);
             await ReloadAccountEntriesCoreAsync(acc, token, emitEvents: false);
@@ -1167,9 +1209,7 @@ public sealed class AppController : IDisposable
         }, silentStatus: true, onError: _ =>
         {
             lock (failedLabels) failedLabels.Add(acc.DisplayLabel);
-        })).ToList();
-
-        await Task.WhenAll(tasks);
+        }));
 
         RebuildAggregatedSnapshots(bumpVersion: true);
         _syncWatch.Restart();
@@ -1239,14 +1279,28 @@ public sealed class AppController : IDisposable
         LoginDetails? saved = null;
         await RunForAccountAsync(session, async token =>
         {
+            string? revision = expectedRevisionDate;
+            if (!IsProActive)
+            {
+                var existing = string.IsNullOrEmpty(id) ? null : await session.Vault.GetLoginAsync(id, token);
+                if (!GetProRuleUris(details).SequenceEqual(GetProRuleUris(existing), StringComparer.Ordinal))
+                    throw new VaultException(AppEdition.ProRequired);
+                revision ??= existing?.RevisionDate;
+            }
             ReportStatus(I18n.S("正在加密保存条目…", "Encrypting and saving item…"));
-            saved = await session.Vault.SaveAsync(id, details, expectedRevisionDate, token);
+            saved = await session.Vault.SaveAsync(id, details, revision, token);
             saved.AccountId = session.Id;
             await ReloadAccountEntriesCoreAsync(session, token);
             ReportStatus(I18n.S("条目已保存到保管库。", "Item saved to vault."));
         });
         return saved;
     }
+
+    private static IEnumerable<string> GetProRuleUris(LoginDetails? details) =>
+        details == null ? Array.Empty<string>() :
+        details.DesktopRules.Where(AppEdition.IsProRule).Select(rule => rule.CanonicalUri)
+            .Concat(details.WebsiteUris.Select(entry => entry.Uri).Where(AppEdition.IsProRuleUri))
+            .OrderBy(uri => uri, StringComparer.Ordinal);
 
     public Task<LoginDetails?> MutateDesktopRulesAsync(
         string entryId,
@@ -1266,6 +1320,11 @@ public sealed class AppController : IDisposable
         IReadOnlyList<DesktopUriRule> toAdd,
         IReadOnlyList<string> rawUrisToRemove)
     {
+        if (!IsProActive && (toAdd.Any(AppEdition.IsProRule) || rawUrisToRemove.Any(AppEdition.IsProRuleUri)))
+        {
+            ReportStatus(AppEdition.ProRequired);
+            return null;
+        }
         var session = ResolveAccountOrPrimary(accountId);
         if (session == null) return null;
         LoginDetails? updated = null;
@@ -1371,6 +1430,11 @@ public sealed class AppController : IDisposable
         CancellationToken externalCancel,
         IClipboard? clipboard = null)
     {
+        if (RequiresProSequence(candidate, preset))
+        {
+            ReportStatus(AppEdition.ProRequired);
+            return false;
+        }
         var session = ResolveAccountOrPrimary(candidate.Entry.AccountId);
         if (session == null) return false;
         bool succeeded = false;
@@ -1400,10 +1464,11 @@ public sealed class AppController : IDisposable
                 }
             }
 
-            string globalDefaultSeq = Preferences.GetEffectiveDefaultAutoTypeSequence();
+            string globalDefaultSeq = Edition.DefaultSequence(Preferences);
+            string? ruleSequence = Edition.RuleSequence(candidate);
             var steps = await AutoTypeSequence.CompileAsync(
                 preset,
-                candidate.CustomSequence,
+                ruleSequence,
                 Preferences.AutoSubmitEnter,
                 new ResolvedCredentials(
                     username,
@@ -1435,33 +1500,19 @@ public sealed class AppController : IDisposable
 
             succeeded = true;
 
-            string activeSeq = !string.IsNullOrWhiteSpace(candidate.CustomSequence)
-                ? candidate.CustomSequence!
-                : globalDefaultSeq;
-            bool alreadyTypedTotp = preset == FillPreset.TotpOnly ||
-                (preset is FillPreset.SmartSequence or FillPreset.FillAndSubmit && AutoTypeSequence.TemplateUsesToken(activeSeq, "TOTP"));
-            if (!alreadyTypedTotp && Preferences.CopyTotpAfterAutofill && candidate.Entry.HasTotp && clipboard != null)
-            {
-                try
-                {
-                    string totp = await session.Vault.GetTotpAsync(candidate.Entry.Id, ct);
-                    if (!string.IsNullOrWhiteSpace(totp))
-                    {
-                        await ClipboardGuard.CopyEphemeralAsync(clipboard, totp, Preferences.ClipboardClearSeconds);
-                        ReportStatus(I18n.Format(
-                            "已完成自动填充，并安全复制动态验证码到剪贴板（{0} 秒后自动清空）。",
-                            "Auto-Type complete; live 2FA code copied securely (clears in {0}s).",
-                            Preferences.ClipboardClearSeconds));
-                        return;
-                    }
-                }
-                catch { }
-            }
+            string activeSeq = string.IsNullOrWhiteSpace(ruleSequence) ? globalDefaultSeq : ruleSequence;
+            if (await Edition.TryHandoffTotpAsync(this, session, candidate.Entry, clipboard, preset, activeSeq, ct))
+                return;
 
             ReportStatus(I18n.Format("已完成向「{0}」的自动填充。", "Completed Auto-Type into '{0}'.", target.DisplayApp));
         });
         return succeeded;
     }
+
+    internal bool RequiresProSequence(RankedCandidate candidate, FillPreset preset) =>
+        !IsProActive && (preset is FillPreset.SmartSequence or FillPreset.FillAndSubmit) &&
+        (!string.IsNullOrWhiteSpace(candidate.CustomSequence) ||
+         Preferences.GetEffectiveDefaultAutoTypeSequence() != AutoTypeSequence.DefaultSequence);
 
     private async Task RunForAccountAsync(
         AccountSession session,

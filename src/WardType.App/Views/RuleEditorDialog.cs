@@ -30,6 +30,7 @@ public sealed class RuleEditorDialog : Window
     private readonly ComboBox _fieldCombo;
     private readonly RadioButton _exactRadio;
     private readonly RadioButton _regexRadio;
+    private readonly DesktopUriRule? _existingRule;
     private readonly TextBox _patternBox;
     private readonly TextBox _sampleBox;
     private readonly Border _matchResultBadge;
@@ -55,6 +56,7 @@ public sealed class RuleEditorDialog : Window
         DesktopUriRule? existingRule = null)
     {
         _controller = controller;
+        _existingRule = existingRule;
         _platform = existingRule?.Platform ?? controller.Platform.WindowPlatform.Platform;
         _ignoredWindowHandles = parentWindowHandles != null
             ? new HashSet<nint>(parentWindowHandles)
@@ -156,7 +158,7 @@ public sealed class RuleEditorDialog : Window
 
         _exactRadio = new RadioButton { Content = I18n.S("精确匹配（推荐）", "Exact Match"), IsChecked = true, GroupName = "MatchMode" };
         UiControls.WithSemiTheme(_exactRadio, "ButtonRadioButton");
-        _regexRadio = new RadioButton { Content = I18n.S("正则表达式（高级）", "Regular Expression"), GroupName = "MatchMode" };
+        _regexRadio = new RadioButton { Content = I18n.S("正则表达式 · Pro", "Regular Expression · Pro", "正規表示式 · Pro", "正規表現 · Pro"), GroupName = "MatchMode" };
         UiControls.WithSemiTheme(_regexRadio, "ButtonRadioButton");
 
         _patternBox = new TextBox
@@ -198,11 +200,11 @@ public sealed class RuleEditorDialog : Window
         _sequencePresetCombo.Items.Add(I18n.Format(
             "默认（跟随全局：{0}）",
             "Default (Global: {0})",
-            _controller.Preferences.GetEffectiveDefaultAutoTypeSequence()));
+            _controller.Edition.DefaultSequence(_controller.Preferences)));
         _sequencePresetCombo.Items.Add(I18n.S("自动提交登录（{USERNAME}{TAB}{PASSWORD}{ENTER}）", "Auto-Submit ({USERNAME}{TAB}{PASSWORD}{ENTER})"));
         _sequencePresetCombo.Items.Add(I18n.S("两步登录（{USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER}）", "Two-Step Login ({USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER})"));
         _sequencePresetCombo.Items.Add(I18n.S("仅密码并回车（{PASSWORD}{ENTER}）", "Password + Enter ({PASSWORD}{ENTER})"));
-        _sequencePresetCombo.Items.Add(I18n.S("自定义按键序列…", "Custom Keystroke Sequence…"));
+        _sequencePresetCombo.Items.Add(I18n.S("自定义按键序列 · Pro", "Custom Keystroke Sequence · Pro", "自訂按鍵序列 · Pro", "カスタムキーシーケンス · Pro"));
         _sequencePresetCombo.SelectedIndex = 0;
 
         _customSequenceBox = new TextBox
@@ -271,7 +273,7 @@ public sealed class RuleEditorDialog : Window
             else if (idx == 4)
             {
                 if (string.IsNullOrWhiteSpace(_customSequenceBox.Text))
-                    _customSequenceBox.Text = _controller.Preferences.GetEffectiveDefaultAutoTypeSequence();
+                    _customSequenceBox.Text = _controller.Edition.DefaultSequence(_controller.Preferences);
                 _customSequenceBox.Focus();
                 _customSequenceBox.SelectAll();
             }
@@ -593,6 +595,18 @@ public sealed class RuleEditorDialog : Window
 
         _validationErrorText.IsVisible = false;
 
+        if (!_controller.IsProActive &&
+            (matchKind == RuleMatchKind.Regex || _sequencePresetCombo.SelectedIndex > 0 ||
+             (_existingRule != null && AppEdition.IsProRule(_existingRule))))
+        {
+            SetMatchBadge("Pro", UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkMuted);
+            _validationErrorText.Text = AppEdition.ProRequired;
+            _validationErrorText.IsVisible = true;
+            _generatedUriBox.Text = _existingRule?.RawUri ?? string.Empty;
+            _saveButton.IsEnabled = false;
+            return;
+        }
+
         if (_detectedContext is { IsBrowser: true } && selectedField is DesktopRuleField.Exe or DesktopRuleField.Bundle or DesktopRuleField.App)
         {
             SetMatchBadge(I18n.S("浏览器 EXE 不参与应用匹配", "Browser EXE Ignored"), UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText);
@@ -663,6 +677,7 @@ public sealed class RuleEditorDialog : Window
 
     private void CommitRule()
     {
+        if (!_saveButton.IsEnabled) return;
         string rawUri = _generatedUriBox.Text ?? string.Empty;
         if (DesktopUriRule.TryParse(rawUri, out var rule) && rule != null)
         {

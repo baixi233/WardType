@@ -25,6 +25,8 @@
 
 ## ✨ Key Features
 
+**Free** supports one vault, exact window rules, standard and single-field Auto-Type, manual sync, and all safety protections. **Pro** adds parallel vaults, regex rules, custom Auto-Type sequences, automatic TOTP handoff, and background sync. Free preserves existing Pro rules and account profiles for use after reactivation.
+
 - **⚡ Spotlight-Grade Global Quick Access Panel & Centralized Shortcut Manager**
   - Press the global hotkey (default `Ctrl + Alt + Space`) to immediately capture the foreground target window and input focus, or manage **every Global, Quick Access, and Main Window shortcut** from the dedicated **Shortcuts** page with interactive key recording, automatic conflict detection/rollback, and one-click reset.
   - Automatically extracts the target process icon, executable name, and window title, prioritizing matched entries with a pure keyboard workflow:
@@ -188,6 +190,9 @@ flowchart LR
 # Test and publish Windows x64 (AMD64) portable package
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
+# Build the Free app without WardType Pro
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Free -OutputDirectory bin\free
+
 # Publish native Windows ARM64 package
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-arm64 -OutputDirectory bin\arm64
 
@@ -204,6 +209,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64
 # Explicitly cross-package Apple Silicon or Intel
 ./packaging/macos/build-macos.sh --runtime osx-arm64 --output dist/macos
 ./packaging/macos/build-macos.sh --runtime osx-x64 --output dist/macos
+
+# Build the Free app without WardType Pro
+EnableWardTypePro=false ./packaging/macos/build-macos.sh
 ```
 
 The script automatically executes all unit tests and Avalonia Skia Headless UI render tests in `tests/WardType.Tests` before publishing `WardType.exe` and its release ZIP archive.
@@ -214,6 +222,8 @@ To run the test suite only:
 dotnet test WardType.sln --configuration Release
 ```
 
+The Free app also builds with `src/WardType.Pro/` absent. A build including Pro starts in Free mode until a valid key is entered in **About & Updates**. Release builds enable verification by setting the MSBuild properties or environment variables `WardTypeProPublicKey` (Base64 DER ECDSA P-256 SPKI) and `WardTypeReleaseDateUtc` (`yyyy-MM-dd`, the fixed UTC release date). Keep the signing private key with the issuer. Activation keys use `WT1.<base64url JSON payload>.<base64url signature>`, signed over the raw UTF-8 payload with ECDSA P-256/SHA-256 in IEEE P1363 format. The verifier compares the release date with the signed `updatesUntil` date, so releases covered by the purchase remain usable over time.
+
 ### Repository Structure
 
 ```text
@@ -222,7 +232,8 @@ dotnet test WardType.sln --configuration Release
 ├── packaging/macos/              # macOS .app bundle packager (build-macos.sh, Info.plist.template, 1024px brand PNG)
 ├── src/
 │   ├── WardType.Core/           # Platform-independent core (Vault, URI rules, Ranker, TOTP, Security, i18n, CoreManager)
-│   └── WardType.App/            # Avalonia 11 desktop UI and OS platform integrations (Windows Win32 & macOS Cocoa/AX/CGEvent/Carbon)
+│   ├── WardType.App/            # Free desktop app, Avalonia controls and platform integration
+│   └── WardType.Pro/            # Commercial edition integration and offline license verification
 ├── tests/
 │   └── WardType.Tests/          # xUnit unit tests, dual-device sync simulation & Headless UI render verification
 ├── Directory.Build.props         # Shared build properties and version metadata
@@ -251,4 +262,8 @@ dotnet test WardType.sln --configuration Release
 
 ## 📄 License
 
-WardType's source is available for review under the [WardType Personal Use License](LICENSE). Bitwarden® is a registered trademark of Bitwarden Inc. WardType is an independent third-party project.
+WardType's source is available for review. The [WardType Personal Use License](LICENSE) permits building, modifying and running the Free app for personal, noncommercial use. Commercial use and redistribution of the source or binary, including renamed builds, require separate permission.
+
+The `src/WardType.Pro/` directory and the Pro components in official builds are covered by the [WardType Pro Commercial License](src/WardType.Pro/LICENSE-COMMERCIAL). A Pro purchase grants use of covered official builds under its purchase terms.
+
+Bitwarden® is a registered trademark of Bitwarden Inc. WardType is an independent project with no affiliation to Bitwarden Inc.

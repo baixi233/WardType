@@ -372,6 +372,8 @@ public sealed class QuickAccessWindow : Window
         _presetCombo.Items.Add(I18n.Format("只填用户名 ({0})", "Username Only ({0})", userKey));
         _presetCombo.Items.Add(I18n.Format("只填密码 ({0})", "Password Only ({0})", passKey));
         _presetCombo.Items.Add(I18n.Format("只填验证码 ({0})", "TOTP Only ({0})", totpKey));
+        _presetCombo.Items.Add(I18n.S("基础填充（用户 → 密码）", "Standard Fill (User → Pass)",
+            "基本填寫（使用者 → 密碼）", "標準入力（ユーザー名 → パスワード）"));
         _presetCombo.SelectedIndex = prefs.AutoSubmitEnter ? 1 : 0;
 
         _rememberLocalCheck = new CheckBox
@@ -398,7 +400,7 @@ public sealed class QuickAccessWindow : Window
         _copyPasswordBtn.Click += async (_, _) => await CopySelectedSecretAsync(copyPassword: true);
 
         _fillPrimaryBtn = UiControls.ActionButton(I18n.S("立即填充 ↵", "Autofill ↵"), UiIcons.Bolt, primary: true, padding: new Thickness(15, 7));
-        _fillPrimaryBtn.Click += async (_, _) => await TriggerSelectedFillAsync((FillPreset)Math.Clamp(_presetCombo.SelectedIndex, 0, 4));
+        _fillPrimaryBtn.Click += async (_, _) => await TriggerSelectedFillAsync(SelectedFillPreset);
 
         var controlsRow = new Grid
         {
@@ -482,7 +484,7 @@ public sealed class QuickAccessWindow : Window
         _candidatesList.DoubleTapped += async (_, _) =>
         {
             if (SelectedCandidate != null)
-                await TriggerSelectedFillAsync((FillPreset)Math.Clamp(_presetCombo.SelectedIndex, 0, 4));
+                await TriggerSelectedFillAsync(SelectedFillPreset);
         };
 
         AddHandler(KeyDownEvent, OnPreviewKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
@@ -650,7 +652,7 @@ public sealed class QuickAccessWindow : Window
     private void RefreshCandidateList()
     {
         string? priorKey = SelectedCandidate?.Entry.CompositeKey;
-        _ranked = CandidateRanker.RankAndFilter(
+        _ranked = _controller.Edition.Rank(
             _controller.Entries,
             _target.Context,
             _controller.Preferences.Bindings,
@@ -824,7 +826,7 @@ public sealed class QuickAccessWindow : Window
         if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None)
         {
             e.Handled = true;
-            await TriggerSelectedFillAsync((FillPreset)Math.Clamp(_presetCombo.SelectedIndex, 0, 4));
+            await TriggerSelectedFillAsync(SelectedFillPreset);
             return;
         }
 
@@ -900,10 +902,21 @@ public sealed class QuickAccessWindow : Window
         }
     }
 
+    private FillPreset SelectedFillPreset => (FillPreset)Math.Max(_presetCombo.SelectedIndex, 0);
+
     private async Task TriggerSelectedFillAsync(FillPreset preset)
     {
         var selected = SelectedCandidate;
         if (selected == null || _submittingOrModal) return;
+        if (_controller.RequiresProSequence(selected, preset))
+        {
+            _statusText.Text = I18n.S(
+                "此序列需要 Pro。可选择「基础填充」继续。",
+                "This sequence requires Pro. Choose Standard Fill to continue.",
+                "此序列需要 Pro。可選擇「基本填寫」繼續。",
+                "このシーケンスには Pro が必要です。「標準入力」を選択して続けてください。");
+            return;
+        }
 
         _submittingOrModal = true;
         try

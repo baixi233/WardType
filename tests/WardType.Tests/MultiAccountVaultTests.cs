@@ -123,6 +123,7 @@ public sealed class MultiAccountVaultTests
         Assert.Equal("acc-corp", byVault[0].Entry.AccountId);
     }
 
+#if WARDTYPE_PRO
     [Fact]
     public async Task AppController_ParallelMultiVault_UnlockPinSyncAndErrorIsolation()
     {
@@ -152,6 +153,8 @@ public sealed class MultiAccountVaultTests
 
         try
         {
+            using var signer = new WardType.Pro.Licensing.TestLicenseSigner();
+            var edition = new ProEdition(tempData, signer.Verifier);
             using var controller = new AppController(
                 customPlatform: dummyPlatform,
                 customVault: null,
@@ -173,9 +176,16 @@ public sealed class MultiAccountVaultTests
                     vaultsByAccount[profile.Id] = v;
                     return v;
                 },
-                customDataDirectory: tempData);
+                customDataDirectory: tempData,
+                edition: edition);
 
             await controller.InitializeStatusAsync();
+            Assert.Single(controller.Accounts);
+            Assert.Single(vaultsByAccount);
+            Assert.Equal(2, prefs.Accounts.Count);
+            Assert.Null(controller.ResolveAccountOrPrimary("acc-work"));
+            Assert.Throws<VaultException>(() => controller.AddAccountProfile("Extra", "https://example.test"));
+            Assert.True(await controller.TryChangeEditionAsync(() => edition.LicenseStore.Activate(signer.CreateKey()).Status == WardType.Pro.Licensing.LicenseStatus.Valid));
             Assert.Equal(2, controller.Accounts.Count);
             Assert.Equal(2, controller.SignedInAccountCount);
             Assert.False(controller.IsUnlocked);
@@ -249,6 +259,15 @@ public sealed class MultiAccountVaultTests
             controller.UpdateAccountProfile("acc-work", "研发内网V2", "Orange");
             Assert.Equal("研发内网V2", prefs.Accounts.First(a => a.Id == "acc-work").Label);
 
+            // Downgrading removes the active session, but keeps the profile and stored PIN enrollment.
+            Assert.True(await controller.TryChangeEditionAsync(() => edition.LicenseStore.Deactivate().Status == WardType.Pro.Licensing.LicenseStatus.Inactive));
+            Assert.Single(controller.Accounts);
+            Assert.Equal(2, prefs.Accounts.Count);
+            Assert.Equal(2, controller.QuickUnlock.EnrolledAccountCount);
+            Assert.Null(controller.FindAccount("acc-work"));
+            Assert.True(await controller.TryChangeEditionAsync(() => edition.LicenseStore.Activate(signer.CreateKey()).Status == WardType.Pro.Licensing.LicenseStatus.Valid));
+            Assert.Equal(2, controller.Accounts.Count);
+
             // 9. Remove one account prunes PIN to 1 vault; removing the LAST account succeeds cleanly (0-account state + PIN wiped!)
             await controller.RemoveAccountAsync("acc-work");
             Assert.Single(controller.Accounts);
@@ -264,6 +283,7 @@ public sealed class MultiAccountVaultTests
             if (Directory.Exists(tempData)) Directory.Delete(tempData, recursive: true);
         }
     }
+#endif
 
     private sealed class InMemoryTestVault : IVault
     {

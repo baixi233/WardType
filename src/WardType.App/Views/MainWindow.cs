@@ -3029,7 +3029,7 @@ public sealed partial class MainWindow : Window
         _autoSyncCombo.Items.Add(I18n.S("每 60 分钟自动同步", "Every 60 minutes"));
         _autoSyncCombo.SelectionChanged += (_, _) =>
         {
-            if (_suppressThemeSelectionEvent || _autoSyncCombo.SelectedIndex < 0) return;
+            if (_suppressThemeSelectionEvent || !_controller.IsProActive || _autoSyncCombo.SelectedIndex < 0) return;
             int minutes = _autoSyncCombo.SelectedIndex switch
             {
                 0 => 0,
@@ -3086,7 +3086,7 @@ public sealed partial class MainWindow : Window
             Children =
             {
                 new StackPanel { Children = { UiControls.SectionLabel(I18n.S("自动锁定策略", "Auto-Lock Policy")), _autoLockCombo } },
-                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("后台定时自动同步", "Background Auto-Sync")), _autoSyncCombo } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("后台定时自动同步 · Pro", "Background Auto-Sync · Pro", "背景定時自動同步 · Pro", "バックグラウンド自動同期 · Pro")), _autoSyncCombo } },
                 new StackPanel { Children = { UiControls.SectionLabel(I18n.S("剪贴板密码自动清空（秒）", "Clear Clipboard After (seconds)")), _clipboardTtlInput } }
             }
         };
@@ -3206,6 +3206,7 @@ public sealed partial class MainWindow : Window
         _copyTotpAfterFillCheck.IsCheckedChanged += (_, _) =>
         {
             if (_suppressThemeSelectionEvent) return;
+            if (!_controller.IsProActive) return;
             _controller.Preferences.CopyTotpAfterAutofill = _copyTotpAfterFillCheck.IsChecked == true;
             _controller.Preferences.Save();
             ShowTransientFooterNotice(_controller.Preferences.CopyTotpAfterAutofill
@@ -3434,6 +3435,12 @@ public sealed partial class MainWindow : Window
         var resetDefaultSeqBtn = UiControls.ActionButton(I18n.S("恢复默认", "Reset"));
         void CommitDefaultSequence(string? rawSeq, bool forceNotify = false)
         {
+            if (!_controller.IsProActive)
+            {
+                if (forceNotify)
+                    ShowTransientFooterNotice(AppEdition.ProRequired);
+                return;
+            }
             string current = _controller.Preferences.GetEffectiveDefaultAutoTypeSequence();
             string candidate = string.IsNullOrWhiteSpace(rawSeq)
                 ? AutoTypeSequence.DefaultSequence
@@ -3491,7 +3498,7 @@ public sealed partial class MainWindow : Window
                 {
                     Children =
                     {
-                        UiControls.SectionLabel(I18n.S("全局默认按键序列（规则未指定专属序列时生效；支持 {USERNAME}、{PASSWORD}、{TOTP}、{FIELD:字段名}、{TAB}、{ENTER}、{DELAY 200}）", "Global Default Keystroke Sequence (used when a rule has no custom sequence; supports {USERNAME}, {PASSWORD}, {TOTP}, {FIELD:Name}, {TAB}, {ENTER}, {DELAY 200})")),
+                        UiControls.SectionLabel(I18n.S("全局默认按键序列 · Pro（规则未指定专属序列时生效）", "Global Default Keystroke Sequence · Pro (used when a rule has no custom sequence)", "全域預設按鍵序列 · Pro（規則未指定專屬序列時生效）", "既定のキーシーケンス · Pro（ルールにシーケンスがない場合に使用）")),
                         defaultSeqRow
                     }
                 },
@@ -3505,7 +3512,7 @@ public sealed partial class MainWindow : Window
                     I18n.S("默认在自动输入密码完毕后紧接按下回车键", "Automatically press Enter after typing password by default"),
                     _autoSubmitCheck),
                 UiControls.SettingToggleRow(
-                    I18n.S("自动填充后接力复制 2FA 验证码 (TOTP)", "Copy TOTP After Autofill"),
+                    I18n.S("自动填充后复制验证码 · Pro", "Copy TOTP After Autofill · Pro", "自動填寫後複製驗證碼 · Pro", "自動入力後に TOTP をコピー · Pro"),
                     I18n.S("若登录条目包含两步验证，填充后自动安全复制动态码", "Automatically copy live TOTP code to clipboard for 2FA entries"),
                     _copyTotpAfterFillCheck),
                 new Border { Height = 1, Background = UiPalette.BorderSubtle },
@@ -3622,7 +3629,8 @@ public sealed partial class MainWindow : Window
                 _ => 4
             };
 
-            _autoSyncCombo.SelectedIndex = p.AutoSyncMinutes switch
+            _autoSyncCombo.IsEnabled = _controller.IsProActive;
+            _autoSyncCombo.SelectedIndex = (_controller.IsProActive ? p.AutoSyncMinutes : 0) switch
             {
                 0 => 0,
                 <= 15 => 1,
@@ -3639,7 +3647,8 @@ public sealed partial class MainWindow : Window
             _autoStartCheck.IsChecked = StartupAndElevationService.IsAutoStartEnabled();
             _hideQuickAccessOnBlurCheck.IsChecked = p.HideQuickAccessOnBlur;
             _autoSubmitCheck.IsChecked = p.AutoSubmitEnter;
-            _copyTotpAfterFillCheck.IsChecked = p.CopyTotpAfterAutofill;
+            _copyTotpAfterFillCheck.IsEnabled = _controller.IsProActive;
+            _copyTotpAfterFillCheck.IsChecked = _controller.IsProActive && p.CopyTotpAfterAutofill;
             _clipboardTtlInput.Value = p.ClipboardClearSeconds;
             _tabDelayInput.Value = p.Delay;
             _charIntervalInput.Value = p.KeyPressIntervalMs;
@@ -3649,7 +3658,8 @@ public sealed partial class MainWindow : Window
             _suppressThemeSelectionEvent = false;
         }
 
-        _defaultSequenceBox.Text = p.GetEffectiveDefaultAutoTypeSequence();
+        _defaultSequenceBox.IsReadOnly = !_controller.IsProActive;
+        _defaultSequenceBox.Text = _controller.Edition.DefaultSequence(p);
         _serverUrlBox.Text = p.Server;
         _mirrorUrlBox.Text = p.GitHubMirror;
         _resetAppBtn.IsEnabled = !_controller.IsBusy;
@@ -4484,6 +4494,12 @@ public sealed partial class MainWindow : Window
 
     private async Task OpenAccountLoginFormAsync(string? targetAccountId = null, bool createNewAccount = false)
     {
+        if (createNewAccount && _controller.Accounts.Count > 0 && !_controller.IsProActive)
+        {
+            SwitchPage(4);
+            ShowTransientFooterNotice(AppEdition.ProRequired);
+            return;
+        }
         if (string.IsNullOrEmpty(_controller.CliPath))
         {
             SwitchPage(1);

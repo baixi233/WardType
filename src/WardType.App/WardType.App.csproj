@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <EnableWardTypePro Condition="'$(EnableWardTypePro)' == '' and Exists('../WardType.Pro/WardType.Pro.csproj')">true</EnableWardTypePro>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <DefineConstants Condition="'$(EnableWardTypePro)' == 'true'">$(DefineConstants);WARDTYPE_PRO</DefineConstants>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>WardType</AssemblyName>
@@ -7,6 +10,10 @@
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../LICENSE" Pack="true" PackagePath="" />
+  </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\WardType.ico" LogicalName="WardType.Assets.WardType.ico" />
@@ -21,5 +28,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\WardType.Core\WardType.Core.csproj" />
+    <InternalsVisibleTo Include="WardType.Tests" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(EnableWardTypePro)' == 'true'">
+    <None Include="../WardType.Pro/LICENSE-COMMERCIAL" Pack="true" PackagePath="" />
+    <ProjectReference Include="..\WardType.Pro\WardType.Pro.csproj" />
+    <Compile Include="..\WardType.Pro\Desktop\*.cs" Link="Pro\%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

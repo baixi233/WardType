@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
+    <EnableWardTypePro Condition="'$(EnableWardTypePro)' == '' and Exists('../../src/WardType.Pro/WardType.Pro.csproj')">true</EnableWardTypePro>
+    <DefineConstants Condition="'$(EnableWardTypePro)' == 'true'">$(DefineConstants);WARDTYPE_PRO</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -10,6 +12,10 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <PackageReference Include="Avalonia.Skia" Version="11.2.3" />
     <PackageReference Include="Avalonia.Headless.XUnit" Version="11.2.3" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EnableWardTypePro)' == 'true'">
+    <ProjectReference Include="..\..\src\WardType.Pro\WardType.Pro.csproj" />
+    <Compile Include="..\..\src\WardType.Pro\Tests\*.cs" Link="Pro\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

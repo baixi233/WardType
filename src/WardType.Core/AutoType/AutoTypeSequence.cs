@@ -19,7 +19,9 @@ public enum FillPreset
     /// <summary>Types only the Password field.</summary>
     PasswordOnly = 3,
     /// <summary>Resolves and types only the 2FA TOTP code.</summary>
-    TotpOnly = 4
+    TotpOnly = 4,
+    /// <summary>Types Username -&gt; Tab -&gt; Password using the built-in sequence.</summary>
+    StandardSequence = 5
 }
 
 /// <summary>
@@ -142,6 +144,7 @@ public static class AutoTypeSequence
             FillPreset.UsernameOnly => "{USERNAME}",
             FillPreset.PasswordOnly => "{PASSWORD}",
             FillPreset.TotpOnly => "{TOTP}",
+            FillPreset.StandardSequence => DefaultSequence,
             _ => resolvedDefault
         };
 

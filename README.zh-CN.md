@@ -25,6 +25,8 @@
 
 ## ✨ 核心特性
 
+**Free** 支持单个保管库、精确窗口规则、基础和单字段自动填充、手动同步及全部安全保护。**Pro** 增加多库并行、正则规则、自定义按键序列、填充后自动复制 TOTP 和后台自动同步。Free 会保留已有的 Pro 规则和账号配置，重新激活后可继续使用。
+
 - **⚡ Spotlight 级全局快捷填充面板与集中式快捷键管理**
   - 按下全局热键（默认 `Ctrl + Alt + Space`）即刻捕获目标窗口与输入焦点，并内置独立的 **「快捷键管理」** 界面集中管理全局唤起、快捷填充面板与主窗口的全部快捷键，支持点击实时录制、同作用域冲突检测与一键恢复默认。
   - 自动提取目标进程原生图标、EXE 应用名与窗口标题，根据桌面规则自动置顶匹配条目，全流程纯键盘完成：
@@ -188,6 +190,9 @@ flowchart LR
 # 构建并打包 Windows x64（AMD64）便携版
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
+# 构建不含 WardType Pro 的 Free 版
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Free -OutputDirectory bin\free
+
 # 构建并打包 Windows ARM64 原生版
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-arm64 -OutputDirectory bin\arm64
 
@@ -204,6 +209,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64
 # 显式构建 Apple Silicon 或 Intel 发行包
 ./packaging/macos/build-macos.sh --runtime osx-arm64 --output dist/macos
 ./packaging/macos/build-macos.sh --runtime osx-x64 --output dist/macos
+
+# 构建不含 WardType Pro 的 Free 版
+EnableWardTypePro=false ./packaging/macos/build-macos.sh
 ```
 
 该脚本会自动执行 `tests/WardType.Tests` 中的全部单元测试与 Avalonia Skia 无头 UI 渲染测试，并在输出目录生成单文件可执行程序 `WardType.exe` 与对应发行压缩包。
@@ -214,6 +222,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64
 dotnet test WardType.sln --configuration Release
 ```
 
+移除 `src/WardType.Pro/` 后仍可构建 Free 版。包含 Pro 的构建默认以 Free 模式启动，在「关于与更新」输入有效激活码即可启用 Pro。发行构建通过同名 MSBuild 属性或环境变量 `WardTypeProPublicKey`（Base64 编码的 DER ECDSA P-256 SPKI 公钥）和 `WardTypeReleaseDateUtc`（固定 UTC 发布日期，格式为 `yyyy-MM-dd`）启用验签。签名私钥由发卡端保管。激活码格式为 `WT1.<base64url JSON 载荷>.<base64url 签名>`，对原始 UTF-8 载荷执行 ECDSA P-256/SHA-256 签名，签名采用 IEEE P1363 格式。客户端比较本版本发布日期与签名载荷中的 `updatesUntil`，购买所覆盖的版本可长期使用。
+
 ### 目录结构
 
 ```text
@@ -222,7 +232,8 @@ dotnet test WardType.sln --configuration Release
 ├── packaging/macos/              # macOS .app 应用包构建脚本（build-macos.sh、Info.plist.template、1024px 品牌图标）
 ├── src/
 │   ├── WardType.Core/           # 跨平台核心库（保管库通信、URI 规则、排序、TOTP、加密存储、i18n、核心管理）
-│   └── WardType.App/            # Avalonia 11 桌面界面与各操作系统底层集成（Windows Win32 与 macOS Cocoa/AX/CGEvent/Carbon）
+│   ├── WardType.App/            # Free 桌面应用、Avalonia 控件与系统集成
+│   └── WardType.Pro/            # 商业版功能集成与离线验签
 ├── tests/
 │   └── WardType.Tests/          # xUnit 单元测试、双设备并发模拟测试与 Headless UI 渲染核验
 ├── Directory.Build.props         # 统一编译属性与版本元数据
@@ -251,4 +262,8 @@ dotnet test WardType.sln --configuration Release
 
 ## 📄 许可
 
-WardType 源码可按 [WardType 个人使用许可](LICENSE) 审查。Bitwarden® 为 Bitwarden Inc. 的注册商标。WardType 是独立的第三方项目。
+WardType 源码可供审查。[WardType 个人使用许可](LICENSE)允许为个人非商业用途构建、修改和运行 Free 版。源码或二进制的商用、再分发，包括改名后发布，均须另行取得许可。
+
+`src/WardType.Pro/` 目录和官方构建中的 Pro 组件采用 [WardType Pro 商业许可](src/WardType.Pro/LICENSE-COMMERCIAL)。购买 Pro 后，可按购买条款使用授权覆盖的官方版本。
+
+Bitwarden® 是 Bitwarden Inc. 的注册商标。WardType 是独立项目，与 Bitwarden Inc. 无隶属关系。

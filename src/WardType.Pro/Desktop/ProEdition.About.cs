@@ -1,0 +1,124 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using WardType.App.UI;
+using WardType.Core.Localization;
+using WardType.Pro.Licensing;
+
+namespace WardType.App.Services;
+
+internal sealed partial class ProEdition
+{
+    private Control CreateLicenseCard(AppController controller)
+    {
+        var state = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var message = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        var key = new TextBox
+        {
+            Watermark = I18n.S("粘贴激活码", "Paste activation key", "貼上啟用碼", "ライセンスキーを貼り付け"),
+            PasswordChar = '●',
+            MaxLength = OfflineLicenseVerifier.MaxKeyLength
+        };
+        var activate = UiControls.ActionButton(I18n.S("激活", "Activate", "啟用", "有効化"), primary: true);
+        var import = UiControls.ActionButton(I18n.S("导入激活码", "Import Activation Key", "匯入啟用碼", "ライセンスキーの読み込み"));
+        var deactivate = UiControls.ActionButton(I18n.S("退出本机激活", "Deactivate on This Device", "取消本機啟用", "この端末で無効化"));
+
+        void Refresh()
+        {
+            var current = _licenses.Current;
+            state.Text = Describe(current);
+            if (current.UpdatesUntil is { } updatesUntil)
+            {
+                state.Text += " · " + string.Format(I18n.S(
+                    "更新权至 {0:yyyy-MM-dd}", "Updates through {0:yyyy-MM-dd}",
+                    "更新權至 {0:yyyy-MM-dd}", "更新期限 {0:yyyy-MM-dd}"), updatesUntil);
+                if (current.MaskedEmail != null)
+                    state.Text += " · " + current.MaskedEmail;
+            }
+            key.IsEnabled = current.Status != LicenseStatus.Unconfigured;
+            import.IsEnabled = key.IsEnabled;
+            activate.IsEnabled = key.IsEnabled && !string.IsNullOrWhiteSpace(key.Text);
+            deactivate.IsVisible = current.Status is LicenseStatus.Valid or LicenseStatus.UpdatesExpired or LicenseStatus.Invalid;
+        }
+
+        async Task ChangeAsync(Func<LicenseResult> change, LicenseStatus expected)
+        {
+            LicenseResult? result = null;
+            bool changed = await controller.TryChangeEditionAsync(() =>
+            {
+                result = change();
+                return result.Status == expected;
+            });
+
+            if (changed)
+                key.Text = string.Empty;
+            message.IsVisible = !changed;
+            message.Text = result != null ? Describe(result) : I18n.S(
+                "请等待当前操作完成后重试。", "Wait for the current operation to finish and try again.",
+                "請等待目前操作完成後再試。", "現在の操作が完了してからもう一度お試しください。");
+            Refresh();
+        }
+
+        key.TextChanged += (_, _) => Refresh();
+        activate.Click += async (_, _) => await ChangeAsync(() => _licenses.Activate(key.Text ?? ""), LicenseStatus.Valid);
+        import.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(import)?.StorageProvider is not { CanOpen: true } storage)
+                return;
+
+            try
+            {
+                var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+                {
+                    Title = I18n.S("导入 WardType 激活码", "Import WardType Activation Key",
+                        "匯入 WardType 啟用碼", "WardType ライセンスキーの読み込み")
+                });
+                if (files.Count == 0) return;
+
+                using var file = files[0];
+                using var reader = new StreamReader(await file.OpenReadAsync());
+                char[] buffer = new char[OfflineLicenseVerifier.MaxKeyLength + 1];
+                int count = await reader.ReadBlockAsync(buffer.AsMemory());
+                string imported = new(buffer, 0, count);
+                await ChangeAsync(() => _licenses.Activate(imported), LicenseStatus.Valid);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                message.Text = Describe(new(LicenseStatus.StorageError));
+                message.IsVisible = true;
+            }
+        };
+        deactivate.Click += async (_, _) => await ChangeAsync(_licenses.Deactivate, LicenseStatus.Inactive);
+        Refresh();
+
+        return UiControls.Card(new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = "WardType Pro", FontSize = 15, FontWeight = FontWeight.SemiBold },
+                state,
+                key,
+                new WrapPanel { Children = { activate, import, deactivate } },
+                message
+            }
+        });
+    }
+
+    private static string Describe(LicenseResult license) => license.Status switch
+    {
+        LicenseStatus.Valid => I18n.S("Pro 已激活", "Pro activated", "Pro 已啟用", "Pro 有効"),
+        LicenseStatus.UpdatesExpired => I18n.S(
+            "当前版本超出授权更新期。", "This release is outside your license's update period.",
+            "目前版本超出授權更新期。", "このリリースはライセンスの更新期間外です。"),
+        LicenseStatus.Invalid => I18n.S("激活码无效。", "Invalid activation key.", "啟用碼無效。", "ライセンスキーが無効です。"),
+        LicenseStatus.Unconfigured => I18n.S(
+            "此构建未配置激活。", "Activation is unavailable in this build.",
+            "此組建未設定啟用。", "このビルドでは有効化できません。"),
+        LicenseStatus.StorageError => I18n.S(
+            "无法访问本机授权文件。", "Could not access the local license file.",
+            "無法存取本機授權檔案。", "ローカルのライセンスファイルにアクセスできません。"),
+        _ => I18n.S("Free · 等待激活", "Free · Awaiting activation", "Free · 等待啟用", "Free · 有効化待ち")
+    };
+}

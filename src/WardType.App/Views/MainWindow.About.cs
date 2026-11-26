@@ -73,7 +73,7 @@ public sealed partial class MainWindow
         verTag.Margin = new Thickness(0, 0, 6, 0);
         var ridTag = UiControls.SemiTag($"{rid} · {distLabel}", "Grey", 11.5);
         ridTag.Margin = new Thickness(0, 0, 6, 0);
-        var licTag = UiControls.SemiTag(I18n.S("仅限个人使用", "Personal Use", "僅限個人使用", "個人利用"), "Grey", 11.5);
+        var licTag = UiControls.SemiTag(_controller.Edition.LicenseLabel, "Grey", 11.5);
         versionTags.Children.Add(verTag);
         versionTags.Children.Add(ridTag);
         versionTags.Children.Add(licTag);
@@ -336,7 +336,7 @@ public sealed partial class MainWindow
             }
         });
 
-        viewer.Content = new StackPanel
+        var content = new StackPanel
         {
             MaxWidth = 840,
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -366,6 +366,9 @@ public sealed partial class MainWindow
             }
         };
 
+        if (_controller.Edition.BuildLicenseCard(_controller) is { } licenseCard)
+            content.Children.Insert(2, licenseCard);
+        viewer.Content = content;
         RefreshAboutPage();
     }
 
@@ -440,6 +443,13 @@ public sealed partial class MainWindow
                     "A newer release was found, but no matching prebuilt asset for this architecture was detected. Open the Release page to download manually.");
                 _downloadUpdateBtn.IsVisible = false;
             }
+
+            if (_controller.Edition.IsOutsideUpdatePeriod(latest.PublishedAt))
+                _aboutUpdateStatusDetail.Text += "\n" + I18n.S(
+                    "此版本超出当前 Pro 更新期，升级后将以 Free 模式运行。",
+                    "This release is outside your Pro update period and will run in Free mode.",
+                    "此版本超出目前 Pro 更新期，升級後將以 Free 模式執行。",
+                    "このリリースは Pro の更新期間外のため、更新後は Free モードで動作します。");
 
             _aboutUpdateBanner.Background = UiPalette.AccentSoftBg;
             _aboutUpdateBanner.BorderBrush = UiPalette.AccentSoftBorder;

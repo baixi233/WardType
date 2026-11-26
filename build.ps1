@@ -11,6 +11,8 @@
     Bundles the .NET 10 runtime inside the single-file executable (zero runtime prerequisite).
 .PARAMETER SkipTests
     Skips running the xUnit & Avalonia Headless test suite before publishing.
+.PARAMETER Free
+    Builds without WardType Pro.
 #>
 param(
     [string]$OutputDirectory = 'bin',
@@ -19,7 +21,8 @@ param(
     [string]$Runtime = 'win-x64',
     [string]$Version = '',
     [switch]$SelfContained,
-    [switch]$SkipTests
+    [switch]$SkipTests,
+    [switch]$Free
 )
 
 $ErrorActionPreference = 'Stop'
@@ -42,11 +45,13 @@ $dotnet = Resolve-DotnetExe
 $solution = Join-Path $PSScriptRoot 'WardType.sln'
 $appProject = Join-Path $PSScriptRoot 'src\WardType.App\WardType.App.csproj'
 $output = if ([IO.Path]::IsPathRooted($OutputDirectory)) { $OutputDirectory } else { Join-Path $PSScriptRoot $OutputDirectory }
+$proEnabled = -not $Free -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'src\WardType.Pro\WardType.Pro.csproj'))
+$editionArgs = @("-p:EnableWardTypePro=$($proEnabled.ToString().ToLowerInvariant())")
 
 Write-Host "Using .NET SDK: $(& $dotnet --version) ($dotnet) | Target: $Runtime (SelfContained=$SelfContained)"
 
 if (-not $SkipTests) {
-    & $dotnet test $solution -c $Configuration --nologo
+    & $dotnet test $solution -c $Configuration --nologo @editionArgs
     if ($LASTEXITCODE -ne 0) { throw 'WardType test suite failed.' }
 }
 
@@ -75,12 +80,16 @@ $selfContainedFlag = if ($SelfContained) { 'true' } else { 'false' }
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:DebugType=embedded `
-    -o $output --nologo
+    -o $output --nologo @editionArgs
 if ($LASTEXITCODE -ne 0) { throw "WardType publish ($Runtime) failed." }
 
 $variant = if ($SelfContained) { "$Runtime-standalone" } else { $Runtime }
 $zipPath = Join-Path $output "WardType-$appVersion-$variant.zip"
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
-Compress-Archive -Path $targetExe -DestinationPath $zipPath -Force
+$packageFiles = @($targetExe, (Join-Path $PSScriptRoot 'LICENSE'))
+if ($proEnabled) {
+    $packageFiles += Join-Path $PSScriptRoot 'src\WardType.Pro\LICENSE-COMMERCIAL'
+}
+Compress-Archive -LiteralPath $packageFiles -DestinationPath $zipPath -Force
 
 Get-Item -LiteralPath $targetExe, $zipPath | Select-Object FullName, Length, LastWriteTime
