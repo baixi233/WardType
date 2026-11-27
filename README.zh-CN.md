@@ -215,6 +215,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64
 EnableWardTypePro=false ./packaging/macos/build-macos.sh
 ```
 
+macOS 发行包文件名使用 `macos-arm64` 表示 Apple Silicon，`macos-x64` 表示 Intel。
+
 该脚本会自动执行 `tests/WardType.Tests` 中的全部单元测试与 Avalonia Skia 无头 UI 渲染测试，并在输出目录生成单文件可执行程序 `WardType.exe` 与对应发行压缩包。
 
 如果仅需运行测试套件：

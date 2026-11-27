@@ -215,6 +215,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64
 EnableWardTypePro=false ./packaging/macos/build-macos.sh
 ```
 
+macOS release filenames use `macos-arm64` for Apple Silicon and `macos-x64` for Intel.
+
 The script automatically executes all unit tests and Avalonia Skia Headless UI render tests in `tests/WardType.Tests` before publishing `WardType.exe` and its release ZIP archive.
 
 To run the test suite only:

@@ -95,6 +95,29 @@ public sealed class AppUpdateManagerTests
         Assert.Equal("WardType-v1.2.0-macos-arm64.dmg", macDmg?.FileName);
     }
 
+    [Theory]
+    [InlineData("arm64", "x64", true)]
+    [InlineData("x64", "arm64", false)]
+    public void MacAssetSelectionMatchesArchitectureAndPrefersDmg(string arch, string otherArch, bool includeDmg)
+    {
+        string rid = $"macos-{arch}";
+        var assets = new List<AppUpdateAsset>
+        {
+            new($"WardType-v1.2.0-macos-{otherArch}.dmg", "", 0, null),
+            new($"WardType-v1.2.0-osx-{arch}.dmg", "", 0, null)
+        };
+        var release = new AppReleaseInfo("v1.2.0", new Version(1, 2, 0), "", "", "", null, false, false, assets, null);
+        Assert.Null(AppUpdateManager.SelectBestAsset(release, rid, preferStandalone: true));
+
+        assets.Add(new($"WardType-v1.2.0-{rid}.zip", "", 0, null));
+        if (includeDmg)
+            assets.Add(new($"WardType-v1.2.0-{rid}.dmg", "", 0, null));
+
+        var selected = AppUpdateManager.SelectBestAsset(release, rid, preferStandalone: true);
+
+        Assert.Equal($"WardType-v1.2.0-{rid}.{(includeDmg ? "dmg" : "zip")}", selected?.FileName);
+    }
+
     [Fact]
     public async Task CheckForUpdates_Reads_Release_Metadata_And_License_Date_From_GitHub()
     {
