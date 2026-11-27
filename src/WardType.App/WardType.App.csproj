@@ -13,9 +13,6 @@
 
   <ItemGroup>
     <None Include="../../LICENSE" Pack="true" PackagePath="" />
-  </ItemGroup>
-
-  <ItemGroup>
     <EmbeddedResource Include="Assets\WardType.ico" LogicalName="WardType.Assets.WardType.ico" />
   </ItemGroup>
 
