@@ -1,0 +1,105 @@
+name: Regenerate Release Notes
+
+# Rewrites the notes of an existing GitHub Release without rebuilding packages.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to update (e.g. v1.2.0)"
+        required: true
+        type: string
+      base_ref:
+        description: "Optional base tag or commit SHA (defaults to previous reachable v* tag)"
+        required: false
+        default: ""
+        type: string
+      models:
+        description: "Optional comma-separated Gemini models (defaults to WARDTYPE_GEMINI_MODELS or gemini-4-hydrogen,gemini-3.8-flash)"
+        required: false
+        default: ""
+        type: string
+      allow_fallback:
+        description: "Allow falling back to Conventional Commits if Gemini fails"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  regenerate-release-notes:
+    name: Regenerate Release Notes
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Validate tag input
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "Invalid tag format: '$TAG' (expected e.g. v1.2.0)." >&2
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify release tag exists
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          git rev-parse --verify "refs/tags/${TAG}" >/dev/null
+
+      - name: Install Gemini SDK
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_API_TOKEN }}
+        shell: bash
+        run: |
+          if [[ -n "$GEMINI_API_KEY" ]]; then
+            if ! python3 -m pip install --quiet -r .github/scripts/requirements-changelog.txt; then
+              echo "::warning::Failed to install google-genai."
+            fi
+          fi
+
+      - name: Generate Bilingual Release Notes
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          BASE_REF: ${{ inputs.base_ref }}
+          ALLOW_FALLBACK: ${{ inputs.allow_fallback }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_API_TOKEN }}
+          GEMINI_CHANGELOG_MODELS: ${{ inputs.models || vars.WARDTYPE_GEMINI_MODELS }}
+        run: |
+          set -euo pipefail
+          args=(
+            --tag "$TAG"
+            --head-ref "refs/tags/$TAG"
+            --output release-notes.md
+          )
+          if [[ -n "$BASE_REF" ]]; then
+            args+=(--base-ref "$BASE_REF")
+          fi
+          if [[ "$ALLOW_FALLBACK" != "true" ]]; then
+            args+=(--require-ai)
+          fi
+          python3 .github/scripts/generate_changelog.py "${args[@]}"
+          cat release-notes.md
+
+      - name: Update GitHub Release body
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --notes-file release-notes.md

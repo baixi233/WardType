@@ -149,7 +149,7 @@ flowchart LR
 - **Zero Master Password Disk Persistence by Default**: Master passwords are passed exclusively to the local official Bitwarden CLI via scrubbed environment variables to obtain an in-memory session token. Locking, OS lock screen, sleep, and inactivity clear the session and cancel active vault operations.
 - **Focus Re-Verification & Abort Guard**: Follows a strict **Capture → Search → Confirm → Re-Verify & Type** loop, verifying HWND/PID/TID/focus before typing and aborting immediately upon physical mouse or keyboard intervention.
 - **Supply-Chain Verification**: Validates archive byte length, SHA-256 digest, OS publisher code signatures (Windows `Bitwarden Inc.` Authenticode & macOS `codesign` Developer ID when fetched via mirrors), and binary `--version` output before activating a downloaded CLI.
-- **Unified Portable `WardTypeData/` Directory**: All runtime data (`WardTypeData/settings.json`, `WardTypeData/credentials.bin`, `WardTypeData/quick-pin.bin`, `WardTypeData/core/*/bw[.exe]`, `WardTypeData/vault/data.json`, `WardTypeData/updates/`, and optional `WardTypeData/locales/`) resides cleanly inside a single `WardTypeData/` folder—alongside `WardType.exe` on Windows/portable builds, or in `~/Library/Application Support/WardType/WardTypeData` when launched from a signed macOS `WardType.app` bundle—using relative CLI paths so backing up or migrating only requires copying `WardTypeData/`.
+- **Unified `WardTypeData/` Directory**. On Windows and portable builds, it is next to the executable. For macOS `.app` bundles it is at `~/Library/Application Support/WardType/WardTypeData`. It contains `settings.json`, `quick-pin.bin` when configured, downloaded CLI versions in `core/`, update staging in `updates/`, and optional language packs in `locales/`. Each account keeps its optional `credentials.bin` and CLI data in `accounts/<id>/credentials.bin` and `accounts/<id>/vault/`. Back up the whole directory. Moving it to another machine or OS user can require signing in and configuring Quick PIN again.
 
 ---
 
@@ -240,18 +240,21 @@ Use the first command's output for `WardTypeProPublicKey` and send the resulting
 
 Configure the following under **Settings → Environments → release → Environment variables**. Pushing a `v*` tag builds and publishes a release. Pull requests into `main` run the test matrix. Direct pushes to `main` do not trigger the workflow. Move any existing variables with the same names from repository or organization scope into this environment so those values do not override the release settings or fill in omitted options. If the environment restricts deployment refs, allow `v*` tags.
 
-| Environment variable | Value |
+| Environment variable / secret | Value |
 | --- | --- |
 | `WARDTYPE_UPDATE_REPOSITORY` | WardType GitHub repository, for example `your-org/wardtype-releases`. Required for tag releases. |
 | `WARDTYPE_PRO_PUBLIC_KEY` | Base64 P-256 public key from the issuer. Required for tag releases. |
 | `WARDTYPE_PRO_REQUEST_URL` | Optional HTTPS page for obtaining an activation key. Leaving it blank hides the button. |
+| `WARDTYPE_GEMINI_MODELS` | Optional comma-separated Gemini model fallback order for release notes. Defaults to `gemini-4-hydrogen,gemini-3.8-flash`. |
+| `GEMINI_API_KEY` *(Environment secret)* | Optional Google AI Studio API key for bilingual (English + Simplified Chinese) release notes (falls back across `WARDTYPE_GEMINI_MODELS`, then Conventional Commits when unset or unavailable). |
 
-`WARDTYPE_UPDATE_REPOSITORY` accepts `owner/repo` or the full HTTPS GitHub repository URL. The workflow validates the public key, derives the UTC release date from the tag, and publishes it in `wardtype-release-date.txt` for the updater's Pro entitlement check. For local builds, use the MSBuild properties or environment variables `WardTypeUpdateRepository` and `WardTypeProRequestUrl`. Builds without an update repository display a configuration message in **About & Updates**. Bitwarden CLI OSS downloads always use the official `bitwarden/clients` repository.
+`WARDTYPE_UPDATE_REPOSITORY` accepts `owner/repo` or the full HTTPS GitHub repository URL. The workflow validates the public key, derives the UTC release date from the tag, and publishes it in `wardtype-release-date.txt` for the updater's Pro entitlement check. To rewrite notes for an existing release without rebuilding, run the manual **Regenerate Release Notes** workflow. For local builds, use the MSBuild properties or environment variables `WardTypeUpdateRepository` and `WardTypeProRequestUrl`. Builds without an update repository display a configuration message in **About & Updates**. Bitwarden CLI OSS downloads always use the official `bitwarden/clients` repository.
 
 ### Repository Structure
 
 ```text
-├── .github/workflows/ci.yml      # GitHub Actions cross-platform test & Windows/macOS (x64 + ARM64) release workflow
+├── .github/workflows/            # GitHub Actions CI/release, manual preview packaging & release-notes regeneration
+├── .github/scripts/              # Bilingual Gemini + Conventional Commits release-note generator and unit tests
 ├── docs/images/                  # Rendered UI screenshots for README
 ├── packaging/macos/              # macOS .app bundle packager (build-macos.sh, Info.plist.template, 1024px brand PNG)
 ├── src/

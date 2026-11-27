@@ -149,7 +149,7 @@ flowchart LR
 - **默认零主密码持久化**：主密码仅通过清洗后的环境变量传递给本地官方 Bitwarden CLI 换取内存解锁会话密钥，默认绝不写入磁盘。主动锁定、系统锁屏、睡眠或闲置超时会清除会话并取消正在执行的保管库操作。
 - **填充焦点复核与中断保护**：快捷填充流程严格遵循 **「捕获 → 查找 → 确认 → 复核输入」** 四步闭环。切回原窗口后再次核验顶层窗口句柄、所属进程与线程及控件焦点；输入过程中实时监测物理鼠标按键与键盘修饰键/`Esc` 键，目标切换或人为干预时立即中止。
 - **供应链多重校验**：核心管理器从 GitHub Releases（或用户配置的 HTTPS 镜像加速站）获取 `bw` 发行包时，严格核验 ZIP 文件字节长度与 SHA-256 哈希；经镜像渠道取得元数据时，安装前额外调用系统原生代码签名校验（Windows Authenticode 与 macOS `codesign` 核验 `Bitwarden Inc.` 官方发布者），并在启用时复核二进制报告版本号。
-- **统一绿色便携 `WardTypeData/` 数据目录**：所有本地运行数据（`WardTypeData/settings.json`、`WardTypeData/credentials.bin`、`WardTypeData/quick-pin.bin`、`WardTypeData/core/*/bw[.exe]`、`WardTypeData/vault/data.json`、`WardTypeData/updates/` 以及可选的 `WardTypeData/locales/`）统一收敛在单个 `WardTypeData/` 目录内（Windows/便携模式位于程序同级 `WardTypeData/`，macOS `.app` 应用包模式位于 `~/Library/Application Support/WardType/WardTypeData` 以保持签名包只读完整），且内部核心路径自动保存为相对路径——日后备份或迁移目录只需整体复制 `WardTypeData/` 文件夹即可。
+- **统一的 `WardTypeData/` 数据目录**。Windows 和便携构建的数据目录在可执行文件旁，macOS `.app` 的数据目录在 `~/Library/Application Support/WardType/WardTypeData`。目录包含 `settings.json`、启用快捷 PIN 后生成的 `quick-pin.bin`、下载的 CLI 版本目录 `core/`、更新暂存目录 `updates/` 和可选的语言包目录 `locales/`。每个账号的可选登录凭据和 CLI 数据分别存放在 `accounts/<id>/credentials.bin` 和 `accounts/<id>/vault/`。备份时复制整个目录。迁移到其他机器或系统用户时，可能需要重新登录并设置快捷 PIN。
 
 ---
 
@@ -240,18 +240,21 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 
 在 **Settings → Environments → release → Environment variables** 配置下列变量。推送 `v*` 标签会构建并发布发行包，向 `main` 提交 Pull Request 会运行跨平台测试，直接推送 `main` 不触发该工作流。如果仓库或组织级已经设置了同名变量，请迁移到该环境，避免旧值覆盖发布配置或填入留空的选项。如果该环境限制发布引用，请放行 `v*` 标签。
 
-| 环境变量 | 填写内容 |
+| 环境变量 / Secret | 填写内容 |
 | --- | --- |
 | `WARDTYPE_UPDATE_REPOSITORY` | WardType 的 GitHub 仓库，例如 `your-org/wardtype-releases`。标签发行必填。 |
 | `WARDTYPE_PRO_PUBLIC_KEY` | 发卡端生成的 Base64 P-256 公钥。标签发行必填。 |
 | `WARDTYPE_PRO_REQUEST_URL` | 获取激活码的 HTTPS 页面，可选。留空时隐藏按钮。 |
+| `WARDTYPE_GEMINI_MODELS` | 可选，逗号分隔的 Gemini 更新日志模型降级顺序，默认 `gemini-4-hydrogen,gemini-3.8-flash`。 |
+| `GEMINI_API_KEY` *（Environment secret）* | 可选 Google AI Studio API Key，用于生成中英双语更新日志（按 `WARDTYPE_GEMINI_MODELS` 依次降级，未配置或不可用时无缝回退至 Conventional Commits 分类日志）。 |
 
-`WARDTYPE_UPDATE_REPOSITORY` 接受 `owner/repo` 或完整的 HTTPS GitHub 仓库地址。流水线会验证公钥，从标签提取固定的 UTC 发布日期，并发布为 `wardtype-release-date.txt`，供更新器判断 Pro 更新资格。本地打包可使用同名 MSBuild 属性或环境变量 `WardTypeUpdateRepository` 和 `WardTypeProRequestUrl`。缺少更新仓库配置的构建会在「关于与更新」显示配置提示。Bitwarden CLI OSS 固定从官方 `bitwarden/clients` 仓库下载。
+`WARDTYPE_UPDATE_REPOSITORY` 接受 `owner/repo` 或完整的 HTTPS GitHub 仓库地址。流水线会验证公钥，从标签提取固定的 UTC 发布日期，并发布为 `wardtype-release-date.txt`，供更新器判断 Pro 更新资格。如需在不重新打包的情况下刷新已发布版本的更新日志，可手动运行 **Regenerate Release Notes** 工作流。本地打包可使用同名 MSBuild 属性或环境变量 `WardTypeUpdateRepository` 和 `WardTypeProRequestUrl`。缺少更新仓库配置的构建会在「关于与更新」显示配置提示。Bitwarden CLI OSS 固定从官方 `bitwarden/clients` 仓库下载。
 
 ### 目录结构
 
 ```text
-├── .github/workflows/ci.yml      # GitHub Actions 跨平台自动测试与 Windows/macOS (x64 + ARM64) 自动发布流水线
+├── .github/workflows/            # GitHub Actions 跨平台测试与发布、手动预览打包与重生成更新日志工作流
+├── .github/scripts/              # 中英双语 Gemini + Conventional Commits 更新日志生成脚本与单元测试
 ├── docs/images/                  # README 界面实测渲染截图
 ├── packaging/macos/              # macOS .app 应用包构建脚本（build-macos.sh、Info.plist.template、1024px 品牌图标）
 ├── src/

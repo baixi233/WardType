@@ -1,0 +1,201 @@
+name: Build Preview Package
+
+# Manually builds Windows and/or macOS preview packages from any branch without
+# creating a GitHub Release. Artifacts expire automatically (minimum 1 day).
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Platform(s) to build"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - windows
+          - macos
+      windows_arch:
+        description: "Windows architecture (when building Windows)"
+        required: false
+        default: "x64"
+        type: choice
+        options:
+          - x64
+          - arm64
+          - both
+      windows_mode:
+        description: "Windows package mode (when building Windows)"
+        required: false
+        default: "portable"
+        type: choice
+        options:
+          - portable
+          - standalone
+          - both
+      macos_arch:
+        description: "macOS architecture (when building macOS)"
+        required: false
+        default: "arm64"
+        type: choice
+        options:
+          - arm64
+          - x64
+          - both
+      run_tests:
+        description: "Run test suite before packaging"
+        required: false
+        default: true
+        type: boolean
+      retention_days:
+        description: "Artifact retention in days (GitHub minimum is 1 day)"
+        required: false
+        default: "1"
+        type: choice
+        options:
+          - "1"
+          - "3"
+          - "7"
+
+permissions:
+  contents: read
+
+jobs:
+  preview-windows:
+    name: Preview Windows (${{ inputs.windows_arch }} / ${{ inputs.windows_mode }})
+    if: inputs.target == 'both' || inputs.target == 'windows'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run unit & headless UI tests
+        if: inputs.run_tests
+        run: dotnet test WardType.sln --configuration Release --nologo
+
+      - name: Build Windows preview packages
+        shell: pwsh
+        env:
+          WINDOWS_ARCH: ${{ inputs.windows_arch }}
+          WINDOWS_MODE: ${{ inputs.windows_mode }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $baseVer = '1.0.0'
+          if ((Get-Content Directory.Build.props -Raw) -match '<Version>([^<]+)</Version>') {
+            $baseVer = $Matches[1].Trim()
+          }
+          $shortSha = (git rev-parse --short HEAD).Trim()
+          $tag = "v$baseVer-preview.$shortSha"
+          New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+
+          $rids = switch ($env:WINDOWS_ARCH) {
+            'x64' { @('win-x64') }
+            'arm64' { @('win-arm64') }
+            default { @('win-x64', 'win-arm64') }
+          }
+
+          foreach ($rid in $rids) {
+            if ($env:WINDOWS_MODE -eq 'portable' -or $env:WINDOWS_MODE -eq 'both') {
+              $portDir = "artifacts/stage-$rid-portable"
+              ./build.ps1 -Runtime $rid -Version $tag -OutputDirectory $portDir -SkipTests
+              $portZip = Get-ChildItem -Path $portDir -Filter "WardType-*-$rid.zip" | Select-Object -First 1
+              Copy-Item $portZip.FullName "artifacts/WardType-$tag-$rid-portable.zip" -Force
+            }
+            if ($env:WINDOWS_MODE -eq 'standalone' -or $env:WINDOWS_MODE -eq 'both') {
+              $standDir = "artifacts/stage-$rid-standalone"
+              ./build.ps1 -Runtime $rid -Version $tag -SelfContained -OutputDirectory $standDir -SkipTests
+              $standZip = Get-ChildItem -Path $standDir -Filter "WardType-*-$rid-standalone.zip" | Select-Object -First 1
+              Copy-Item $standZip.FullName "artifacts/WardType-$tag-$rid-standalone.zip" -Force
+            }
+          }
+
+          Push-Location artifacts
+          $sums = @()
+          foreach ($file in Get-ChildItem -Filter '*.zip' | Sort-Object Name) {
+            $hash = (Get-FileHash -Algorithm SHA256 $file.FullName).Hash.ToLowerInvariant()
+            $sums += "$hash  $($file.Name)"
+          }
+          $sums | Set-Content -Path SHA256SUMS-preview-windows.txt -Encoding utf8NoBOM
+          Pop-Location
+
+      - name: Upload Windows preview artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WardType-preview-windows
+          retention-days: ${{ inputs.retention_days }}
+          path: |
+            artifacts/*.zip
+            artifacts/SHA256SUMS-preview-windows.txt
+
+  preview-macos:
+    name: Preview macOS (${{ inputs.macos_arch }})
+    if: inputs.target == 'both' || inputs.target == 'macos'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run cross-platform core & UI tests
+        if: inputs.run_tests
+        run: dotnet test WardType.sln --configuration Release --filter "FullyQualifiedName!~DualDevice_Sync_Merges" --nologo
+
+      - name: Build macOS preview packages
+        shell: bash
+        env:
+          MACOS_ARCH: ${{ inputs.macos_arch }}
+        run: |
+          set -euo pipefail
+          BASE_VER="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -n 1 | tr -d '[:space:]')"
+          BASE_VER="${BASE_VER:-1.0.0}"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          TAG="v${BASE_VER}-preview.${SHORT_SHA}"
+
+          chmod +x packaging/macos/build-macos.sh
+          mkdir -p artifacts
+
+          case "$MACOS_ARCH" in
+            arm64) RIDS=(osx-arm64) ;;
+            x64)   RIDS=(osx-x64) ;;
+            *)     RIDS=(osx-arm64 osx-x64) ;;
+          esac
+
+          for rid in "${RIDS[@]}"; do
+            ./packaging/macos/build-macos.sh \
+              --runtime "${rid}" \
+              --version "${TAG}" \
+              --output "artifacts/stage-${rid}" \
+              --self-contained \
+              --skip-tests
+
+            test -x "artifacts/stage-${rid}/WardType.app/Contents/MacOS/WardType"
+            test -f "artifacts/stage-${rid}/WardType.app/Contents/Info.plist"
+            test -f "artifacts/stage-${rid}/WardType.app/Contents/Resources/WardType.icns"
+
+            package="WardType-${TAG}-macos-${rid#osx-}"
+            cp "artifacts/stage-${rid}/${package}.zip" "artifacts/"
+            cp "artifacts/stage-${rid}/${package}.dmg" "artifacts/"
+          done
+
+          (
+            cd artifacts
+            shasum -a 256 WardType-*.zip WardType-*.dmg > SHA256SUMS-preview-macos.txt
+          )
+
+      - name: Upload macOS preview artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WardType-preview-macos
+          retention-days: ${{ inputs.retention_days }}
+          path: |
+            artifacts/*.zip
+            artifacts/*.dmg
+            artifacts/SHA256SUMS-preview-macos.txt

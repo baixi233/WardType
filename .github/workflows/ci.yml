@@ -5,6 +5,10 @@ on:
     tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/images/**'
+      - 'LICENSE'
 
 permissions:
   contents: read
@@ -40,6 +44,10 @@ jobs:
       - name: Run cross-platform core & UI tests (macOS / Linux)
         if: runner.os != 'Windows'
         run: dotnet test WardType.sln --configuration Release --no-build --filter "FullyQualifiedName!~DualDevice_Sync_Merges" --verbosity normal
+
+      - name: Run release script tests
+        if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 
   release-config:
     name: Read release environment and validate tag configuration
@@ -236,6 +244,7 @@ jobs:
     name: Publish Unified GitHub Release (Windows + macOS)
     needs: [ package-windows, package-macos, release-config ]
     runs-on: ubuntu-latest
+    environment: release
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
@@ -264,8 +273,22 @@ jobs:
           printf '%s\n' "$RELEASE_DATE_UTC" > wardtype-release-date.txt
           cat SHA256SUMS.txt
 
-      - name: Generate Release Notes from Conventional Commits
+      - name: Install Gemini SDK for bilingual changelog
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_API_TOKEN }}
         shell: bash
+        run: |
+          if [[ -n "$GEMINI_API_KEY" ]]; then
+            if ! python3 -m pip install --quiet -r .github/scripts/requirements-changelog.txt; then
+              echo "::warning::Failed to install google-genai; will fall back to Conventional Commits changelog."
+            fi
+          fi
+
+      - name: Generate Bilingual Release Notes (Gemini with Fallback)
+        shell: bash
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_API_TOKEN }}
+          GEMINI_CHANGELOG_MODELS: ${{ vars.WARDTYPE_GEMINI_MODELS }}
         run: |
           if [[ -f .github/scripts/generate_changelog.py ]]; then
             python3 .github/scripts/generate_changelog.py \
@@ -280,7 +303,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           body_path: release-notes.md
-          generate_release_notes: true
+          generate_release_notes: false
           files: |
             release-assets/*.zip
             release-assets/*.dmg
