@@ -28,9 +28,14 @@ public sealed partial class MainWindow
     private Button _cancelUpdateBtn = null!;
     private ProgressBar _aboutUpdateProgressBar = null!;
     private ComboBox _changelogVersionCombo = null!;
+    private Button _refreshChangelogBtn = null!;
     private TextBlock _changelogDateText = null!;
     private StackPanel _changelogBodyPanel = null!;
     private bool _suppressChangelogComboEvent;
+    private IReadOnlyList<AppReleaseInfo>? _changelogReleases;
+    private string? _changelogMirror;
+    private CancellationTokenSource? _changelogCts;
+    private bool _changelogFailed;
     private CancellationTokenSource? _appUpdateCts;
 
     private ScrollViewer BuildAboutPage()
@@ -307,6 +312,9 @@ public sealed partial class MainWindow
         };
 
         _changelogBodyPanel = new StackPanel { Spacing = 6 };
+        _refreshChangelogBtn = UiControls.ActionButton(
+            I18n.S("刷新日志", "Refresh Notes", "重新整理日誌", "更新履歴を再取得"), UiIcons.Refresh);
+        _refreshChangelogBtn.Click += async (_, _) => await LoadChangelogAsync(force: true);
 
         var changelogHeader = new Grid
         {
@@ -322,8 +330,14 @@ public sealed partial class MainWindow
                 _changelogDateText
             }
         });
-        Grid.SetColumn(_changelogVersionCombo, 2);
-        changelogHeader.Children.Add(_changelogVersionCombo);
+        var changelogActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { _changelogVersionCombo, _refreshChangelogBtn }
+        };
+        Grid.SetColumn(changelogActions, 2);
+        changelogHeader.Children.Add(changelogActions);
 
         var changelogCard = UiControls.Card(new StackPanel
         {
@@ -406,12 +420,14 @@ public sealed partial class MainWindow
                 ? AppUpdateManager.RepositoryNotConfigured
                 : _controller.Preferences.LastUpdateCheckUtc.HasValue
                 ? I18n.Format(
-                    "上次检查时间：{0:yyyy-MM-dd HH:mm}。点击上方「检查更新」获取最新 Release 与完整更新日志。",
-                    "Last checked: {0:yyyy-MM-dd HH:mm}. Click 'Check for Updates' to fetch the latest release and changelog.",
+                    "上次检查时间：{0:yyyy-MM-dd HH:mm}。",
+                    "Last checked: {0:yyyy-MM-dd HH:mm}.",
                     _controller.Preferences.LastUpdateCheckUtc.Value.ToLocalTime())
                 : I18n.S(
-                    "点击上方「检查更新」以查询 GitHub Releases 最新版本与完整更新日志。",
-                    "Click 'Check for Updates' above to query GitHub Releases and fetch full changelogs.");
+                    "点击「检查更新」以查询 GitHub Releases 上的最新版。",
+                    "Select 'Check for Updates' to look for the latest version on GitHub Releases.",
+                    "點擊「檢查更新」以查詢 GitHub Releases 上的最新版。",
+                    "「更新を確認」を押して GitHub Releases の最新版を確認してください。");
             _aboutUpdateBanner.Background = UiPalette.SubtleSurfaceBg;
             _aboutUpdateBanner.BorderBrush = UiPalette.BorderSubtle;
             _downloadUpdateBtn.IsVisible = false;
@@ -462,7 +478,9 @@ public sealed partial class MainWindow
         }
         else
         {
-            _aboutUpdateStatusTitle.Text = I18n.Format("当前已是最新版本（v{0}）", "You're Up to Date (v{0})", currentVer);
+            _aboutUpdateStatusTitle.Text = check.LatestRelease != null
+                ? I18n.Format("当前已是最新版本（v{0}）", "You're Up to Date (v{0})", currentVer)
+                : I18n.Format("当前版本：WardType v{0}", "Current Version: WardType v{0}", currentVer);
             string route = check.FromMirror ? I18n.S("加速通道", "Mirror") : I18n.S("GitHub 直连", "Direct GitHub");
             _aboutUpdateStatusDetail.Text = check.LatestRelease != null
                 ? I18n.Format(
@@ -470,36 +488,105 @@ public sealed partial class MainWindow
                     "Verified via {0}; latest published release is v{1}.",
                     route,
                     check.LatestRelease.Version)
-                : I18n.S("尚未在 GitHub Releases 发现已发布的版本记录，下方展示当前内置版本摘要。", "No published GitHub Releases found yet; showing built-in release summary below.");
+                : NoPublishedReleases();
             _aboutUpdateBanner.Background = UiPalette.EmeraldBg;
             _aboutUpdateBanner.BorderBrush = UiPalette.EmeraldBorder;
             _downloadUpdateBtn.IsVisible = false;
         }
 
-        // Populate Changelog selector
-        var releases = check?.Releases is { Count: > 0 } fetched
-            ? fetched
-            : new[] { AppUpdateManager.CreateBuiltInFallbackRelease(currentVer) };
+        RefreshChangelog();
+    }
+
+    private async Task LoadChangelogAsync(bool force = false)
+    {
+        if (AppUpdateManager.RepositoryUrl == null) return;
+        string mirror = _controller.Preferences.GitHubMirror;
+        if (string.Equals(_changelogMirror, mirror, StringComparison.Ordinal) &&
+            (_changelogCts != null || (!force && _changelogReleases != null)))
+            return;
+
+        _changelogCts?.Cancel();
+        using var cts = new CancellationTokenSource();
+        _changelogCts = cts;
+        _changelogMirror = mirror;
+        _changelogFailed = false;
+        _changelogReleases = null;
+        RefreshChangelog();
+        try
+        {
+            var releases = await AppUpdateManager.FetchChangelogAsync(mirror, cts.Token);
+            if (!cts.IsCancellationRequested)
+                _changelogReleases = releases;
+        }
+        catch
+        {
+            if (!cts.IsCancellationRequested)
+                _changelogFailed = true;
+        }
+        finally
+        {
+            if (ReferenceEquals(_changelogCts, cts))
+            {
+                _changelogCts = null;
+                if (!cts.IsCancellationRequested)
+                    RefreshChangelog();
+            }
+        }
+    }
+
+    private static string NoPublishedReleases() => I18n.S(
+        "GitHub Releases 暂无已发布的版本。", "No versions have been published on GitHub Releases yet.",
+        "GitHub Releases 暫無已發行的版本。", "GitHub Releases に公開済みのバージョンはまだありません。");
+
+    private void RefreshChangelog()
+    {
+        var releases = _changelogReleases ?? Array.Empty<AppReleaseInfo>();
+        var selectedTag = (_changelogVersionCombo.SelectedItem as AppReleaseInfo)?.TagName;
+        var selected = releases.FirstOrDefault(release => release.TagName == selectedTag) ?? releases.FirstOrDefault();
 
         _suppressChangelogComboEvent = true;
         try
         {
+            _changelogVersionCombo.IsVisible = releases.Count > 0;
             _changelogVersionCombo.ItemsSource = releases;
-            _changelogVersionCombo.SelectedIndex = 0;
+            _changelogVersionCombo.SelectedItem = selected;
         }
         finally
         {
             _suppressChangelogComboEvent = false;
         }
 
-        RenderChangelogRelease(releases[0]);
+        _refreshChangelogBtn.IsEnabled = AppUpdateManager.RepositoryUrl != null && _changelogCts == null;
+        if (selected != null)
+        {
+            RenderChangelogRelease(selected);
+            return;
+        }
+
+        _changelogDateText.Text = string.Empty;
+        _changelogBodyPanel.Children.Clear();
+        string placeholder = AppUpdateManager.RepositoryUrl == null
+            ? AppUpdateManager.RepositoryNotConfigured
+            : _changelogFailed
+            ? I18n.S("暂时无法获取 GitHub 更新日志，请点击「刷新日志」重试。", "Could not load GitHub release notes. Select 'Refresh Notes' to try again.",
+                "暫時無法取得 GitHub 更新日誌，請點擊「重新整理日誌」重試。", "GitHub の更新履歴を取得できませんでした。「更新履歴を再取得」を押して再試行してください。")
+            : _changelogReleases != null
+                ? NoPublishedReleases()
+                : I18n.S("正在从 GitHub Releases 获取更新日志…", "Loading release notes from GitHub Releases…",
+                    "正在從 GitHub Releases 取得更新日誌…", "GitHub Releases から更新履歴を取得しています…");
+        _changelogBodyPanel.Children.Add(new TextBlock
+        {
+            Text = placeholder,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = UiPalette.InkMuted
+        });
     }
 
     private void RenderChangelogRelease(AppReleaseInfo release)
     {
         _changelogDateText.Text = release.PublishedAt.HasValue
             ? I18n.Format("发布于 {0:yyyy-MM-dd}  ·  {1}", "Published {0:yyyy-MM-dd}  ·  {1}", release.PublishedAt.Value.ToLocalTime(), release.Title)
-            : I18n.Format("内置版本摘要  ·  {0}", "Built-in Summary  ·  {0}", release.Title);
+            : release.Title;
 
         _changelogBodyPanel.Children.Clear();
         string rawBody = string.IsNullOrWhiteSpace(release.Body)

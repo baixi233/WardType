@@ -552,6 +552,7 @@ public sealed partial class MainWindow : Window
     {
         _allowRealClose = true;
         _appUpdateCts?.Cancel();
+        _changelogCts?.Cancel();
         _coreTransferCts?.Cancel();
         _controller.StateChanged -= OnControllerStateChanged;
         _controller.VaultLocked -= OnVaultLocked;
@@ -4275,6 +4276,8 @@ public sealed partial class MainWindow : Window
                 _controller.Preferences.GitHubMirror = norm;
                 _controller.Preferences.Save();
                 RefreshGitHubMirrorDisplays();
+                if (_activePageIndex == 4)
+                    _ = LoadChangelogAsync();
                 ShowTransientFooterNotice(string.IsNullOrEmpty(norm)
                     ? I18n.S("已设为直连 GitHub。", "Configured for direct GitHub connection.")
                     : I18n.Format("已保存全局加速前缀：{0}", "Saved global mirror prefix: {0}", norm));
@@ -4532,7 +4535,11 @@ public sealed partial class MainWindow : Window
         if (index == 1) RefreshCoreLists();
         if (index == 2) RefreshShortcutsPage();
         if (index == 3) RefreshSettingsControls();
-        if (index == 4) RefreshAboutPage();
+        if (index == 4)
+        {
+            RefreshAboutPage();
+            _ = LoadChangelogAsync();
+        }
     }
 
     private async Task PrimaryAccountOrUnlockActionAsync()

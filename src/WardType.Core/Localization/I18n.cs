@@ -1080,11 +1080,19 @@ public static class I18n
         Seed("当前版本：WardType v{0}", "Current Version: WardType v{0}", "現在のバージョン: WardType v{0}");
         Seed("发现新版本：WardType v{0}（当前 v{1}）", "Update Available: WardType v{0} (current v{1})", "新しいバージョンが利用可能: WardType v{0}（現在 v{1}）");
         Seed("当前已是最新版本（v{0}）", "You're Up to Date (v{0})", "最新バージョンです（v{0}）");
-        Seed("点击上方「检查更新」以查询 GitHub Releases 最新版本与完整更新日志。",
-            "Click 'Check for Updates' above to query GitHub Releases and fetch full changelogs.",
-            "上の「更新を確認」をクリックすると GitHub Releases から最新版と更新履歴を取得します。");
+        Seed("点击「检查更新」以查询 GitHub Releases 上的最新版。",
+            "Select 'Check for Updates' to look for the latest version on GitHub Releases.",
+            "「更新を確認」を押して GitHub Releases の最新版を確認してください。",
+            "點擊「檢查更新」以查詢 GitHub Releases 上的最新版。");
         Seed("发布于 {0:yyyy-MM-dd}  ·  {1}", "Published {0:yyyy-MM-dd}  ·  {1}", "公開日 {0:yyyy-MM-dd}  ·  {1}");
-        Seed("内置版本摘要  ·  {0}", "Built-in Summary  ·  {0}", "内蔵リリース概要  ·  {0}");
+        Seed("刷新日志", "Refresh Notes", "更新履歴を再取得", "重新整理日誌");
+        Seed("正在从 GitHub Releases 获取更新日志…", "Loading release notes from GitHub Releases…",
+            "GitHub Releases から更新履歴を取得しています…", "正在從 GitHub Releases 取得更新日誌…");
+        Seed("GitHub Releases 暂无已发布的版本。", "No versions have been published on GitHub Releases yet.",
+            "GitHub Releases に公開済みのバージョンはまだありません。", "GitHub Releases 暫無已發行的版本。");
+        Seed("暂时无法获取 GitHub 更新日志，请点击「刷新日志」重试。", "Could not load GitHub release notes. Select 'Refresh Notes' to try again.",
+            "GitHub の更新履歴を取得できませんでした。「更新履歴を再取得」を押して再試行してください。",
+            "暫時無法取得 GitHub 更新日誌，請點擊「重新整理日誌」重試。");
         Seed("已开启启动时静默检查更新（每 24 小时最多一次）。", "Enabled silent startup update checks (at most once per 24h).", "起動時の自動更新確認を有効にしました（24 時間に最大 1 回）。");
         Seed("已关闭自动检查更新，仅在手动点击时检查。", "Disabled automatic update checks (manual check only).", "自動更新確認を無効にしました（手動確認のみ）。");
 
@@ -1110,7 +1118,7 @@ public static class I18n
         Seed("✓ 样本匹配命中", "✓ Matched", "✓ サンプル一致");
         Seed("✕ 样本未命中", "✕ No Match", "✕ 一致しません");
         Seed("「{0}」包含控制字符，无法通过模拟键盘输入，请使用安全复制。", "'{0}' contains control characters that cannot be typed via keyboard simulation. Use Secure Copy instead.", "「{0}」に制御文字が含まれているため自動入力できません。安全コピーをご利用ください。");
-        Seed("上次检查时间：{0:yyyy-MM-dd HH:mm}。点击上方「检查更新」获取最新 Release 与完整更新日志。", "Last checked: {0:yyyy-MM-dd HH:mm}. Click 'Check for Updates' to fetch the latest release and changelog.", "最終確認: {0:yyyy-MM-dd HH:mm}。上の「更新を確認」で最新版と更新履歴を取得します。");
+        Seed("上次检查时间：{0:yyyy-MM-dd HH:mm}。", "Last checked: {0:yyyy-MM-dd HH:mm}.", "最終確認: {0:yyyy-MM-dd HH:mm}。");
         Seed("下载体积超出 GitHub 发布声明大小，已中止。", "Downloaded size exceeded the published GitHub asset size; aborted.", "ダウンロードサイズが GitHub リリース情報の上限を超えたため中止しました。");
         Seed("下载地址跳转次数过多。", "Too many redirects while downloading archive.", "ダウンロード URL のリダイレクト回数が上限を超えました。");
         Seed("下载地址返回了无效的 HTTPS 跳转。", "Download URL returned an invalid HTTPS redirect.", "ダウンロード URL から無効な HTTPS リダイレクトが返されました。");

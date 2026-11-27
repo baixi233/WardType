@@ -125,6 +125,51 @@ public sealed class AppUpdateManagerTests
         Assert.Equal(new DateOnly(2026, 11, 26), res.LatestRelease?.LicenseReleaseDate);
     }
 
+    [Theory]
+    [InlineData("available")]
+    [InlineData("unreachable")]
+    [InlineData("invalid-json")]
+    [InlineData("empty")]
+    public async Task FetchChangelog_UsesMirrorThenFallsBackToOfficialFeed(string mirrorState)
+    {
+        const string mirror = "https://proxy.example.test/";
+        const string feed = """[{"tag_name":"v2.0.0","body":"## Published notes"}]""";
+        var requestedUrls = new List<string>();
+        var result = await AppUpdateManager.FetchChangelogAsync(mirror, CancellationToken.None, (url, _) =>
+        {
+            requestedUrls.Add(url);
+            if (!url.StartsWith(mirror, StringComparison.Ordinal)) return Task.FromResult(feed);
+            return mirrorState switch
+            {
+                "unreachable" => Task.FromException<string>(new HttpRequestException("Mirror unavailable")),
+                "invalid-json" => Task.FromResult("""{"message":"Unavailable"}"""),
+                "empty" => Task.FromResult("[]"),
+                _ => Task.FromResult(feed)
+            };
+        }, Repository);
+
+        var release = Assert.Single(result);
+        Assert.Equal("## Published notes", release.Body);
+        Assert.Equal(mirrorState == "available", release.FromMirror);
+        Assert.StartsWith(mirror + "https://api.github.com/repos/test-owner/wardtype-builds/releases?", requestedUrls[0]);
+        if (release.FromMirror)
+            Assert.Single(requestedUrls);
+        else
+        {
+            Assert.Equal(2, requestedUrls.Count);
+            Assert.StartsWith("https://api.github.com/repos/test-owner/wardtype-builds/releases?", requestedUrls[1]);
+        }
+    }
+
+    [Fact]
+    public async Task FetchChangelog_ReportsUnavailableFeedInsteadOfInventingReleaseNotes()
+    {
+        await Assert.ThrowsAsync<HttpRequestException>(() => AppUpdateManager.FetchChangelogAsync(
+            "https://proxy.example.test/", CancellationToken.None,
+            (_, _) => Task.FromException<string>(new HttpRequestException("Offline")), Repository));
+        Assert.Empty(await AppUpdateManager.FetchChangelogAsync(null, CancellationToken.None, (_, _) => Task.FromResult("[]"), Repository));
+    }
+
     [Fact]
     public async Task DownloadRejectsUntrustedMetadataOrMissingOfficialDigest()
     {

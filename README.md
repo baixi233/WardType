@@ -58,7 +58,7 @@
   - Built-in official Bitwarden CLI manager supporting custom HTTPS acceleration mirror prefixes (with automatic direct fallback), enforcing ZIP size, SHA-256 digest, and Windows `Bitwarden Inc.` Authenticode signature verification.
 - **⬆️ Built-in Self-Updater & Multi-Version Changelog (About & Updates)**
   - Checks official GitHub Releases directly, with an optional silent startup check at most once per 24 hours. A configured mirror can accelerate package downloads.
-  - Enforces file size and mandatory SHA-256 verification (`SHA256SUMS.txt` / GitHub digest) before atomic Windows `WardType.exe` replacement with `.bak` rollback and automatic relaunch (or opening verified `.dmg`/`.zip` packages on macOS), alongside a formatted multi-version Markdown Changelog viewer.
+  - Enforces file size and mandatory SHA-256 verification (`SHA256SUMS.txt` / GitHub digest) before atomic Windows `WardType.exe` replacement with `.bak` rollback and automatic relaunch, or opening verified `.dmg`/`.zip` packages on macOS. The changelog loads Markdown notes from GitHub Releases, tries the configured HTTPS mirror first, and offers a retry when loading fails.
 - **🌐 Extensible Single-Language Pack i18n (`WardTypeData/locales/*.json`)**
   - Defaults to current OS language (`auto`) with 4 built-in languages (**Simplified Chinese `zh-CN`**, **Traditional Chinese `zh-TW`**, **English `en-US`**, **Japanese `ja-JP`**) and live hot-reload across all windows and tray menus.
   - Built-in languages stay cleanly embedded inside `WardType.exe` with zero `WardTypeData/locales/` files created on startup; drop standalone JSON packs (e.g. `de-DE.json`, `fr-FR.json`, `ko-KR.json`, or partial overrides for built-in languages) into `WardTypeData/locales/` on demand and click **Reload Packs**.
@@ -225,7 +225,7 @@ dotnet test WardType.sln --configuration Release
 
 The Free app also builds with `src/WardType.Pro/` absent. A build including Pro starts in Free mode until a valid key is entered in **About & Updates**. Release builds enable verification by setting the MSBuild properties or environment variables `WardTypeProPublicKey` (Base64 DER ECDSA P-256 SPKI) and `WardTypeReleaseDateUtc` (`yyyy-MM-dd`, the fixed UTC release date). Keep the signing private key with the issuer. Activation keys use `WT1.<base64url JSON payload>.<base64url signature>`, signed over the raw UTF-8 payload with ECDSA P-256/SHA-256 in IEEE P1363 format. The verifier compares the release date with the signed `updatesUntil` date, so releases covered by the purchase remain usable over time.
 
-To request a device license, open **About & Updates → WardType Pro → Copy Machine Code** and send the code privately to the issuer. Set `WardTypeProRequestUrl` at build time to add an HTTPS request-page button. The machine code is derived locally and opening the page sends no machine code. A signed `machineCode` field binds a key to that device. Existing keys without the field remain portable.
+To request a device license, open **About & Updates → WardType Pro → Get an Activation Key**. Set `WardTypeProRequestUrl` at build time to configure the HTTPS request page. Use **Copy Machine Code** when the issuer asks for it. The code is derived locally, and opening the website sends no machine code. A signed `machineCode` field binds a key to that device. Existing keys without the field remain portable.
 
 The issuer can sign a request offline with a P-256 private PEM kept outside the repository:
 

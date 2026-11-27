@@ -33,6 +33,16 @@ internal sealed class TestLicenseSigner : IDisposable
 
 public sealed class OfflineLicenseTests
 {
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("http://example.test/activate", null)]
+    [InlineData("https://example.test/activate", "https://example.test/activate")]
+    public void ActivationLinkRequiresAConfiguredHttpsPage(string? configuredUrl, string? expected)
+    {
+        Assert.Equal(expected, ProEdition.ResolveLicenseRequestUrl(configuredUrl)?.AbsoluteUri);
+    }
+
     [Fact]
     public void ADeviceBoundLicenseOnlyWorksWithTheMatchingMachineCode()
     {

@@ -580,6 +580,11 @@ public sealed class AppController : IDisposable
                         result.LatestRelease.Version,
                         result.CurrentVersion));
                 }
+                else if (result.LatestRelease == null)
+                {
+                    ReportStatus(I18n.S("GitHub Releases 暂无已发布的版本。", "No versions have been published on GitHub Releases yet.",
+                        "GitHub Releases 暫無已發行的版本。", "GitHub Releases に公開済みのバージョンはまだありません。"));
+                }
                 else
                 {
                     ReportStatus(I18n.Format(

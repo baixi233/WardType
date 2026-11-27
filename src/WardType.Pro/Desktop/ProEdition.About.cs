@@ -114,7 +114,7 @@ internal sealed partial class ProEdition
         string? machineCode = MachineCode.Local;
         var request = typeof(MachineCode).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(metadata => metadata.Key == "ProRequestUrl")?.Value;
-        Uri? requestUrl = Uri.TryCreate(request, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps ? url : null;
+        Uri? requestUrl = ResolveLicenseRequestUrl(request);
         var row = new WrapPanel();
         var panel = new StackPanel
         {
@@ -129,15 +129,10 @@ internal sealed partial class ProEdition
                 },
                 new TextBlock
                 {
-                    Text = requestUrl == null
-                        ? I18n.S("复制机器码，私下发给授权方。收到激活码后，在下方粘贴或导入。",
-                            "Copy the machine code and send it privately to the issuer. Paste or import the activation key below.",
-                            "複製機器碼，私下傳給授權方。收到啟用碼後，在下方貼上或匯入。",
-                            "マシンコードをコピーして発行元へ個別に送り、受け取ったキーを下に貼り付けるか読み込んでください。")
-                        : I18n.S("复制机器码，打开申请页提交。收到激活码后，在下方粘贴或导入。",
-                            "Copy the machine code and submit it on the request page. Paste or import the activation key below.",
-                            "複製機器碼，開啟申請頁提交。收到啟用碼後，在下方貼上或匯入。",
-                            "マシンコードをコピーして申請ページで送信し、受け取ったキーを下に貼り付けるか読み込んでください。"),
+                    Text = I18n.S("申请授权时请准备本机机器码。收到激活码后，在下方粘贴或导入。",
+                        "Have your machine code ready when requesting a license. Paste or import the activation key below once you receive it.",
+                        "申請授權時請準備本機機器碼。收到啟用碼後，在下方貼上或匯入。",
+                        "ライセンスの申請にはマシンコードを用意してください。受け取ったキーを下に貼り付けるか読み込んでください。"),
                     TextWrapping = TextWrapping.Wrap
                 },
                 row
@@ -158,17 +153,30 @@ internal sealed partial class ProEdition
 
         if (requestUrl != null)
         {
-            var open = UiControls.ActionButton(I18n.S("打开申请页面", "Open License Request Page", "開啟申請頁面", "申請ページを開く"));
+            var open = UiControls.ActionButton(
+                I18n.S("获取激活码", "Get an Activation Key", "取得啟用碼", "ライセンスキーを取得"), UiIcons.ExternalLink);
+            ToolTip.SetTip(open, requestUrl.AbsoluteUri);
             open.Click += async (_, _) =>
             {
-                if (TopLevel.GetTopLevel(open) is { } topLevel)
-                    await topLevel.Launcher.LaunchUriAsync(requestUrl);
+                if (TopLevel.GetTopLevel(open) is { } topLevel && await topLevel.Launcher.LaunchUriAsync(requestUrl))
+                    return;
+
+                message.Text = string.Format(I18n.S(
+                    "无法打开浏览器，请手动访问 {0}。", "Could not open the browser. Visit {0} manually.",
+                    "無法開啟瀏覽器，請手動瀏覽 {0}。", "ブラウザーを開けませんでした。{0} に直接アクセスしてください。"), requestUrl.AbsoluteUri);
+                message.IsVisible = true;
             };
             row.Children.Add(open);
         }
 
         return panel;
     }
+
+    internal static Uri? ResolveLicenseRequestUrl(string? configuredUrl) =>
+        Uri.TryCreate(configuredUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps &&
+        url.Host.Length > 0 && url.UserInfo.Length == 0
+            ? url
+            : null;
 
     private static string Describe(LicenseResult license) => license.Status switch
     {

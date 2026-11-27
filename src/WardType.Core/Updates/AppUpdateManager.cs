@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using WardType.Core.CoreManagement;
@@ -171,8 +172,7 @@ public static class AppUpdateManager
     {
         repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
         var results = new List<AppReleaseInfo>();
-        var root = JsonNode.Parse(json) as JsonArray;
-        if (root == null) return results;
+        var root = JsonNode.Parse(json) as JsonArray ?? throw new JsonException("Expected a GitHub Releases array.");
 
         foreach (var node in root)
         {
@@ -312,8 +312,7 @@ public static class AppUpdateManager
         string officialUrl = repository.ReleasesApi + "?per_page=15";
         Func<string, CancellationToken, Task<string>> fetcher = customFeedFetcher ?? FetchStringAsync;
         onStatus?.Invoke(I18n.S("正在从官方 GitHub 检查 WardType 更新…", "Checking for WardType updates on GitHub…"));
-        string json = await fetcher(officialUrl, token).ConfigureAwait(false);
-        var releases = ParseReleasesJson(json, fromMirror: false, repository);
+        var releases = await FetchReleaseFeedAsync(officialUrl, fromMirror: false, fetcher, repository, token).ConfigureAwait(false);
         var latest = releases.FirstOrDefault();
         if (latest is { } release && release.Version > currentVersion &&
             release.Assets.FirstOrDefault(a => string.Equals(a.FileName, ReleaseDateAssetName, StringComparison.Ordinal)) is { } dateAsset)
@@ -335,6 +334,45 @@ public static class AppUpdateManager
         bool hasUpdate = latest != null && latest.Version > currentVersion;
 
         return new AppUpdateCheckResult(currentVersion, releases, latest, asset, hasUpdate, FromMirror: false);
+    }
+
+    public static async Task<IReadOnlyList<AppReleaseInfo>> FetchChangelogAsync(
+        string? mirrorPrefix,
+        CancellationToken token,
+        Func<string, CancellationToken, Task<string>>? customFeedFetcher = null, GitHubReleaseRepository? repository = null)
+    {
+        repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
+        string officialUrl = repository.ReleasesApi + "?per_page=15";
+        var fetcher = customFeedFetcher ?? FetchStringAsync;
+        if (!string.IsNullOrWhiteSpace(mirrorPrefix))
+        {
+            try
+            {
+                string mirrorUrl = ApplyMirror(CoreManager.NormalizeMirror(mirrorPrefix), officialUrl);
+                var mirrored = await FetchReleaseFeedAsync(mirrorUrl, fromMirror: true, fetcher, repository, token).ConfigureAwait(false);
+                if (mirrored.Count > 0) return mirrored;
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested && (ex is HttpRequestException or
+                IOException or OperationCanceledException or JsonException or InvalidOperationException or
+                FormatException or OverflowException or CoreException))
+            {
+                // Release notes can fall back to GitHub when a mirror is unavailable or returns an invalid feed.
+            }
+        }
+
+        token.ThrowIfCancellationRequested();
+        return await FetchReleaseFeedAsync(officialUrl, fromMirror: false, fetcher, repository, token).ConfigureAwait(false);
+    }
+
+    private static async Task<List<AppReleaseInfo>> FetchReleaseFeedAsync(
+        string url, bool fromMirror, Func<string, CancellationToken, Task<string>> fetcher,
+        GitHubReleaseRepository repository, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        string json = await fetcher(url, timeout.Token).ConfigureAwait(false);
+        timeout.Token.ThrowIfCancellationRequested();
+        return ParseReleasesJson(json, fromMirror, repository);
     }
 
     public static async Task<string> DownloadAndVerifyAsync(
@@ -553,41 +591,6 @@ finally {
         foreach (string arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodedCommand })
             psi.ArgumentList.Add(arg);
         return Process.Start(psi) ?? throw new InvalidOperationException("Failed to start the WardType updater.");
-    }
-
-    public static AppReleaseInfo CreateBuiltInFallbackRelease(Version currentVersion)
-    {
-        string body = I18n.S(
-            """
-            ### 当前内置版本特性摘要
-            - 全面接入 Semi.Avalonia 现代设计体系，支持「亮色 / 暗色 / 跟随系统」三态一键切换与一体化沉浸式标题栏
-            - Spotlight 级全局快捷填充浮窗（真透明圆角阴影、失焦自动隐藏开关、拖动窗口绑定与实时正则预览）
-            - 集中式快捷键管理器、自定义字段 (`{FIELD:字段名}`)、实时 TOTP 倒计时看板与密码/短语生成器
-            - 零侵入 `wardtype://` 跨设备规则同步（可读最小转义）与双设备并发安全合并
-            - 内置 4 套语言包（简中 / 繁中 / 英文 / 日文）及 `WardTypeData/locales/` 单语言包扩展
-            - Windows 内核级 Job Object 子进程托管，彻底退出时自动回收全部 `bw.exe` 进程
-            """,
-            """
-            ### Built-in Release Highlights
-            - Unified Semi.Avalonia design system with one-click Light / Dark / System theme switching and immersive borderless title bar
-            - Spotlight-grade global Quick Access floating panel (transparent corners, auto-hide on blur toggle, drag-to-detect crosshair, live regex preview)
-            - Centralized Shortcut Manager, Custom Fields (`{FIELD:Name}`), live 2FA TOTP countdown panel, and Password / Passphrase Generator
-            - Zero-intrusion `wardtype://` cross-device rule sync with readable minimal URI escaping and dual-device merge safety
-            - Built-in 4 language packs (zh-CN / zh-TW / en-US / ja-JP) plus on-demand `WardTypeData/locales/*.json` extensibility
-            - Windows kernel Job Object child-process lifecycle guard ensuring zero orphaned `bw.exe` processes on exit
-            """);
-
-        return new AppReleaseInfo(
-            TagName: $"v{currentVersion}",
-            Version: currentVersion,
-            Title: $"WardType v{currentVersion}",
-            Body: body,
-            HtmlUrl: ReleasesPageUrl ?? string.Empty,
-            PublishedAt: null,
-            IsPrerelease: false,
-            FromMirror: false,
-            Assets: Array.Empty<AppUpdateAsset>(),
-            Sha256SumsAsset: null);
     }
 
     private static string ApplyMirror(string mirrorPrefix, string officialUrl)
