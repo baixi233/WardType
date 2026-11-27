@@ -1,0 +1,40 @@
+<Project>
+  <Target Name="AddWardTypeThirdPartyNotices" AfterTargets="ComputeFilesToPublish">
+    <PropertyGroup>
+      <_WardTypeAppHostDirectory Condition="'$(AppHostSourcePath)' != ''">$([MSBuild]::GetDirectoryNameOfFileAbove($([System.IO.Path]::GetDirectoryName('$(AppHostSourcePath)')), '.nupkg.metadata'))</_WardTypeAppHostDirectory>
+      <_WardTypeAppHostDirectory Condition="'$(_WardTypeAppHostDirectory)' == ''">$(NetCoreRoot)</_WardTypeAppHostDirectory>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <!-- Runtime and native assets selected by the SDK for this publish. -->
+      <_WardTypePackageDirectory Include="$([MSBuild]::GetDirectoryNameOfFileAbove('%(_ResolvedCopyLocalPublishAssets.RootDir)%(_ResolvedCopyLocalPublishAssets.Directory)', '.nupkg.metadata'))"
+                                 Condition="'%(_ResolvedCopyLocalPublishAssets.PathInPackage)' != ''">
+        <PackageId>%(_ResolvedCopyLocalPublishAssets.NuGetPackageId)</PackageId>
+      </_WardTypePackageDirectory>
+      <_WardTypePackageDirectory Include="%(ResolvedRuntimePack.PackageDirectory)"
+                                 Condition="'$(SelfContained)' == 'true' and '%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'">
+        <PackageId>%(ResolvedRuntimePack.NuGetPackageId)</PackageId>
+      </_WardTypePackageDirectory>
+    </ItemGroup>
+    <RemoveDuplicates Inputs="@(_WardTypePackageDirectory)">
+      <Output TaskParameter="Filtered" ItemName="_WardTypeUniquePackageDirectory" />
+    </RemoveDuplicates>
+
+    <ItemGroup>
+      <_WardTypePackageNotice Include="%(_WardTypeUniquePackageDirectory.Identity)/LICENSE*;%(_WardTypeUniquePackageDirectory.Identity)/THIRD-PARTY-NOTICES*">
+        <NoticeDirectory>%(_WardTypeUniquePackageDirectory.PackageId)/</NoticeDirectory>
+      </_WardTypePackageNotice>
+      <_WardTypeAppHostNotice Include="$(_WardTypeAppHostDirectory)/LICENSE.*;$(_WardTypeAppHostDirectory)/THIRD-PARTY-NOTICES.*;$(_WardTypeAppHostDirectory)/ThirdPartyNotices.*"
+                              Condition="'$(SelfContained)' != 'true' and '$(UseAppHost)' == 'true'">
+        <NoticeDirectory>Microsoft.NETCore.App.Host/</NoticeDirectory>
+      </_WardTypeAppHostNotice>
+      <_WardTypeVendoredNotice Include="$(MSBuildThisFileDirectory)third-party/*.txt" />
+      <_WardTypeNotice Include="@(_WardTypePackageNotice);@(_WardTypeAppHostNotice);@(_WardTypeVendoredNotice)" />
+      <ResolvedFileToPublish Include="@(_WardTypeNotice)">
+        <RelativePath>ThirdPartyNotices/%(_WardTypeNotice.NoticeDirectory)%(_WardTypeNotice.Filename)%(_WardTypeNotice.Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+</Project>
