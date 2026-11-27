@@ -1,5 +1,11 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using WardType.App.Services;
 using WardType.Core.AutoType;
 using WardType.Core.Configuration;
@@ -33,6 +39,66 @@ internal sealed class TestLicenseSigner : IDisposable
 
 public sealed class OfflineLicenseTests
 {
+    [AvaloniaFact]
+    public void ActivationCardCollapsesTheFormAndKeepsDeactivationInTheHeader()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-license-card-");
+        try
+        {
+            using var signer = new TestLicenseSigner();
+            var edition = new ProEdition(directory.FullName, signer.Verifier);
+            using var controller = new AppController(null, null, new Preferences { Language = "en-US" },
+                (_, _) => throw new InvalidOperationException("The test has no vault accounts."), directory.FullName, edition);
+            var card = edition.BuildLicenseCard(controller);
+            var window = new Window { Content = card };
+            window.Show();
+            try
+            {
+                var form = Assert.Single(card.GetLogicalDescendants().OfType<Expander>());
+                var key = Assert.Single(card.GetLogicalDescendants().OfType<TextBox>(), box => box.PasswordChar == '●');
+                Button FindButton(string label) => Assert.Single(card.GetLogicalDescendants().OfType<Button>(),
+                    button => button.Content is TextBlock text && text.Text == label);
+                bool Shows(Control control) => card.GetVisualDescendants().Contains(control) && control.IsEffectivelyVisible;
+
+                Assert.True(form.IsExpanded);
+                var activate = FindButton("Activate");
+                var import = FindButton("Import Activation Key");
+                var deactivate = FindButton("Deactivate on This Device");
+                Assert.False(deactivate.IsVisible);
+
+                key.Text = signer.CreateKey();
+                activate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(edition.IsProActive);
+                Assert.Equal("Replace Activation Key", form.Header);
+                Assert.False(form.IsExpanded);
+                Assert.False(Shows(key));
+                Assert.False(Shows(activate));
+                Assert.False(Shows(import));
+                Assert.True(Shows(deactivate));
+                Assert.Equal(2, Grid.GetColumn(deactivate));
+
+                form.IsExpanded = true;
+                key.Text = signer.CreateKey();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(Shows(key));
+                activate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(edition.IsProActive);
+                Assert.False(form.IsExpanded);
+
+                deactivate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(edition.IsProActive);
+                Assert.True(form.IsExpanded);
+                Assert.True(Shows(key));
+                Assert.False(deactivate.IsVisible);
+            }
+            finally { window.Close(); }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     [Theory]
     [InlineData(null, null)]
     [InlineData("", null)]

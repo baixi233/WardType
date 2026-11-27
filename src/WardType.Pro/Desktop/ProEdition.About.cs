@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using WardType.App.UI;
@@ -23,11 +24,43 @@ internal sealed partial class ProEdition
         };
         var activate = UiControls.ActionButton(I18n.S("激活", "Activate", "啟用", "有効化"), primary: true);
         var import = UiControls.ActionButton(I18n.S("导入激活码", "Import Activation Key", "匯入啟用碼", "ライセンスキーの読み込み"));
-        var deactivate = UiControls.ActionButton(I18n.S("退出本机激活", "Deactivate on This Device", "取消本機啟用", "この端末で無効化"));
+        var deactivate = UiControls.ActionButton(
+            I18n.S("退出本机激活", "Deactivate on This Device", "取消本機啟用", "この端末で無効化"), borderless: true);
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
+        header.Children.Add(new TextBlock
+        {
+            Text = "WardType Pro",
+            FontSize = 15,
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        Grid.SetColumn(deactivate, 2);
+        header.Children.Add(deactivate);
 
-        void Refresh()
+        var activationForm = new Expander
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = new StackPanel
+            {
+                Spacing = 10,
+                Children = { BuildLicenseRequest(message), key, new WrapPanel { Children = { activate, import } } }
+            }
+        };
+        bool? wasActive = null;
+
+        void Refresh(bool resetForm = false)
         {
             var current = _licenses.Current;
+            bool isActive = current.Status == LicenseStatus.Valid;
+            if (wasActive != isActive || resetForm)
+            {
+                activationForm.Header = isActive
+                    ? I18n.S("更换激活码", "Replace Activation Key", "更換啟用碼", "ライセンスキーを変更")
+                    : I18n.S("激活 WardType Pro", "Activate WardType Pro", "啟用 WardType Pro", "WardType Pro を有効化");
+                activationForm.IsExpanded = !isActive;
+                wasActive = isActive;
+            }
             state.Text = Describe(current);
             if (current.UpdatesUntil is { } updatesUntil)
             {
@@ -59,7 +92,7 @@ internal sealed partial class ProEdition
             message.Text = result != null ? Describe(result) : I18n.S(
                 "请等待当前操作完成后重试。", "Wait for the current operation to finish and try again.",
                 "請等待目前操作完成後再試。", "現在の操作が完了してからもう一度お試しください。");
-            Refresh();
+            Refresh(resetForm: changed);
         }
 
         key.TextChanged += (_, _) => Refresh();
@@ -99,11 +132,9 @@ internal sealed partial class ProEdition
             Spacing = 10,
             Children =
             {
-                new TextBlock { Text = "WardType Pro", FontSize = 15, FontWeight = FontWeight.SemiBold },
+                header,
                 state,
-                BuildLicenseRequest(message),
-                key,
-                new WrapPanel { Children = { activate, import, deactivate } },
+                activationForm,
                 message
             }
         });
