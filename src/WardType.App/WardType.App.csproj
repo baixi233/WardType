@@ -34,5 +34,4 @@
     <ProjectReference Include="..\WardType.Pro\WardType.Pro.csproj" />
     <Compile Include="..\WardType.Pro\Desktop\*.cs" Link="Pro\%(Filename)%(Extension)" />
   </ItemGroup>
-  <Import Project="../../packaging/ThirdPartyNotices.targets" />
 </Project>

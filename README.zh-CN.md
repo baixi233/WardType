@@ -290,6 +290,6 @@ WardType 源码可供审查。[WardType 个人使用许可](LICENSE)允许为个
 
 `src/WardType.Pro/` 目录和官方构建中的 Pro 组件采用 [WardType Pro 商业许可](src/WardType.Pro/LICENSE-COMMERCIAL)。购买 Pro 后，可按购买条款使用授权覆盖的官方版本。
 
-发行包附带第三方依赖的许可和声明。Windows 位于 `ThirdPartyNotices/`，macOS 位于 `WardType.app/Contents/Resources/ThirdPartyNotices/`。
+在「关于与更新 → 第三方许可」可打开各依赖的官方许可页面。
 
 Bitwarden® 是 Bitwarden Inc. 的注册商标。WardType 是独立项目，与 Bitwarden Inc. 无隶属关系。

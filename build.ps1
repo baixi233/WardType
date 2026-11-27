@@ -83,7 +83,7 @@ if (Test-Path -LiteralPath $noticesPath) {
         ($notices.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw "Expected a regular notices directory at $noticesPath."
     }
-    # Each variant ships a different set of notices even when reusing the output directory.
+    # Remove the notice directory left by earlier builds in a reused output directory.
     Remove-Item -LiteralPath $notices.FullName -Recurse -Force
 }
 & $dotnet publish $appProject -c $Configuration -r $Runtime --self-contained $selfContainedFlag `
@@ -97,7 +97,7 @@ if ($LASTEXITCODE -ne 0) { throw "WardType publish ($Runtime) failed." }
 $variant = if ($SelfContained) { "$Runtime-standalone" } else { $Runtime }
 $zipPath = Join-Path $output "WardType-$appVersion-$variant.zip"
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
-$packageFiles = @($targetExe, (Join-Path $PSScriptRoot 'LICENSE'), $noticesPath)
+$packageFiles = @($targetExe, (Join-Path $PSScriptRoot 'LICENSE'))
 if ($proEnabled) {
     $packageFiles += Join-Path $PSScriptRoot 'src\WardType.Pro\LICENSE-COMMERCIAL'
 }

@@ -376,6 +376,7 @@ public sealed partial class MainWindow
                 },
                 brandCard,
                 updateCard,
+                BuildThirdPartyLicenseCard(),
                 changelogCard
             }
         };
@@ -384,6 +385,41 @@ public sealed partial class MainWindow
             content.Children.Insert(2, licenseCard);
         viewer.Content = content;
         RefreshAboutPage();
+    }
+
+    private Border BuildThirdPartyLicenseCard()
+    {
+        (string Name, string Url)[] licenses =
+        [
+            ("Avalonia", "https://github.com/AvaloniaUI/Avalonia/blob/151d97a508a0cd6c4ee5f30e1a9fa954df1e6302/licence.md"),
+            ("Semi.Avalonia", "https://github.com/irihitech/Semi.Avalonia/blob/1c69f53c3cc8f49d8974c8c3ddf17e60c2b3f464/LICENSE"),
+            ("SkiaSharp / HarfBuzzSharp", "https://github.com/mono/SkiaSharp/blob/9699cdf046a989423a5e5eca68e7fd813486d81c/LICENSE.md"),
+            ("ANGLE", "https://github.com/AvaloniaUI/angle/blob/26406952a84f41c4be1e762884cda61fd2e022a9/LICENSE"),
+            ("Inter", "https://github.com/rsms/inter/blob/0a5106e0b/LICENSE.txt"),
+            ("MicroCom.Runtime", "https://github.com/kekekeks/MicroCom/blob/cd2fa3c89525fbe7b46bd13f9ec8c77bd829e815/LICENSE"),
+            ("Tmds.DBus.Protocol", "https://github.com/tmds/Tmds.DBus/blob/8cb04f66c330b64244e996ff68f685f27f7381a0/COPYING"),
+            ("System.Security.Cryptography.ProtectedData", "https://github.com/dotnet/runtime/blob/5535e31a712343a63f5d7d796cd874e563e5ac14/LICENSE.TXT"),
+            (".NET Runtime", "https://github.com/dotnet/runtime/blob/release/10.0/LICENSE.TXT"),
+            (".NET App Host", "https://dotnet.microsoft.com/en-us/dotnet_library_license.htm")
+        ];
+
+        var links = new WrapPanel();
+        foreach (var (name, url) in licenses)
+        {
+            var link = UiControls.ActionButton(name, UiIcons.ExternalLink);
+            link.Margin = new Thickness(0, 0, 8, 6);
+            ToolTip.SetTip(link, url);
+            link.Click += (_, _) => OpenExternalUrl(url);
+            links.Children.Add(link);
+        }
+
+        return UiControls.Card(new Expander
+        {
+            Header = I18n.S("第三方许可", "Third-Party Licenses", "第三方授權", "サードパーティライセンス"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = links
+        });
     }
 
     private void RefreshAboutPage()

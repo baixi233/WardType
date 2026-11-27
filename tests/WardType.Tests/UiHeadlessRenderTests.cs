@@ -183,6 +183,20 @@ public sealed class UiHeadlessRenderTests
             mainWin.SwitchPage(4);
             Dispatcher.UIThread.RunJobs();
             Assert.NotNull(mainWin.CaptureRenderedFrame());
+            var licenses = Assert.Single(mainWin.GetVisualDescendants().OfType<Expander>(),
+                expander => expander.IsEffectivelyVisible && Equals(expander.Header, "第三方许可"));
+            licenses.IsExpanded = true;
+            Dispatcher.UIThread.RunJobs();
+            var links = Assert.IsType<WrapPanel>(licenses.Content);
+            Assert.NotEmpty(links.Children);
+            Assert.All(links.Children, control =>
+            {
+                var button = Assert.IsType<Button>(control);
+                Assert.True(button.IsEffectivelyVisible);
+                var url = Assert.IsType<string>(ToolTip.GetTip(button));
+                Assert.True(Uri.TryCreate(url, UriKind.Absolute, out var uri));
+                Assert.Equal(Uri.UriSchemeHttps, uri.Scheme);
+            });
             mainWin.SwitchPage(0);
             Dispatcher.UIThread.RunJobs();
         }

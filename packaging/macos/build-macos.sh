@@ -105,7 +105,6 @@ dotnet publish "${REPO_ROOT}/src/WardType.App/WardType.App.csproj" \
   --nologo
 
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
-mv "${PUBLISH_DIR}/ThirdPartyNotices" "${RESOURCES_DIR}/ThirdPartyNotices"
 cp -R "${PUBLISH_DIR}/"* "${MACOS_DIR}/"
 cp "${REPO_ROOT}/LICENSE" "${RESOURCES_DIR}/LICENSE"
 if [[ "${EnableWardTypePro:-}" != "false" && -f "${REPO_ROOT}/src/WardType.Pro/LICENSE-COMMERCIAL" ]]; then
