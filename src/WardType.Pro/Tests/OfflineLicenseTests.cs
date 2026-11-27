@@ -64,9 +64,15 @@ public sealed class OfflineLicenseTests
                 var activate = FindButton("Activate");
                 var import = FindButton("Import Activation Key");
                 var deactivate = FindButton("Deactivate on This Device");
+                Assert.True(key.IsEnabled);
+                Assert.True(import.IsEnabled);
+                Assert.False(activate.IsEnabled);
+                Assert.True(import.Bounds.Left - activate.Bounds.Right >= 8);
                 Assert.False(deactivate.IsVisible);
 
                 key.Text = signer.CreateKey();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(activate.IsEnabled);
                 activate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(edition.IsProActive);
@@ -95,6 +101,28 @@ public sealed class OfflineLicenseTests
                 Assert.False(deactivate.IsVisible);
             }
             finally { window.Close(); }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public void UnconfiguredActivationCardExplainsTheBuildAndKeepsTheMachineCode()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-license-card-");
+        try
+        {
+            var edition = new ProEdition(directory.FullName, verifier: null);
+            using var controller = new AppController(null, null, new Preferences { Language = "en-US" },
+                (_, _) => throw new InvalidOperationException("The test has no vault accounts."), directory.FullName, edition);
+            var card = edition.BuildLicenseCard(controller);
+            var text = card.GetLogicalDescendants().OfType<TextBlock>().Select(block => block.Text).ToArray();
+            Assert.Contains("This build lacks valid Pro verification settings. Use a release that supports Pro activation.", text);
+            Assert.Contains("Machine Code", text);
+            Assert.Contains("Copy Machine Code", text);
+            Assert.DoesNotContain("Get an Activation Key", text);
+            Assert.DoesNotContain("Import Activation Key", text);
+            Assert.Empty(card.GetLogicalDescendants().OfType<Expander>());
+            Assert.True(Assert.Single(card.GetLogicalDescendants().OfType<TextBox>()).IsReadOnly);
         }
         finally { directory.Delete(recursive: true); }
     }

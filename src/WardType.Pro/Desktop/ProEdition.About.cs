@@ -14,6 +14,7 @@ internal sealed partial class ProEdition
 {
     private Control CreateLicenseCard(AppController controller)
     {
+        bool activationAvailable = _licenses.Current.Status != LicenseStatus.Unconfigured;
         var state = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false };
         var key = new TextBox
@@ -23,7 +24,9 @@ internal sealed partial class ProEdition
             MaxLength = OfflineLicenseVerifier.MaxKeyLength
         };
         var activate = UiControls.ActionButton(I18n.S("激活", "Activate", "啟用", "有効化"), primary: true);
+        activate.Margin = new Thickness(0, 2, 8, 2);
         var import = UiControls.ActionButton(I18n.S("导入激活码", "Import Activation Key", "匯入啟用碼", "ライセンスキーの読み込み"));
+        import.Margin = new Thickness(0, 2, 0, 2);
         var deactivate = UiControls.ActionButton(
             I18n.S("退出本机激活", "Deactivate on This Device", "取消本機啟用", "この端末で無効化"), borderless: true);
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
@@ -37,15 +40,16 @@ internal sealed partial class ProEdition
         Grid.SetColumn(deactivate, 2);
         header.Children.Add(deactivate);
 
+        var licenseRequest = BuildLicenseRequest(message, activationAvailable);
         var activationForm = new Expander
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Content = new StackPanel
+            Content = activationAvailable ? new StackPanel
             {
                 Spacing = 10,
-                Children = { BuildLicenseRequest(message), key, new WrapPanel { Children = { activate, import } } }
-            }
+                Children = { licenseRequest, key, new WrapPanel { Children = { activate, import } } }
+            } : null
         };
         bool? wasActive = null;
 
@@ -70,9 +74,7 @@ internal sealed partial class ProEdition
                 if (current.MaskedEmail != null)
                     state.Text += " · " + current.MaskedEmail;
             }
-            key.IsEnabled = current.Status != LicenseStatus.Unconfigured;
-            import.IsEnabled = key.IsEnabled;
-            activate.IsEnabled = key.IsEnabled && !string.IsNullOrWhiteSpace(key.Text);
+            activate.IsEnabled = activationAvailable && !string.IsNullOrWhiteSpace(key.Text);
             deactivate.IsVisible = current.Status is LicenseStatus.Valid or LicenseStatus.UpdatesExpired or
                 LicenseStatus.Invalid or LicenseStatus.WrongMachine or LicenseStatus.MachineUnavailable;
         }
@@ -134,18 +136,15 @@ internal sealed partial class ProEdition
             {
                 header,
                 state,
-                activationForm,
+                activationAvailable ? activationForm : licenseRequest,
                 message
             }
         });
     }
 
-    private static Control BuildLicenseRequest(TextBlock message)
+    private static Control BuildLicenseRequest(TextBlock message, bool activationAvailable)
     {
         string? machineCode = MachineCode.Local;
-        var request = typeof(MachineCode).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .FirstOrDefault(metadata => metadata.Key == "ProRequestUrl")?.Value;
-        Uri? requestUrl = ResolveLicenseRequestUrl(request);
         var row = new WrapPanel();
         var panel = new StackPanel
         {
@@ -157,16 +156,7 @@ internal sealed partial class ProEdition
                 {
                     Text = machineCode ?? I18n.S("无法获取机器码", "Machine code unavailable", "無法取得機器碼", "マシンコードを取得できません"),
                     IsReadOnly = true
-                },
-                new TextBlock
-                {
-                    Text = I18n.S("申请授权时请准备本机机器码。收到激活码后，在下方粘贴或导入。",
-                        "Have your machine code ready when requesting a license. Paste or import the activation key below once you receive it.",
-                        "申請授權時請準備本機機器碼。收到啟用碼後，在下方貼上或匯入。",
-                        "ライセンスの申請にはマシンコードを用意してください。受け取ったキーを下に貼り付けるか読み込んでください。"),
-                    TextWrapping = TextWrapping.Wrap
-                },
-                row
+                }
             }
         };
 
@@ -182,10 +172,29 @@ internal sealed partial class ProEdition
         };
         row.Children.Add(copy);
 
-        if (requestUrl != null)
+        if (activationAvailable)
         {
+            panel.Children.Add(new TextBlock
+            {
+                Text = I18n.S("申请授权时请准备本机机器码。收到激活码后，在下方粘贴或导入。",
+                    "Have your machine code ready when requesting a license. Paste or import the activation key below once you receive it.",
+                    "申請授權時請準備本機機器碼。收到啟用碼後，在下方貼上或匯入。",
+                    "ライセンスの申請にはマシンコードを用意してください。受け取ったキーを下に貼り付けるか読み込んでください。"),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+        panel.Children.Add(row);
+
+        var request = activationAvailable
+            ? typeof(MachineCode).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+                .FirstOrDefault(metadata => metadata.Key == "ProRequestUrl")?.Value
+            : null;
+        if (ResolveLicenseRequestUrl(request) is { } requestUrl)
+        {
+            copy.Margin = new Thickness(0, 2, 8, 2);
             var open = UiControls.ActionButton(
                 I18n.S("获取激活码", "Get an Activation Key", "取得啟用碼", "ライセンスキーを取得"), UiIcons.ExternalLink);
+            open.Margin = new Thickness(0, 2, 0, 2);
             ToolTip.SetTip(open, requestUrl.AbsoluteUri);
             open.Click += async (_, _) =>
             {
@@ -227,8 +236,10 @@ internal sealed partial class ProEdition
             "無法讀取本機機器碼，暫時無法驗證此授權。",
             "マシンコードを取得できないため、このライセンスを確認できません。"),
         LicenseStatus.Unconfigured => I18n.S(
-            "此构建未配置激活。", "Activation is unavailable in this build.",
-            "此組建未設定啟用。", "このビルドでは有効化できません。"),
+            "此构建缺少有效的 Pro 验签配置。请使用支持 Pro 激活的发行版。",
+            "This build lacks valid Pro verification settings. Use a release that supports Pro activation.",
+            "此組建缺少有效的 Pro 驗簽設定。請使用支援 Pro 啟用的發行版。",
+            "このビルドには有効な Pro の署名検証設定がありません。Pro を有効化できるリリースを使用してください。"),
         LicenseStatus.StorageError => I18n.S(
             "无法访问本机授权文件。", "Could not access the local license file.",
             "無法存取本機授權檔案。", "ローカルのライセンスファイルにアクセスできません。"),
