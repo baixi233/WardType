@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using Avalonia.Input.Platform;
 using Avalonia.Threading;
@@ -334,8 +335,18 @@ public sealed class AppController : IDisposable
                 : AccountProfile.NormalizeBadgeColor(badgeColor)
         };
 
+        string previousServer = Preferences.Server;
         Preferences.Accounts.Add(profile);
-        Preferences.Save();
+        try
+        {
+            SaveAccountProfileSettings();
+        }
+        catch (VaultException)
+        {
+            Preferences.Accounts.Remove(profile);
+            Preferences.Server = previousServer;
+            throw;
+        }
 
         var session = CreateSession(profile);
         _accounts.Add(session);
@@ -348,6 +359,10 @@ public sealed class AppController : IDisposable
         var session = FindAccount(accountId);
         if (session == null) return;
 
+        string previousLabel = session.Profile.Label;
+        string previousColor = session.Profile.BadgeColor;
+        string previousAccountServer = session.Profile.Server;
+        string previousServer = Preferences.Server;
         session.Profile.Label = (label ?? string.Empty).Trim();
         session.Profile.BadgeColor = AccountProfile.NormalizeBadgeColor(badgeColor);
         if (session.Status != VaultStatus.SignedIn && !string.IsNullOrWhiteSpace(serverIfSignedOut))
@@ -356,7 +371,18 @@ public sealed class AppController : IDisposable
             if (ReferenceEquals(session, PrimaryAccount))
                 Preferences.Server = session.Profile.Server;
         }
-        Preferences.Save();
+        try
+        {
+            SaveAccountProfileSettings();
+        }
+        catch (VaultException)
+        {
+            session.Profile.Label = previousLabel;
+            session.Profile.BadgeColor = previousColor;
+            session.Profile.Server = previousAccountServer;
+            Preferences.Server = previousServer;
+            throw;
+        }
 
         lock (_snapshotLock)
         {
@@ -365,6 +391,19 @@ public sealed class AppController : IDisposable
         RebuildAggregatedSnapshots(bumpVersion: true);
         VaultDataReloaded?.Invoke();
         StateChanged?.Invoke();
+    }
+
+    private void SaveAccountProfileSettings()
+    {
+        try { Preferences.Save(Path.Combine(_dataDirectory, "settings.json")); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new VaultException(I18n.S(
+                "无法保存账号配置。请关闭占用设置文件的程序或检查数据目录权限后重试。",
+                "Could not save the account settings. Close any app using the settings file or check data folder permissions, then try again.",
+                "無法儲存帳號設定。請關閉占用設定檔的程式或檢查資料目錄權限後再試。",
+                "アカウント設定を保存できませんでした。設定ファイルを使用しているアプリを閉じるか、データフォルダーの権限を確認してから再試行してください。"), ex);
+        }
     }
 
     public async Task RemoveAccountAsync(string accountId)
@@ -795,29 +834,39 @@ public sealed class AppController : IDisposable
 
         await RunForAccountAsync(session, async token =>
         {
+            if (!saveEncryptedLocally && !session.SavedCredentials.TryClear())
+                throw new VaultException(CredentialCleanupError);
+
             ReportStatus(I18n.S("正在配置服务器并向 Bitwarden CLI 验证凭据…", "Configuring server and verifying credentials with Bitwarden CLI…"));
             session.Profile.Server = credentials.Server.Trim().TrimEnd('/');
             if (ReferenceEquals(session, PrimaryAccount))
                 Preferences.Server = session.Profile.Server;
-            Preferences.Save();
+            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
 
-            await AuthenticateOrUnlockWithSavedCoreAsync(session, credentials, totpCode, forceFreshLogin: true, token);
+            await SignInAndUnlockFromFormAsync(session, credentials, totpCode, token);
 
             if (saveEncryptedLocally)
             {
-                session.SavedCredentials.Save(new SavedAccountCredentials
+                try
                 {
-                    Mode = credentials.Mode,
-                    Server = session.Profile.Server,
-                    ClientId = credentials.ClientId,
-                    ClientSecret = credentials.ClientSecret,
-                    Email = credentials.Email,
-                    MasterPassword = string.Empty
-                });
-            }
-            else
-            {
-                session.SavedCredentials.Clear();
+                    session.SavedCredentials.Save(new SavedAccountCredentials
+                    {
+                        Mode = credentials.Mode,
+                        Server = session.Profile.Server,
+                        ClientId = credentials.ClientId,
+                        ClientSecret = credentials.ClientSecret,
+                        Email = credentials.Email,
+                        MasterPassword = string.Empty
+                    });
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
+                {
+                    throw new VaultException(I18n.S(
+                        "账号已登录，但无法加密保存登录信息。请检查数据目录权限或关闭占用文件的程序后重试。",
+                        "Signed in, but the encrypted login details could not be saved. Check data folder permissions or close any app using the file, then try again.",
+                        "帳號已登入，但無法加密儲存登入資訊。請檢查資料目錄權限或關閉占用檔案的程式後再試。",
+                        "ログインしましたが、ログイン情報を暗号化して保存できませんでした。データフォルダーの権限を確認するか、ファイルを使用しているアプリを閉じてから再試行してください。"));
+                }
             }
 
             ok = true;
@@ -832,35 +881,33 @@ public sealed class AppController : IDisposable
         return ok;
     }
 
-    private async Task AuthenticateOrUnlockWithSavedCoreAsync(
+    private async Task SignInAndUnlockFromFormAsync(
         AccountSession session,
         SavedAccountCredentials creds,
         string? totpCode,
-        bool forceFreshLogin,
         CancellationToken token)
     {
-        if (forceFreshLogin)
+        try
         {
+            if (session.Status == VaultStatus.SignedIn)
+            {
+                // A retry may follow a successful CLI login. The CLI requires logout before system configuration.
+                await session.Vault.LogoutAsync(token);
+                session.Status = VaultStatus.SignedOut;
+            }
+
             await session.Vault.SetServerAsync(creds.Server, token);
             if (creds.Mode == AccountLoginMode.ApiKey)
                 await session.Vault.SignInAndUnlockWithApiKeyAsync(creds.ClientId, creds.ClientSecret, creds.MasterPassword, token);
             else
                 await session.Vault.SignInAndUnlockWithPasswordAsync(creds.Email, creds.MasterPassword, totpCode, token);
         }
-        else
+        catch (Exception) when (!token.IsCancellationRequested)
         {
-            try
-            {
-                await session.Vault.UnlockAsync(creds.MasterPassword, token);
-            }
-            catch (VaultException)
-            {
-                await session.Vault.SetServerAsync(creds.Server, token);
-                if (creds.Mode == AccountLoginMode.ApiKey)
-                    await session.Vault.SignInAndUnlockWithApiKeyAsync(creds.ClientId, creds.ClientSecret, creds.MasterPassword, token);
-                else
-                    await session.Vault.SignInAndUnlockWithPasswordAsync(creds.Email, creds.MasterPassword, totpCode, token);
-            }
+            // The CLI can persist a successful sign-in before unlocking fails.
+            try { session.Status = await session.Vault.StatusAsync(token); }
+            catch { }
+            throw;
         }
 
         session.Status = VaultStatus.SignedIn;
@@ -1079,6 +1126,12 @@ public sealed class AppController : IDisposable
         I18n.S("无法清除本机快捷 PIN 文件，请检查数据目录的写入权限后重试。",
             "Could not clear the local Quick PIN file. Check write permissions for the data directory and try again.");
 
+    private static string CredentialCleanupError =>
+        I18n.S("无法清除本机保存的登录信息。请关闭占用文件的程序或检查数据目录权限后重试。",
+            "Could not clear saved login information. Close any app using the file or check data folder permissions, then try again.",
+            "無法清除本機儲存的登入資訊。請關閉占用檔案的程式或檢查資料目錄權限後再試。",
+            "保存済みのログイン情報を削除できませんでした。ファイルを使用しているアプリを閉じるか、データフォルダーの権限を確認してから再試行してください。");
+
     private bool TryAutoRefreshQuickPinWithUnlockedSessions()
     {
         if (!QuickUnlock.HasPinConfigured || !QuickUnlock.HasActiveSessionPin)
@@ -1163,10 +1216,8 @@ public sealed class AppController : IDisposable
                 if (session.Status == VaultStatus.SignedIn)
                     await session.Vault.LogoutAsync(token);
                 session.Status = VaultStatus.SignedOut;
-                session.SavedCredentials.Clear();
-                if (session.SavedCredentials.HasSavedCredentials)
-                    throw new VaultException(I18n.S("无法清除本机保存的登录信息，请重试。",
-                        "Could not clear the saved local login. Please try again."));
+                if (!session.SavedCredentials.TryClear())
+                    throw new VaultException(CredentialCleanupError);
             }
 
             string prefix = profile.Id + ":";
@@ -1227,9 +1278,23 @@ public sealed class AppController : IDisposable
                     try { await acc.Vault.LogoutAsync(acc.LifetimeToken); } catch { }
                 }
                 acc.Status = VaultStatus.SignedOut;
-                acc.SavedCredentials.Clear();
-                acc.Dispose();
+                acc.LastError = null;
             }
+
+            // Include the legacy root credential if an earlier migration left it behind.
+            if (!new SavedCredentialStore(_dataDirectory).TryClear())
+            {
+                ReportStatus(CredentialCleanupError);
+                return;
+            }
+            DeleteDirectoryIfPresent(Path.Combine(_dataDirectory, "accounts"));
+            DeleteDirectoryIfPresent(Path.Combine(_dataDirectory, "vault"));
+            DeleteDirectoryIfPresent(Path.Combine(_dataDirectory, "updates"));
+            if (deleteDownloadedCores)
+                DeleteDirectoryIfPresent(Path.Combine(_dataDirectory, "core"));
+
+            foreach (var acc in _accounts)
+                acc.Dispose();
             _accounts.Clear();
 
             if (StartupAndElevationService.IsSupported)
@@ -1244,14 +1309,8 @@ public sealed class AppController : IDisposable
                 _coreVersion = null;
             }
 
-            TryDeleteDirectory(Path.Combine(_dataDirectory, "accounts"));
-            TryDeleteDirectory(Path.Combine(_dataDirectory, "vault"));
-            TryDeleteDirectory(Path.Combine(_dataDirectory, "updates"));
-            if (deleteDownloadedCores)
-                TryDeleteDirectory(Path.Combine(_dataDirectory, "core"));
-
             Preferences.ResetToDefaults(clearCliPath: deleteDownloadedCores);
-            Preferences.Save();
+            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
 
             RebuildAggregatedSnapshots(bumpVersion: true);
 
@@ -1264,6 +1323,14 @@ public sealed class AppController : IDisposable
                 ? I18n.S("应用已彻底重置（含已下载的 Bitwarden CLI 核心）。", "Application reset complete (including downloaded Bitwarden CLI cores).")
                 : I18n.S("应用已重置为默认状态（保留已下载的 Bitwarden CLI 核心）。", "Application reset to factory defaults (downloaded Bitwarden CLI core preserved)."));
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ReportStatus(I18n.S(
+                "应用重置未完成。请关闭占用文件的程序或检查数据目录权限后重试。",
+                "Reset could not finish. Close any app using the data files or check data folder permissions, then try again.",
+                "應用程式重設尚未完成。請關閉占用檔案的程式或檢查資料目錄權限後再試。",
+                "アプリのリセットを完了できませんでした。ファイルを使用しているアプリを閉じるか、データフォルダーの権限を確認してから再試行してください。"));
+        }
         finally
         {
             Interlocked.Decrement(ref _globalBusyCount);
@@ -1271,14 +1338,10 @@ public sealed class AppController : IDisposable
         }
     }
 
-    private static void TryDeleteDirectory(string path)
+    private static void DeleteDirectoryIfPresent(string path)
     {
-        try
-        {
-            if (Directory.Exists(path))
-                Directory.Delete(path, recursive: true);
-        }
-        catch { }
+        try { Directory.Delete(path, recursive: true); }
+        catch (DirectoryNotFoundException) { }
     }
 
     // =========================================================================

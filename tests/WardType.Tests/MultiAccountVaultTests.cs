@@ -1,9 +1,11 @@
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using WardType.App.Platform;
 using WardType.App.Services;
+using WardType.App.Views;
 using WardType.Core.AutoType;
 using WardType.Core.Configuration;
 using WardType.Core.Models;
@@ -41,6 +43,196 @@ public sealed class MultiAccountVaultTests
         {
             if (Directory.Exists(tempData)) Directory.Delete(tempData, recursive: true);
         }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NewAccountWithEncryptedSavingSurvivesAnErrorAndCanBeRetried(bool failWhileSaving)
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-form-login-");
+        try
+        {
+            int unlockAttempts = 0;
+            string? credentialTempPath = null;
+            var vault = new InMemoryTestVault("synthetic", "SESSION_TEST", new())
+            {
+                SignedIn = false,
+                BeforeUnlock = _ =>
+                {
+                    if (++unlockAttempts == 1)
+                    {
+                        if (!failWhileSaving)
+                            throw new VaultException("Synthetic unlock failure after sign-in.");
+                        Directory.CreateDirectory(credentialTempPath!);
+                    }
+                    return Task.CompletedTask;
+                }
+            };
+            var prefs = new Preferences { Language = "en-US" };
+            using var controller = new AppController(CreateTestPlatform(),
+                customPreferences: prefs, customVaultFactory: (profile, _) =>
+                {
+                    credentialTempPath = Path.Combine(Preferences.GetAccountDirectory(profile.Id, directory.FullName),
+                        "credentials.bin.tmp");
+                    return vault;
+                }, customDataDirectory: directory.FullName);
+            var dialog = new AccountLoginDialog(controller, createNewAccount: true);
+            dialog.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var boxes = dialog.GetVisualDescendants().OfType<TextBox>().ToArray();
+                Assert.Single(boxes, box => Equals(box.Watermark, "e.g. user.xxxxxxxx-xxxx-...")).Text = "user.test";
+                Assert.Single(boxes, box => Equals(box.Watermark, "Paste Personal API Key client_secret")).Text = "synthetic-secret";
+                Assert.Single(boxes, box => Equals(box.Watermark, "Enter Bitwarden Master Password")).Text = "synthetic";
+                Assert.True(Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>()).IsChecked);
+                var connect = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(),
+                    button => button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "Connect & Unlock"));
+
+                connect.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                string accountId = Assert.Single(controller.AccountProfiles).Id;
+                Assert.True(dialog.IsVisible);
+                Assert.Equal(VaultStatus.SignedIn, Assert.Single(controller.Accounts).Status);
+                Assert.Equal(failWhileSaving, vault.Unlocked);
+                string expectedError = failWhileSaving
+                    ? "Signed in, but the encrypted login details could not be saved."
+                    : "Synthetic unlock failure after sign-in.";
+                Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.IsEffectivelyVisible && text.Text?.StartsWith(expectedError, StringComparison.Ordinal) == true);
+
+                if (failWhileSaving)
+                    Directory.Delete(credentialTempPath!);
+
+                connect.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.True(dialog.ConnectedSuccessfully);
+                Assert.Equal(accountId, dialog.ConnectedAccountId);
+                Assert.Equal(accountId, Assert.Single(controller.AccountProfiles).Id);
+                var saved = Assert.Single(controller.Accounts).SavedCredentials.TryLoad();
+                Assert.NotNull(saved);
+                Assert.Equal("user.test", saved.ClientId);
+                Assert.Equal("synthetic-secret", saved.ClientSecret);
+                Assert.Empty(saved.MasterPassword);
+                Assert.Equal(accountId, Assert.Single(Preferences.Load(Path.Combine(directory.FullName, "settings.json")).Accounts).Id);
+            }
+            finally { dialog.Close(); }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public void AccountSettingsWriteFailureCanBeRetriedWithoutLeavingAnUnsavedAccount()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-account-settings-");
+        try
+        {
+            var prefs = new Preferences { Language = "en-US" };
+            using var controller = new AppController(CreateTestPlatform(), customPreferences: prefs,
+                customVaultFactory: (_, _) => new InMemoryTestVault("synthetic", "SESSION_TEST", new()),
+                customDataDirectory: directory.FullName);
+            string temporarySettingsPath = Path.Combine(directory.FullName, "settings.json.tmp");
+            Directory.CreateDirectory(temporarySettingsPath);
+
+            var error = Assert.Throws<VaultException>(() => controller.AddAccountProfile("Test", "https://example.invalid"));
+            Assert.StartsWith("Could not save the account settings.", error.Message);
+            Assert.Empty(controller.AccountProfiles);
+            Assert.Empty(controller.Accounts);
+
+            Directory.Delete(temporarySettingsPath);
+            var account = controller.AddAccountProfile("Test", "https://example.invalid", "Blue");
+            Directory.CreateDirectory(temporarySettingsPath);
+
+            Assert.Throws<VaultException>(() => controller.UpdateAccountProfile(account.Id, "Other", "Green", "https://other.invalid"));
+            Assert.Equal("Test", account.Profile.Label);
+            Assert.Equal("Blue", account.Profile.BadgeColor);
+            Assert.Equal("https://example.invalid", account.Profile.Server);
+            Assert.Equal("https://example.invalid", prefs.Server);
+            Assert.Equal(account.Id, Assert.Single(Preferences.Load(Path.Combine(directory.FullName, "settings.json")).Accounts).Id);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public async Task ConnectingWithoutSavingCanRetryAfterCredentialCleanupFails()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var directory = Directory.CreateTempSubdirectory("wardtype-credential-cleanup-");
+        try
+        {
+            const string id = AccountProfile.DefaultAccountId;
+            var vault = new InMemoryTestVault("synthetic", "SESSION_TEST", new()) { SignedIn = false };
+            var prefs = new Preferences { Language = "en-US", Accounts = [new() { Id = id }] };
+            using var controller = new AppController(CreateTestPlatform(), vault, prefs, customDataDirectory: directory.FullName);
+
+            string accountDirectory = Preferences.GetAccountDirectory(id, directory.FullName);
+            Directory.CreateDirectory(accountDirectory);
+            string credentialPath = Path.Combine(accountDirectory, "credentials.bin");
+            File.WriteAllText(credentialPath, "synthetic fixture");
+
+            var credentials = new SavedAccountCredentials
+            {
+                Mode = AccountLoginMode.Password,
+                Email = "test@example.invalid",
+                MasterPassword = "synthetic"
+            };
+            using (File.Open(credentialPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.False(await controller.ConnectAndUnlockWithFormAsync(id, credentials, null, saveEncryptedLocally: false));
+                Assert.False(vault.Unlocked);
+                Assert.True(File.Exists(credentialPath));
+                Assert.StartsWith("Could not clear saved login information.", controller.LastStatusMessage);
+            }
+
+            File.WriteAllText(credentialPath + ".tmp", "synthetic temporary fixture");
+            Assert.True(await controller.ConnectAndUnlockWithFormAsync(id, credentials, null, saveEncryptedLocally: false));
+            Assert.True(vault.Unlocked);
+            Assert.False(File.Exists(credentialPath));
+            Assert.False(File.Exists(credentialPath + ".tmp"));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public async Task ResetReportsFailureForLockedLocalDataOfAnInactiveAccount()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var directory = Directory.CreateTempSubdirectory("wardtype-reset-cleanup-");
+        try
+        {
+            var prefs = new Preferences
+            {
+                Language = "en-US",
+                Accounts = [new() { Id = AccountProfile.DefaultAccountId }, new() { Id = "inactive" }]
+            };
+            using var controller = new AppController(CreateTestPlatform(),
+                new InMemoryTestVault("synthetic", "SESSION_TEST", new()), prefs, null, directory.FullName, new AppEdition());
+
+            string inactiveDirectory = Preferences.GetAccountDirectory("inactive", directory.FullName);
+            Directory.CreateDirectory(inactiveDirectory);
+            string credentialPath = Path.Combine(inactiveDirectory, "credentials.bin");
+            string legacyPath = Path.Combine(directory.FullName, "credentials.bin");
+            File.WriteAllText(credentialPath, "synthetic inactive account fixture");
+            File.WriteAllText(legacyPath, "synthetic legacy fixture");
+
+            using (File.Open(credentialPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                await controller.ResetApplicationAsync(deleteDownloadedCores: false);
+
+                Assert.StartsWith("Reset could not finish.", controller.LastStatusMessage);
+                Assert.False(controller.IsBusy);
+                Assert.Equal(2, controller.AccountProfiles.Count);
+                Assert.Single(controller.Accounts);
+                Assert.True(File.Exists(credentialPath));
+                Assert.False(File.Exists(legacyPath));
+            }
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     [Fact]
@@ -589,8 +781,14 @@ public sealed class MultiAccountVaultTests
         public Task<VaultStatus> StatusAsync(CancellationToken token) => Task.FromResult(SignedIn ? VaultStatus.SignedIn : VaultStatus.SignedOut);
         public Task SetServerAsync(string server, CancellationToken token) => Task.CompletedTask;
         public Task SignInAsync(CancellationToken token) => Task.CompletedTask;
-        public Task SignInAndUnlockWithPasswordAsync(string email, string masterPassword, string? totpCode, CancellationToken token) => UnlockAsync(masterPassword, token);
-        public Task SignInAndUnlockWithApiKeyAsync(string clientId, string clientSecret, string masterPassword, CancellationToken token) => UnlockAsync(masterPassword, token);
+        public Task SignInAndUnlockWithPasswordAsync(string email, string masterPassword, string? totpCode, CancellationToken token) => SignInAndUnlockAsync(masterPassword, token);
+        public Task SignInAndUnlockWithApiKeyAsync(string clientId, string clientSecret, string masterPassword, CancellationToken token) => SignInAndUnlockAsync(masterPassword, token);
+
+        private Task SignInAndUnlockAsync(string masterPassword, CancellationToken token)
+        {
+            SignedIn = true;
+            return UnlockAsync(masterPassword, token);
+        }
 
         public async Task UnlockAsync(string masterPassword, CancellationToken token)
         {

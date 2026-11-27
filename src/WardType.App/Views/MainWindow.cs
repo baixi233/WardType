@@ -3428,6 +3428,11 @@ public sealed partial class MainWindow : Window
                     await _controller.InitializeStatusAsync();
                 ShowTransientFooterNotice(I18n.Format("已生效：Bitwarden 服务器地址已更新为 {0}", "Applied: Bitwarden server URL updated to {0}", candidate));
             }
+            catch (VaultException ex)
+            {
+                _serverUrlBox.Text = primary.Server;
+                ShowTransientFooterNotice(ex.Message, isError: true);
+            }
             finally
             {
                 _isSavingServerUrl = false;

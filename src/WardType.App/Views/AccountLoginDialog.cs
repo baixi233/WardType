@@ -22,8 +22,7 @@ namespace WardType.App.Views;
 public sealed class AccountLoginDialog : Window
 {
     private readonly AppController _controller;
-    private readonly string? _targetAccountId;
-    private readonly bool _createNewAccount;
+    private string? _targetAccountId;
 
     private readonly TextBox _labelBox;
     private readonly ComboBox _colorCombo;
@@ -54,13 +53,10 @@ public sealed class AccountLoginDialog : Window
     public AccountLoginDialog(AppController controller, string? targetAccountId = null, bool createNewAccount = false)
     {
         _controller = controller;
-        _createNewAccount = createNewAccount;
 
         AccountSession? existingSession = createNewAccount
             ? null
             : controller.ResolveAccountOrPrimary(targetAccountId);
-        if (existingSession == null)
-            _createNewAccount = true;
         _targetAccountId = existingSession?.Id;
 
         var saved = existingSession?.SavedCredentials.TryLoad();
@@ -251,25 +247,19 @@ public sealed class AccountLoginDialog : Window
             string chosenLabel = (_labelBox.Text ?? string.Empty).Trim();
 
             AccountSession target;
-            bool createdNow = false;
-            if (_createNewAccount || _controller.ResolveAccountOrPrimary(_targetAccountId) == null)
+            try
             {
-                target = _controller.AddAccountProfile(chosenLabel, server, chosenColor);
-                createdNow = true;
+                target = GetOrCreateTargetAccount(chosenLabel, server, chosenColor, updateServer: true);
             }
-            else
+            catch (VaultException ex)
             {
-                target = _controller.ResolveAccountOrPrimary(_targetAccountId)!;
-                _controller.UpdateAccountProfile(target.Id, chosenLabel, chosenColor, server);
+                ShowError(ex.Message);
+                return;
             }
 
             Hide();
             await _controller.InteractiveTerminalSignInAsync(target.Id);
             bool signedIn = target.Status == VaultStatus.SignedIn;
-            if (!signedIn && createdNow)
-            {
-                await _controller.RemoveAccountAsync(target.Id);
-            }
             ConnectedSuccessfully = signedIn;
             ConnectedAccountId = signedIn ? target.Id : null;
             Close(signedIn);
@@ -478,20 +468,9 @@ public sealed class AccountLoginDialog : Window
         void OnMsg(string m) => latestMsg = m;
         _controller.StatusMessageChanged += OnMsg;
 
-        AccountSession? newlyCreated = null;
         try
         {
-            AccountSession target;
-            if (_createNewAccount || _controller.ResolveAccountOrPrimary(_targetAccountId) == null)
-            {
-                target = _controller.AddAccountProfile(chosenLabel, server, chosenColor);
-                newlyCreated = target;
-            }
-            else
-            {
-                target = _controller.ResolveAccountOrPrimary(_targetAccountId)!;
-                _controller.UpdateAccountProfile(target.Id, chosenLabel, chosenColor);
-            }
+            var target = GetOrCreateTargetAccount(chosenLabel, server, chosenColor);
 
             var creds = new SavedAccountCredentials
             {
@@ -519,21 +498,37 @@ public sealed class AccountLoginDialog : Window
                 return;
             }
 
-            if (newlyCreated != null && newlyCreated.Status != VaultStatus.SignedIn)
-            {
-                await _controller.RemoveAccountAsync(newlyCreated.Id);
-                newlyCreated = null;
-            }
-
             ShowError(latestMsg ?? I18n.S(
                 "连接未能完成，请核对服务器地址、凭据与网络连接。",
                 "Connection failed. Please verify your server URL, credentials, and network."));
+        }
+        catch (VaultException ex)
+        {
+            ShowError(ex.Message);
         }
         finally
         {
             _controller.StatusMessageChanged -= OnMsg;
             SetBusyState(false);
         }
+    }
+
+    private AccountSession GetOrCreateTargetAccount(string label, string server, string color, bool updateServer = false)
+    {
+        if (_targetAccountId == null)
+        {
+            var added = _controller.AddAccountProfile(label, server, color);
+            _targetAccountId = added.Id;
+            return added;
+        }
+
+        var target = _controller.FindAccount(_targetAccountId) ?? throw new VaultException(I18n.S(
+            "这个账号已不可用。请关闭登录窗口，再从账号列表选择。",
+            "This account is no longer available. Close this window and select an account from the list.",
+            "這個帳號已無法使用。請關閉登入視窗，再從帳號清單選擇。",
+            "このアカウントは現在使用できません。ウィンドウを閉じて、一覧からアカウントを選択してください。"));
+        _controller.UpdateAccountProfile(target.Id, label, color, updateServer ? server : null);
+        return target;
     }
 
     private void ShowError(string message)
@@ -648,7 +643,16 @@ public sealed class AccountProfileEditDialog : Window
             }
 
             string color = (colorCombo.SelectedItem as ColorChoice)?.Code ?? "Blue";
-            controller.UpdateAccountProfile(session.Id, labelBox.Text, color, nextServer);
+            try
+            {
+                controller.UpdateAccountProfile(session.Id, labelBox.Text, color, nextServer);
+            }
+            catch (VaultException ex)
+            {
+                errorText.Text = ex.Message;
+                errorText.IsVisible = true;
+                return;
+            }
             Saved = true;
             Close(true);
         }

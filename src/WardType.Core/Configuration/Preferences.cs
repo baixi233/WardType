@@ -83,9 +83,8 @@ public enum HotkeyModifiers : uint
 
 /// <summary>
 /// Persists user settings inside the unified 'WardTypeData/' directory alongside WardType.exe
-/// (WardTypeData/settings.json, WardTypeData/credentials.bin, WardTypeData/quick-pin.bin,
-/// WardTypeData/core/, WardTypeData/vault/, WardTypeData/locales/),
-/// so backing up or migrating the entire WardType state only requires copying the single 'WardTypeData/' folder.
+/// (settings.json, quick-pin.bin, core/, accounts/&lt;id&gt;/, updates/, and optional locales/).
+/// Each account has its own CLI data and optional saved login under accounts/&lt;id&gt;/.
 /// </summary>
 public sealed class Preferences
 {

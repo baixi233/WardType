@@ -270,7 +270,7 @@ public sealed class CandidateRankerAndSecurityTests
             Assert.Equal("alice@example.com", loadedIdentityOnly.Email);
             Assert.Equal(string.Empty, loadedIdentityOnly.MasterPassword);
 
-            store.Clear();
+            Assert.True(store.TryClear());
             Assert.False(store.HasSavedCredentials);
         }
         finally

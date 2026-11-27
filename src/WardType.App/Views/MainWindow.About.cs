@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using WardType.App.UI;
 using WardType.Core.Configuration;
 using WardType.Core.Localization;
+using WardType.Core.Models;
 using WardType.Core.Updates;
 
 namespace WardType.App.Views;
@@ -35,8 +36,9 @@ public sealed partial class MainWindow
     private IReadOnlyList<AppReleaseInfo>? _changelogReleases;
     private string? _changelogMirror;
     private CancellationTokenSource? _changelogCts;
-    private bool _changelogFailed;
+    private string? _changelogError;
     private CancellationTokenSource? _appUpdateCts;
+    private string? _updateCheckError;
 
     private ScrollViewer BuildAboutPage()
     {
@@ -119,7 +121,6 @@ public sealed partial class MainWindow
         brandHeader.Children.Add(brandMeta);
 
         _checkUpdateBtn = UiControls.ActionButton(I18n.S("检查更新", "Check for Updates"), UiIcons.Refresh, primary: true);
-        _checkUpdateBtn.IsEnabled = AppUpdateManager.RepositoryUrl != null;
         _checkUpdateBtn.Margin = new Thickness(0, 0, 8, 6);
         _checkUpdateBtn.Click += async (_, _) => await CheckAppUpdatesInteractiveAsync();
 
@@ -154,7 +155,7 @@ public sealed partial class MainWindow
             Children = { _checkUpdateBtn, repoBtn, issuesBtn, openDataDirBtn, copyDiagBtn }
         };
 
-        _autoCheckUpdatesToggle = new ToggleSwitch();
+        _autoCheckUpdatesToggle = new ToggleSwitch { IsEnabled = AppUpdateManager.RepositoryUrl != null };
         _autoCheckUpdatesToggle.IsCheckedChanged += (_, _) =>
         {
             if (_suppressAutoCheckToggleEvent) return;
@@ -315,6 +316,14 @@ public sealed partial class MainWindow
         _refreshChangelogBtn = UiControls.ActionButton(
             I18n.S("刷新日志", "Refresh Notes", "重新整理日誌", "更新履歴を再取得"), UiIcons.Refresh);
         _refreshChangelogBtn.Click += async (_, _) => await LoadChangelogAsync(force: true);
+        if (AppUpdateManager.RepositoryUrl == null)
+        {
+            foreach (var control in new Control[] { _checkUpdateBtn, _refreshChangelogBtn, _autoCheckUpdatesToggle })
+            {
+                ToolTip.SetTip(control, AppUpdateManager.RepositoryNotConfigured);
+                ToolTip.SetShowOnDisabled(control, true);
+            }
+        }
 
         var changelogHeader = new Grid
         {
@@ -437,6 +446,7 @@ public sealed partial class MainWindow
         }
 
         RefreshGitHubMirrorDisplays();
+        _checkUpdateBtn.IsEnabled = AppUpdateManager.RepositoryUrl != null && _appUpdateCts == null;
 
         var check = _controller.LatestUpdateCheck;
         var currentVer = AppUpdateManager.GetCurrentVersion();
@@ -449,10 +459,10 @@ public sealed partial class MainWindow
                 _navAboutBadge.Content = $"v{check.LatestRelease.Version}";
         }
 
-        if (check == null)
+        if (check == null || _updateCheckError != null)
         {
             _aboutUpdateStatusTitle.Text = I18n.Format("当前版本：WardType v{0}", "Current Version: WardType v{0}", currentVer);
-            _aboutUpdateStatusDetail.Text = AppUpdateManager.RepositoryUrl == null
+            _aboutUpdateStatusDetail.Text = _updateCheckError ?? (AppUpdateManager.RepositoryUrl == null
                 ? AppUpdateManager.RepositoryNotConfigured
                 : _controller.Preferences.LastUpdateCheckUtc.HasValue
                 ? I18n.Format(
@@ -463,7 +473,7 @@ public sealed partial class MainWindow
                     "点击「检查更新」以查询 GitHub Releases 上的最新版。",
                     "Select 'Check for Updates' to look for the latest version on GitHub Releases.",
                     "點擊「檢查更新」以查詢 GitHub Releases 上的最新版。",
-                    "「更新を確認」を押して GitHub Releases の最新版を確認してください。");
+                    "「更新を確認」を押して GitHub Releases の最新版を確認してください。"));
             _aboutUpdateBanner.Background = UiPalette.SubtleSurfaceBg;
             _aboutUpdateBanner.BorderBrush = UiPalette.BorderSubtle;
             _downloadUpdateBtn.IsVisible = false;
@@ -545,7 +555,7 @@ public sealed partial class MainWindow
         using var cts = new CancellationTokenSource();
         _changelogCts = cts;
         _changelogMirror = mirror;
-        _changelogFailed = false;
+        _changelogError = null;
         _changelogReleases = null;
         RefreshChangelog();
         try
@@ -554,10 +564,12 @@ public sealed partial class MainWindow
             if (!cts.IsCancellationRequested)
                 _changelogReleases = releases;
         }
-        catch
+        catch (Exception ex)
         {
             if (!cts.IsCancellationRequested)
-                _changelogFailed = true;
+                _changelogError = ex is CoreException ? ex.Message : I18n.S(
+                    "暂时无法获取 GitHub 更新日志，请点击「刷新日志」重试。", "Could not load GitHub release notes. Select 'Refresh Notes' to try again.",
+                    "暫時無法取得 GitHub 更新日誌，請點擊「重新整理日誌」重試。", "GitHub の更新履歴を取得できませんでした。「更新履歴を再取得」を押して再試行してください。");
         }
         finally
         {
@@ -603,13 +615,10 @@ public sealed partial class MainWindow
         _changelogBodyPanel.Children.Clear();
         string placeholder = AppUpdateManager.RepositoryUrl == null
             ? AppUpdateManager.RepositoryNotConfigured
-            : _changelogFailed
-            ? I18n.S("暂时无法获取 GitHub 更新日志，请点击「刷新日志」重试。", "Could not load GitHub release notes. Select 'Refresh Notes' to try again.",
-                "暫時無法取得 GitHub 更新日誌，請點擊「重新整理日誌」重試。", "GitHub の更新履歴を取得できませんでした。「更新履歴を再取得」を押して再試行してください。")
-            : _changelogReleases != null
+            : _changelogError ?? (_changelogReleases != null
                 ? NoPublishedReleases()
                 : I18n.S("正在从 GitHub Releases 获取更新日志…", "Loading release notes from GitHub Releases…",
-                    "正在從 GitHub Releases 取得更新日誌…", "GitHub Releases から更新履歴を取得しています…");
+                    "正在從 GitHub Releases 取得更新日誌…", "GitHub Releases から更新履歴を取得しています…"));
         _changelogBodyPanel.Children.Add(new TextBlock
         {
             Text = placeholder,
@@ -698,7 +707,7 @@ public sealed partial class MainWindow
 
     private async Task CheckAppUpdatesInteractiveAsync()
     {
-        if (_appUpdateCts != null) return;
+        if (_appUpdateCts != null || AppUpdateManager.RepositoryUrl == null) return;
 
         _checkUpdateBtn.IsEnabled = false;
         _aboutUpdateProgressBar.IsIndeterminate = true;
@@ -709,7 +718,9 @@ public sealed partial class MainWindow
         _appUpdateCts = cts;
         try
         {
-            await _controller.CheckForAppUpdatesAsync(silent: false, cts.Token);
+            var result = await _controller.CheckForAppUpdatesAsync(silent: false, cts.Token);
+            if (!cts.IsCancellationRequested)
+                _updateCheckError = result == null ? _controller.LastStatusMessage : null;
             RefreshAboutPage();
         }
         finally

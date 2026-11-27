@@ -610,7 +610,6 @@ public static class I18n
     {
         // Language & Navigation Rail
         Seed("跟随系统语言 (Auto)", "System Default (Auto)", "システム言語に従う (Auto)", "跟隨系統語言 (Auto)");
-        Seed("界面语言已切换。", "Interface language updated.", "表示言語を切り替えました。");
         Seed("保管库", "Vault", "保管庫 (Vault)");
         Seed("核心管理", "Core CLI", "コア管理 (CLI)");
         Seed("偏好设置", "Settings", "環境設定");
@@ -624,7 +623,6 @@ public static class I18n
         Seed("保管库已锁定", "Vault Locked", "ロック中");
         Seed("尚未登录账号", "Not Signed In", "未ログイン");
         Seed("{0} 条登录记录", "{0} logins", "{0} 件のログイン");
-        Seed("需要下载 bw.exe", "Download bw.exe", "bw.exe の取得が必要");
         Seed("点击下方按钮解锁", "Click below to unlock", "下のボタンでロック解除");
         Seed("连接官方或自建服务", "Bitwarden / Vaultwarden", "公式・自前サーバー接続");
         Seed("锁定保管库", "Lock Vault", "保管庫をロック");
@@ -672,7 +670,6 @@ public static class I18n
         Seed("复制验证码", "Copy Code", "コードをコピー");
         Seed("已复制动态验证码 (TOTP)。", "TOTP verification code copied.", "ワンタイムコード (TOTP) をコピーしました。");
         Seed("动态验证码 (2FA / TOTP)", "Verification Code (2FA / TOTP)", "ワンタイムコード (2FA / TOTP)");
-        Seed("通过 CLI 动态生成", "Generated via CLI", "CLI 経由で動的生成");
         Seed("按住拖到目标窗口", "Drag to Target Window", "対象ウィンドウへドラッグ");
         Seed("手动添加…", "Add Rule…", "手動追加…");
         Seed("尚未配置桌面匹配规则。按住右上角「按住拖到目标窗口」拖向软件界面即可一键完成绑定，规则自动跨设备加密同步。",
@@ -711,26 +708,16 @@ public static class I18n
             "Download, verify, and switch the official Bitwarden CLI powering encrypted vault sync.",
             "保管庫の暗号化同期を担う公式 Bitwarden CLI のダウンロード・検証・切り替えを行います。");
         Seed("选择本地 {0}…", "Browse local {0}…", "ローカルの {0} を選択…");
-        Seed("选择官方 Bitwarden CLI 可执行文件", "Select Official Bitwarden CLI Executable", "公式 Bitwarden CLI 実行ファイルを選択");
         Seed("切换启用该版本", "Activate Selected Version", "選択バージョンを有効化");
         Seed("本机已下载管理的核心版本", "Managed Local CLI Versions", "ダウンロード済みのローカル CLI バージョン");
         Seed("尚未配置 Bitwarden CLI 核心", "Bitwarden CLI Not Configured", "Bitwarden CLI コアが未設定です");
         Seed("当前启用  ·  Bitwarden CLI v{0}", "Active  ·  Bitwarden CLI v{0}", "現在有効  ·  Bitwarden CLI v{0}");
         Seed("当前启用  ·  Bitwarden CLI", "Active  ·  Bitwarden CLI", "現在有効  ·  Bitwarden CLI");
-        Seed("请在下方在线下载，或手动指定已安装的本地 bw 可执行文件。",
-            "Download a release below or browse to an existing local bw executable.",
-            "下からオンライン取得するか、インストール済みのローカル bw 実行ファイルを指定してください。");
         Seed("从 GitHub Releases 在线下载核心", "Download Official CLI from GitHub Releases", "GitHub Releases から公式 CLI をダウンロード");
-        Seed("安装前强制校验 ZIP 大小与 SHA-256 摘要；通过加速站获取元数据时，额外使用 Windows Authenticode 验证 Bitwarden Inc. 官方数字签名。",
-            "Verifies ZIP size and SHA-256 digest before installation; when metadata comes via a mirror, also enforces Windows Authenticode signature verification for Bitwarden Inc.",
-            "導入前に ZIP サイズと SHA-256 ハッシュを強制検証します。ミラー経由時は Windows Authenticode で Bitwarden Inc. の公式署名も検証します。");
-        Seed("GitHub HTTPS 加速前缀（可选）", "GitHub HTTPS Mirror Prefix (Optional)", "GitHub HTTPS ミラープレフィックス（任意）");
         Seed("例如 https://proxy.example.com/ （留空则直连 GitHub，查询失败自动回退直连）",
             "e.g. https://proxy.example.com/ (leave blank for direct GitHub; auto-falls back on error)",
             "例: https://proxy.example.com/ （空欄で GitHub 直接接続、失敗時は自動的に直接接続へフォールバック）");
-        Seed("保存前缀", "Save Mirror", "プレフィックス保存");
         Seed("已设为直连 GitHub。", "Configured for direct GitHub connection.", "GitHub 直接接続に設定しました。");
-        Seed("已保存加速前缀：{0}", "Saved mirror prefix: {0}", "ミラープレフィックスを保存しました：{0}");
         Seed("可下载的官方 OSS 稳定版", "Available Official OSS Releases", "ダウンロード可能な公式 OSS 安定版");
         Seed("获取版本列表", "Fetch Releases", "一覧を取得");
         Seed("下载并启用", "Download & Activate", "ダウンロードして有効化");
@@ -745,9 +732,6 @@ public static class I18n
         Seed("正在下载 Bitwarden CLI v{0} · {1}%", "Downloading Bitwarden CLI v{0} · {1}%", "Bitwarden CLI v{0} をダウンロード中 · {1}%");
 
         // Settings Page & Language Pack Management
-        Seed("自定义全局快捷键、界面语言包、内置快捷 PIN 解锁、输入节奏及服务器地址。",
-            "Configure interface language packs, global shortcut, built-in Quick PIN unlock, Auto-Type timing, and server URL.",
-            "表示言語パック、グローバルホットキー、内蔵クイック PIN 解除、自動入力タイミング、サーバー URL を設定します。");
         Seed("界面语言与单语言包扩展 (i18n)", "Interface Language & Single-Language Packs (i18n)", "表示言語と単一言語パック拡張 (i18n)");
         Seed("默认自动跟随系统语言。支持将独立的单语言 JSON 包放入 WardTypeData/locales/ 目录扩展更多语言。",
             "Defaults to your OS language. Drop standalone single-language JSON files into the WardTypeData/locales/ folder to add or customize languages.",
@@ -777,40 +761,21 @@ public static class I18n
         Seed("已导出 {0} 份默认单语言包模板至：{1}",
             "Exported {0} default language pack template(s) to: {1}",
             "{0} 件の既定言語パックテンプレートを出力しました：{1}");
-        Seed("全局快捷填充热键", "Global Auto-Type Shortcut", "グローバル自動入力ホットキー");
-        Seed("请直接按下新组合键（Esc 取消）…", "Press new key combination now (Esc to cancel)…", "新しいキーの組み合わせを押してください（Esc でキャンセル）…");
-        Seed("支持 Ctrl / Alt / Shift / Win 搭配任意字母、数字、空格或功能键。",
-            "Hold Ctrl / Alt / Shift / Win with any letter, number, Space, or function key.",
-            "Ctrl / Alt / Shift / Win と任意の英数字・スペース・ファンクションキーを組み合わせられます。");
-        Seed("恢复默认 (Ctrl + Alt + Space)", "Reset Default (Ctrl + Alt + Space)", "既定に戻す (Ctrl + Alt + Space)");
-        Seed("已恢复默认全局快捷键。", "Restored default global shortcut.", "既定のグローバルショートカットに戻しました。");
-        Seed("Ctrl + Alt + Space 当前被其他软件占用。", "Ctrl + Alt + Space is currently used by another application.", "Ctrl + Alt + Space は現在他のアプリで使用されています。");
-        Seed("当前热键：{0}（点击更换）", "Active shortcut: {0} (Click to change)", "現在のホットキー：{0}（クリックで変更）");
-        Seed("{0}（被占用，点击更换）", "{0} (Occupied, click to change)", "{0}（競合中・クリックで変更）");
-        Seed("已取消修改快捷键。", "Shortcut change canceled.", "ショートカットの変更をキャンセルしました。");
         Seed("请至少按住一个修饰键（Ctrl / Alt / Shift / Win）并搭配普通按键。",
             "Please hold at least one modifier key (Ctrl / Alt / Shift / Win) with a regular key.",
             "少なくとも 1 つの修飾キー (Ctrl / Alt / Shift / Win) と通常キーを同時に押してください。");
-        Seed("已成功切换全局快捷键为 {0}。", "Global shortcut changed to {0}.", "グローバルホットキーを {0} に変更しました。");
         Seed("组合键 {0} 已被其他程序占用，已自动保留原快捷键 {1}。",
             "Shortcut {0} is in use by another app; kept previous shortcut {1}.",
             "{0} は他のプログラムで使用中のため、元のショートカット {1} を維持しました。");
 
         // Security & Quick Unlock Card
         Seed("账号凭据、快捷解锁与安全防护", "Account Credentials, Quick Unlock & Security", "アカウント資格情報・クイック解除・セキュリティ");
-        Seed("配置 / 更新账号凭据…", "Configure / Update Account…", "アカウント資格情報を設定・更新…");
-        Seed("清除本机凭据", "Clear Saved Credentials", "保存済み資格情報を消去");
-        Seed("已清除本机加密保存的登录凭据。", "Cleared locally encrypted login credentials.", "ローカルに暗号化保存されたログイン資格情報を消去しました。");
-        Seed("本机加密凭据：已保存（{0}）", "Saved Credentials: Encrypted ({0})", "ローカル暗号化資格情報：保存済み（{0}）");
-        Seed("本机加密凭据：未保存", "Saved Credentials: Not saved", "ローカル暗号化資格情報：未保存");
         Seed("设置 / 修改快捷 PIN", "Set / Change Quick PIN", "クイック PIN の設定・変更");
         Seed("请先解锁保管库，再设置本地快捷 PIN。", "Please unlock the vault before setting a Quick PIN.", "先に保管庫のロックを解除してからクイック PIN を設定してください。");
         Seed("清除 PIN", "Clear PIN", "PIN を消去");
         Seed("已清除本地快捷 PIN。", "Cleared local Quick PIN.", "ローカルのクイック PIN を消去しました。");
         Seed("快捷 PIN：已启用", "Quick PIN: Enabled", "クイック PIN：有効");
-        Seed("快捷 PIN：未设置", "Quick PIN: Not set", "クイック PIN：未設定");
         Seed("自动锁定策略", "Auto-Lock Policy", "自動ロックポリシー");
-        Seed("后台定时自动同步", "Background Auto-Sync", "バックグラウンド自動同期");
         Seed("关闭自动同步（仅手动）", "Off (Manual Sync Only)", "オフ（手動同期のみ）");
         Seed("每 15 分钟自动同步", "Every 15 minutes", "15 分ごとに自動同期");
         Seed("每 30 分钟自动同步", "Every 30 minutes", "30 分ごとに自動同期");
@@ -819,14 +784,10 @@ public static class I18n
         Seed("跟随系统主题", "Follow System Theme", "システム設定に従う");
         Seed("浅色模式 (Light)", "Light Mode", "ライトモード");
         Seed("深色模式 (Dark)", "Dark Mode", "ダークモード");
-        Seed("开机自动启动（静默最小化到系统托盘）", "Launch silently to system tray at Windows startup", "Windows 起動時にトレイへ最小化して自動起動");
         Seed("已开启 Windows 开机自启（最小化至系统托盘）。", "Enabled Windows startup (minimized to tray).", "Windows 自動起動（トレイ最小化）を有効にしました。");
         Seed("已关闭 Windows 开机自启。", "Disabled Windows startup.", "Windows 自動起動を無効にしました。");
         Seed("无法修改开机自启设置（请通过打包后的 WardType.exe 运行）。", "Could not update startup entry (run from packaged WardType.exe).", "自動起動設定を変更できませんでした（ビルド済み WardType.exe から実行してください）。");
-        Seed("自动填充密码后，若条目包含 2FA 则自动复制动态验证码 (TOTP)", "Copy TOTP verification code automatically after autofilling a 2FA login", "2FA 項目の自動入力後、ワンタイムコード (TOTP) を自動コピーする");
-        Seed("已复制动态验证码 {0} 到剪贴板（{1} 秒后清空）", "TOTP {0} copied to clipboard (clears in {1}s)", "ワンタイムコード {0} をコピーしました（{1} 秒後に消去）");
         Seed("以管理员身份重启（支持管理员权限软件填充）", "Restart as Administrator (Support Elevated Apps)", "管理者として再起動（昇格アプリの自動入力対応）");
-        Seed("当前已运行在管理员权限下", "Currently running with Administrator privileges", "現在管理者権限で実行中");
         Seed("复制脱敏诊断报告", "Copy Redacted Diagnostics", "診断レポートをコピー（匿名化済み）");
         Seed("已复制脱敏诊断报告到剪贴板（不含任何密码、邮箱或网址）。", "Redacted diagnostic report copied to clipboard (no secrets, emails, or URLs).", "匿名化済みの診断レポートをコピーしました（パスワードやURL等は含みません）。");
 
@@ -868,9 +829,6 @@ public static class I18n
             "管理者権限ウィンドウ · Ctrl+Shift+C でコピー、または管理者として再起動してください");
 
         // Tray Header Alignment
-        Seed("打开 WardType 主窗口", "Open WardType", "メイン画面を開く");
-        Seed("打开快捷填充", "Quick Access Autofill", "クイック自動入力を開く");
-        Seed("已从系统托盘锁定保管库。", "Vault locked from system tray.", "システムトレイから保管庫をロックしました。");
 
         // Auto-Lock Policies
         Seed("1 分钟闲置后锁定", "After 1 minute of inactivity", "1 分間のアイドル後にロック");
@@ -882,30 +840,16 @@ public static class I18n
         Seed("剪贴板密码自动清空（秒）", "Clear Clipboard After (seconds)", "クリップボード自動消去（秒）");
 
         // Auto-Type & Server Card
-        Seed("Auto-Type 行为与服务器", "Auto-Type Behavior & Server", "Auto-Type 動作とサーバー設定");
         Seed("Tab 切换输入框后等待（毫秒）", "Delay After Tab Key (ms)", "Tab キー移動後の待機時間（ミリ秒）");
         Seed("单字符输入间隔（毫秒，防丢字）", "Per-Character Interval (ms)", "文字入力間隔（ミリ秒・文字落ち防止）");
-        Seed("默认在填充密码后自动发送 Enter 键提交登录", "Automatically press Enter after typing password by default", "パスワード自動入力後に既定で Enter キーを送信してログインする");
         Seed("Bitwarden 服务器地址（官方云 US / EU 或自建 Vaultwarden HTTPS 地址）", "Bitwarden Server URL (Official US / EU Cloud or self-hosted Vaultwarden HTTPS URL)", "Bitwarden サーバー URL（公式クラウド US / EU または自前 Vaultwarden HTTPS URL）");
-        Seed("退出当前 Bitwarden 账号", "Sign Out of Bitwarden Account", "現在の Bitwarden アカウントからログアウト");
-        Seed("保存全部偏好设置", "Save All Settings", "すべての設定を保存");
         Seed("请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。", "Please enter a valid HTTPS server URL, e.g. https://vault.bitwarden.com.", "有効な HTTPS サーバー URL（例: https://vault.bitwarden.com）を入力してください。");
-        Seed("请先点击左下角「退出当前 Bitwarden 账号」，再切换服务器地址。", "Please sign out of your current Bitwarden account before changing the server URL.", "サーバー URL を変更する前に「現在の Bitwarden アカウントからログアウト」をクリックしてください。");
-        Seed("偏好设置已保存并立即生效。", "Settings saved and applied immediately.", "環境設定を保存し、即時反映しました。");
 
         // Matching & Badges
         Seed("本机记忆", "Remembered", "ローカル記憶");
         Seed("应用匹配", "App Match", "アプリ一致");
         Seed("标题匹配", "Title Match", "タイトル一致");
-        Seed("应用 EXE 名称", "App EXE Name", "アプリ EXE 名");
-        Seed("macOS Bundle ID", "macOS Bundle ID", "macOS Bundle ID");
-        Seed("Linux 窗口 Class", "Linux Window Class", "Linux ウィンドウ Class");
         Seed("窗口标题", "Window Title", "ウィンドウタイトル");
-        Seed("精确", "Exact", "完全一致");
-        Seed("账号 + Tab + 密码", "Username + Tab + Password", "ユーザー名 + Tab + パスワード");
-        Seed("仅输入密码", "Password Only", "パスワードのみ");
-        Seed("仅输入账号", "Username Only", "ユーザー名のみ");
-        Seed("仅输入验证码 (TOTP)", "TOTP Code Only", "ワンタイムコード (TOTP) のみ");
 
         // macOS Accessibility & CodeSign
         Seed("前往辅助功能授权", "Grant Accessibility", "アクセシビリティを許可");
@@ -975,7 +919,6 @@ public static class I18n
         Seed("聚焦保管库搜索框", "Focus Vault Search", "保管庫検索にフォーカス");
         Seed("新建登录条目", "New Login Item", "ログイン項目を新規作成");
         Seed("立即同步保管库", "Sync Vault Now", "今すぐ保管庫を同期");
-        Seed("立即锁定保管库", "Lock Vault Immediately", "今すぐ保管庫をロック");
         Seed("打开密码生成器", "Open Password Generator", "パスワード生成器を開く");
 
         // Privilege & macOS Secure Input Indicators
@@ -1010,13 +953,9 @@ public static class I18n
         Seed("登录系统后静默最小化到系统托盘，不打扰桌面", "Start minimized to the system tray automatically", "サインイン後にタスクトレイへ静かに最小化して起動します");
         Seed("填充密码后自动发送 Enter 提交登录", "Auto-Submit with Enter", "パスワード入力後に自動で Enter を送信");
         Seed("默认在自动输入密码完毕后紧接按下回车键", "Automatically press Enter after typing password by default", "デフォルトでパスワード入力完了後に自動で Enter キーを押します");
-        Seed("自动填充后接力复制 2FA 验证码 (TOTP)", "Copy TOTP After Autofill", "自動入力後に 2FA コード (TOTP) をコピー");
         Seed("若登录条目包含两步验证，填充后自动安全复制动态码", "Automatically copy live TOTP code to clipboard for 2FA entries", "2FA 付きの項目では自動入力後にワンタイムコードを自動で安全コピーします");
         Seed("检测到保管库已同步，该条目内容在远端已有更新。", "Vault sync detected newer remote changes for this item.", "保管庫の同期により、この項目の最新データが検出されました。");
         Seed("载入最新数据", "Load Latest", "最新データを読み込む");
-        Seed("加密记住服务器与账号连接信息到本机（重新登录时免重复填写；解锁保管库仍需输入主密码或快捷 PIN）",
-            "Remember encrypted server & account details locally (unlocking still requires Master Password or Quick PIN)",
-            "サーバーとアカウント接続情報を暗号化して保存（ロック解除時は引き続きマスターパスワードまたは PIN が必要）");
         Seed("尚未登录 Bitwarden 账号", "Not Signed In to Bitwarden", "Bitwarden アカウントに未ログイン");
         Seed("输入密码…", "Enter secret…", "パスワードを入力…");
 
@@ -1068,9 +1007,6 @@ public static class I18n
         Seed("快捷 PIN 仅支持英文字母和数字。",
             "Quick PIN supports ASCII letters and digits only.",
             "クイック PIN には半角英数字のみ使用できます。");
-        Seed("输入至少 4 位快捷 PIN（仅限字母和数字）",
-            "At least 4 letters or digits",
-            "4 文字以上の半角英数字を入力");
         Seed("下载并自动更新", "Download & Update", "ダウンロードして自動更新");
         Seed("下载并打开安装包", "Download Installer", "インストーラーをダウンロード");
         Seed("打开发布页", "Open Release Page", "リリースページを開く");
@@ -1106,7 +1042,6 @@ public static class I18n
         Seed("Client ID 不能为空。", "Client ID cannot be empty.", "Client ID を入力してください。");
         Seed("DELAY 毫秒数需在 10 到 5000 之间，例如 {DELAY 200}。", "DELAY must be between 10 and 5000 ms, e.g. {DELAY 200}.", "DELAY は 10〜5000 ミリ秒の範囲で指定してください（例: {DELAY 200}）。");
         Seed("GitHub 直连失败：{0}", "Direct GitHub query failed: {0}", "GitHub への直接接続に失敗しました: {0}");
-        Seed("OSS 开源版", "OSS", "OSS オープンソース版");
         Seed("PIN 不正确（还可重试 {0} 次）。", "Incorrect PIN ({0} attempt(s) remaining).", "PIN が正しくありません（残り {0} 回）。");
         Seed("PIN 连续错误已达上限，已清除快捷解锁，请输入主密码。", "Too many failed PIN attempts. Quick PIN has been wiped; please enter your master password.", "PIN の入力失敗が上限に達したためクイック解除を削除しました。マスターパスワードを入力してください。");
         Seed("WardType v{0} 已是最新版本。", "WardType v{0} is up to date.", "WardType v{0} は最新バージョンです。");
@@ -1128,7 +1063,7 @@ public static class I18n
         Seed("下载服务器返回 HTTP {0}。", "Download server returned HTTP {0}.", "ダウンロードサーバーが HTTP {0} を返しました。");
         Seed("不支持的序列占位符 '{{{0}}}'。支持 {{USERNAME}}、{{PASSWORD}}、{{TOTP}}、{{FIELD:字段名}}、{{TAB}}、{{SHIFT+TAB}}、{{ENTER}}、{{DELAY 200}}。", "Unsupported token '{{{0}}}'. Supported: {{USERNAME}}, {{PASSWORD}}, {{TOTP}}, {{FIELD:Name}}, {{TAB}}, {{SHIFT+TAB}}, {{ENTER}}, {{DELAY 200}}.", "未対応のトークン '{{{0}}}' です。対応: {{USERNAME}}, {{PASSWORD}}, {{TOTP}}, {{FIELD:項目名}}, {{TAB}}, {{SHIFT+TAB}}, {{ENTER}}, {{DELAY 200}}。");
         Seed("专属按键序列（可选）", "Custom Keystroke Sequence (Optional)", "専用キー入力シーケンス（任意）");
-        Seed("两次输入的 PIN 不一致。", "PIN entries do not match.", "入力された 2 つの PIN が一致しません。");
+        Seed("两次输入的 PIN 不一致。", "The two PIN entries do not match.", "入力された 2 つの PIN が一致しません。");
         Seed("两步登录（{USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER}）", "Two-Step Login ({USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER})", "2 段階ログイン（{USERNAME}{ENTER}{DELAY 500}{PASSWORD}{ENTER}）");
         Seed("两步验证码 (TOTP，未开启请留空)", "2FA TOTP Code (Optional)", "2FA ワンタイムコード（未設定なら空欄）");
         Seed("两步验证码密钥 (TOTP)", "Authenticator Key (TOTP)", "2FA 認証キー (TOTP)");
@@ -1137,14 +1072,12 @@ public static class I18n
         Seed("主密码仅用于向本地官方 CLI 换取内存会话，不会明文写入磁盘。", "Used locally with the official CLI to obtain an in-memory session; never stored in plaintext.", "ローカルの公式 CLI からメモリ内セッションを取得するためだけに使用され、平文で保存されません。");
         Seed("仅密码并回车（{PASSWORD}{ENTER}）", "Password + Enter ({PASSWORD}{ENTER})", "パスワードのみ + Enter（{PASSWORD}{ENTER}）");
         Seed("以「永不匹配」保存在条目 URI 中，跨设备自动同步。", "Stored as 'Never Match' URIs and synced across devices.", "「一致しない」URI として保存され、デバイス間で暗号化同期されます。");
-        Seed("使用 PBKDF2-SHA256 与系统凭据保护加密当前解锁会话。闲置锁定后无需反复输入冗长主密码，连续输错 3 次自动销毁。", "Encrypts the active session with PBKDF2-SHA256 + OS DPAPI. Automatically wiped after 3 failed attempts.", "PBKDF2-SHA256 と OS 保護機能で現在のセッションを暗号化します。3 回連続で誤入力すると自動削除されます。");
         Seed("例如：user.xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", "e.g. user.xxxxxxxx-xxxx-...", "例: user.xxxxxxxx-xxxx-...");
         Seed("例如：wechat.exe 或 ^财务系统.*", "e.g. wechat.exe or ^Finance.*", "例: slack.exe または ^社内システム.*");
         Seed("例如：企业微信 / Steam / 财务系统", "e.g. WeChat / Steam / Finance ERP", "例: Slack / Steam / 社内システム");
         Seed("保存", "Save", "保存");
         Seed("保存到保管库", "Save Item", "保管庫に保存");
         Seed("保存失败，请检查网络连接或同步后重试。", "Failed to save. Check your connection or sync first.", "保存に失敗しました。ネットワーク接続を確認するか同期後に再試行してください。");
-        Seed("保存快捷 PIN", "Save Quick PIN", "クイック PIN を保存");
         Seed("保存桌面规则", "Save Desktop Rule", "デスクトップルールを保存");
         Seed("保管库已解锁（共 {0} 条登录记录）。", "Vault unlocked ({0} logins).", "保管庫のロックを解除しました（全 {0} 件）。");
         Seed("保管库已锁定。", "Vault locked.", "保管庫をロックしました。");
@@ -1153,10 +1086,8 @@ public static class I18n
         Seed("保管库闲置超时，已自动锁定。", "Vault auto-locked due to inactivity.", "一定時間操作がなかったため保管庫を自動ロックしました。");
         Seed("全局快捷键已更新为 {0}。", "Global shortcut updated to {0}.", "グローバルショートカットを {0} に更新しました。");
         Seed("关联窗口", "Bind App", "ウィンドウ関連付け");
-        Seed("再次输入确认 PIN", "Confirm PIN", "確認用 PIN を再入力");
         Seed("切换主密码", "Master Password", "マスターパスワードへ");
         Seed("加速查询失败（{0}）；回退直连也失败（{1}）。", "Mirror failed ({0}); fallback direct connection also failed ({1}).", "ミラー経由の取得に失敗 ({0}) し、直接接続への切替も失敗しました ({1})。");
-        Seed("加速查询失败，正在自动回退直连 GitHub…", "Mirror query failed, falling back to direct GitHub…", "ミラー経由の確認に失敗しました。GitHub 直接接続へ切り替えています…");
         Seed("匹配值 / 正则表达式", "Match Value / Regex Pattern", "一致値 / 正規表現パターン");
         Seed("匹配字段", "Target Field", "対象フィールド");
         Seed("匹配方式", "Match Mode", "一致モード");
@@ -1166,8 +1097,6 @@ public static class I18n
         Seed("只填用户名 ({0})", "Username Only ({0})", "ユーザー名のみ ({0})");
         Seed("只填验证码 ({0})", "TOTP Only ({0})", "2FA コードのみ ({0})");
         Seed("可执行文件名", "Executable Name", "実行ファイル名");
-        Seed("同步完成（共 {0} 条登录记录）。", "Sync complete ({0} logins).", "同期が完了しました（全 {0} 件）。");
-        Seed("启用本地快捷 PIN 解锁", "Enable Local Quick PIN Unlock", "ローカル クイック PIN 解除を有効化");
         Seed("命令行交互登录…", "CLI Terminal Login…", "CLI ターミナルログイン…");
         Seed("在后台通过本地官方 CLI 静默认证并直接解锁保管库，全程无需打开命令行窗口。", "Authenticates and unlocks silently via the official local CLI without opening a terminal window.", "ターミナル画面を開かず、バックグラウンドの公式 CLI で安全に認証・ロック解除します。");
         Seed("填充并登录（附 Enter）", "Fill & Submit (Enter)", "入力して送信（Enter 付き）");
@@ -1182,7 +1111,6 @@ public static class I18n
         Seed("官方云触发了新设备邮件或验证码拦截。请改选上方「API Key + 主密码」方式登录（网页端 Settings → Security → Keys 查看 API Key，可免新设备验证直接连接）。", "Bitwarden Cloud triggered new-device verification or CAPTCHA. Please switch to 'API Key + Master Password' mode above (Web Vault -> Settings -> Security -> Keys) to connect directly.", "公式クラウドで新デバイス確認または CAPTCHA が発生しました。上の「API キー + マスターパスワード」方式（Web 保管庫の Settings → Security → Keys）をご利用ください。");
         Seed("官方欧洲云 (EU)", "Official EU", "公式 EU クラウド");
         Seed("官方美国云 (US)", "Official US", "公式 US クラウド");
-        Seed("尚未在 GitHub Releases 发现已发布的版本记录，下方展示当前内置版本摘要。", "No published GitHub Releases found yet; showing built-in release summary below.", "公開済みの GitHub Releases がまだ見つかりません。下に内蔵リリース概要を表示しています。");
         Seed("尚未捕获窗口（可直接拖动上方瞄准器，或在下方手动填写）", "No window captured yet (drag crosshair above or enter manually below)", "ウィンドウ未取得（上の照準をドラッグするか、下に手動入力してください）");
         Seed("尚未配置可用的 Bitwarden CLI，请前往「核心管理」下载或选择本地核心。", "Bitwarden CLI is not configured. Open 'Core CLI' to download or select bw.exe.", "Bitwarden CLI が未設定です。「コア管理」からダウンロードまたはローカルファイルを選択してください。");
         Seed("尚未配置快捷 PIN。", "Quick PIN is not configured.", "クイック PIN は未設定です。");
@@ -1199,7 +1127,6 @@ public static class I18n
         Seed("已捕获", "Captured", "取得済み");
         Seed("已授予 macOS 辅助功能权限，可读取窗口标题并自动填充。", "macOS Accessibility permission is granted for window titles and Auto-Type.", "macOS アクセシビリティ権限が許可されています（タイトル取得・自動入力が有効）。");
         Seed("已自动匹配当前平台安装包：{0}（{1}）。下载后将自动核验 SHA-256 摘要。", "Matched package for this platform: {0} ({1}). SHA-256 integrity is verified before installation.", "現在の環境用パッケージを検出しました: {0}（{1}）。ダウンロード後に SHA-256 を検証します。");
-        Seed("已退出当前 Bitwarden 账号并清除本机凭据。", "Signed out and cleared saved local credentials.", "Bitwarden アカウントからサインアウトし、ローカル資格情報を消去しました。");
         Seed("已通过{0}核对 GitHub Releases，云端最新稳定版为 v{1}。", "Verified via {0}; latest published release is v{1}.", "{0}経由で GitHub Releases を確認しました。最新安定版は v{1} です。");
         Seed("已通过快捷 PIN 解锁保管库。", "Vault unlocked with Quick PIN.", "クイック PIN で保管庫のロックを解除しました。");
         Seed("已通过快捷键锁定保管库。", "Vault locked via keyboard shortcut.", "ショートカットキーで保管庫をロックしました。");
@@ -1214,13 +1141,11 @@ public static class I18n
         Seed("应用内快捷键已全部恢复默认，但默认全局快捷键 {0} 当前被其他程序占用。", "In-app shortcuts restored to defaults, but default global shortcut {0} is currently occupied by another app.", "アプリ内ショートカットを既定値に戻しましたが、グローバルショートカット {0} は他アプリに使用されています。");
         Seed("应用名称", "App Name", "アプリ名");
         Seed("应用显示名称", "App Display Name", "アプリ表示名");
-        Seed("当前以 Windows 管理员权限运行，可直接向管理员权限软件自动填充。", "Running as Windows Administrator; Auto-Type into elevated windows is enabled.", "Windows 管理者権限で実行中です（管理者権限アプリへの自動入力に対応）。");
         Seed("当前平台暂未启用原生键盘输入注入。", "Native keyboard injection is not enabled on this platform.", "このプラットフォームではネイティブキー入力注入がまだ有効ではありません。");
         Seed("当前环境无法访问系统剪贴板。", "System clipboard is unavailable.", "現在の環境ではクリップボードにアクセスできません。");
         Seed("当前瞄准", "Target", "照準中");
         Seed("快捷 PIN 数据已损坏，请使用主密码重新解锁。", "Quick PIN data is corrupted. Please unlock with your master password.", "クイック PIN データが破損しています。マスターパスワードでロック解除してください。");
         Seed("快捷 PIN 长度至少为 4 位。", "Quick PIN must be at least 4 characters.", "クイック PIN は 4 文字以上にしてください。");
-        Seed("快捷 PIN 长度至少需要 4 个字符。", "Quick PIN must be at least 4 characters long.", "クイック PIN は 4 文字以上必要です。");
         Seed("快捷解锁会话已失效，请使用主密码重新解锁。", "Quick unlock session expired. Please unlock with your master password.", "クイック解除セッションの有効期限が切れました。マスターパスワードでロック解除してください。");
         Seed("快捷键 {0} 与同一作用域下的「{1}」冲突，请更换其他组合键。", "Shortcut {0} conflicts with '{1}' in the same scope. Choose another combination.", "ショートカット {0} は同じスコープの「{1}」と競合しています。別のキーを選択してください。");
         Seed("快捷键：↵ 智能填充  ·  {0} 提交  ·  {1} 用户名  ·  {2} 密码  ·  {3} 验证码  ·  {4} 绑定窗口", "Shortcuts: ↵ Fill  ·  {0} Submit  ·  {1} User  ·  {2} Pass  ·  {3} TOTP  ·  {4} Bind", "操作: ↵ 入力 · {0} 送信 · {1} ユーザー · {2} パスワード · {3} TOTP · {4} 関連付け");
@@ -1266,7 +1191,6 @@ public static class I18n
         Seed("服务器地址 (HTTPS)", "Server URL (HTTPS)", "サーバー URL (HTTPS)");
         Seed("服务器地址不能为空。", "Server URL cannot be empty.", "サーバー URL を入力してください。");
         Seed("未找到该更新包的官方 SHA-256 摘要，已取消更新。", "No official SHA-256 digest is available for this update. Installation was canceled.", "公式 SHA-256 チェックサムが取得できないため、更新を中止しました。");
-        Seed("未找到附带 SHA-256 摘要的当前平台稳定版 CLI。", "No stable CLI release with SHA-256 digest was found for this platform.", "このプラットフォーム向けの SHA-256 付き安定版 CLI が見つかりませんでした。");
         Seed("未捕获到外部应用窗口（可重试拖动，或直接在下方输入）。", "No external window captured (drag again or enter manually below).", "外部アプリウィンドウを取得できませんでした（再度ドラッグするか下に入力してください）。");
         Seed("未检测到可填充的外部目标窗口（请先激活要输入的软件窗口再按快捷键）。", "No external target window detected. Focus the target application window before pressing the shortcut.", "対象ウィンドウが検出されませんでした。入力先のアプリ画面をアクティブにしてからショートカットを押してください。");
         Seed("未知大小", "Unknown size", "サイズ不明");
@@ -1280,7 +1204,6 @@ public static class I18n
         Seed("校验通过并已打开安装包，请将新版 WardType.app 拖入应用程序目录。", "Verified and opened update package. Drag WardType.app into Applications.", "検証に成功しパッケージを開きました。新しい WardType.app をアプリケーションフォルダへドラッグしてください。");
         Seed("校验通过，正在自动替换并重启 WardType…", "Verified! Applying update and restarting WardType…", "検証成功。WardType を自動置換して再起動しています…");
         Seed("核心压缩包 SHA-256 校验不匹配，已拒绝安装。", "CLI archive SHA-256 mismatch; installation refused.", "CLI アーカイブの SHA-256 が一致しないためインストールを中止しました。");
-        Seed("核心报告的版本与 GitHub 发布版本不一致，已拒绝启用。", "CLI reported version does not match the GitHub release; activation refused.", "CLI のバージョンが GitHub リリース情報と一致しないため有効化を中止しました。");
         Seed("桌面 Auto-Type 规则", "Desktop Auto-Type Rules", "デスクトップ自動入力ルール");
         Seed("桌面匹配规则已更新并同步。", "Desktop Auto-Type rules updated and synced.", "デスクトップ自動入力ルールを更新・同期しました。");
         Seed("检查更新失败：{0}", "Update check failed: {0}", "更新の確認に失敗しました: {0}");
@@ -1296,7 +1219,6 @@ public static class I18n
         Seed("正则匹配", "Regex Match", "正規表現一致");
         Seed("正则无效", "Invalid Regex", "無効な正規表現");
         Seed("正则表达式语法错误：{0}", "Invalid regex syntax: {0}", "正規表現の構文エラー: {0}");
-        Seed("正则表达式（高级）", "Regular Expression", "正規表現（詳細）");
         Seed("正在下载 WardType v{0} · {1}%", "Downloading WardType v{0} · {1}%", "WardType v{0} をダウンロード中 · {1}%");
         Seed("正在下载 WardType v{0}…", "Downloading WardType v{0}…", "WardType v{0} をダウンロード中…");
         Seed("正在与服务器同步保管库…", "Syncing vault with server…", "サーバーと保管庫を同期中…");
@@ -1307,7 +1229,6 @@ public static class I18n
         Seed("正在从官方 GitHub 检查 WardType 更新…", "Checking for WardType updates on GitHub…", "公式 GitHub で WardType の更新を確認中…");
         Seed("正在直连 GitHub 查询 CLI 版本…", "Querying CLI releases directly from GitHub…", "GitHub から直接 CLI バージョン一覧を取得中…");
         Seed("正在获取发布校验文件 SHA256SUMS.txt…", "Fetching SHA256SUMS.txt…", "チェックサムファイル SHA256SUMS.txt を取得中…");
-        Seed("正在退出账号…", "Signing out…", "サインアウト中…");
         Seed("正在通过 GitHub 加速地址查询 CLI 版本…", "Querying CLI releases via GitHub mirror…", "GitHub ミラー経由で CLI バージョン一覧を取得中…");
         Seed("正在配置服务器并向 Bitwarden CLI 验证凭据…", "Configuring server and verifying credentials with Bitwarden CLI…", "サーバーを設定し Bitwarden CLI で認証中…");
         Seed("没有匹配的登录条目。", "No matching login items found.", "一致するログイン項目がありません。");
@@ -1331,7 +1252,6 @@ public static class I18n
         Seed("目标窗口未公开窗口标题，建议使用应用 EXE 名称匹配。", "Target window has no visible title; matching by App EXE Name is recommended.", "対象ウィンドウにタイトルがありません。アプリ EXE 名での一致をおすすめします。");
         Seed("目标窗口权限较高或受系统保护，无法读取其 EXE 名称（可手动输入或改用窗口标题）。", "Target window is elevated or protected by the OS; EXE name cannot be read (enter manually or match by window title).", "対象ウィンドウが保護されているため EXE 名を読み取れません（手動入力するかタイトル一致を使用してください）。");
         Seed("目标窗口焦点已切换，已立即中止自动输入以保护密码。", "Target window lost focus; auto-type aborted immediately to protect credentials.", "対象ウィンドウからフォーカスが外れたため、保護のため自動入力を中止しました。");
-        Seed("确认 PIN", "Confirm PIN", "PIN の確認");
         Seed("立即填充 ↵", "Autofill ↵", "今すぐ入力 ↵");
         Seed("等待输入规则值", "Enter Pattern", "パターンを入力");
         Seed("粘贴 Personal API Key 的 client_secret", "Paste Personal API Key client_secret", "Personal API Key の client_secret を貼り付け");
@@ -1348,7 +1268,6 @@ public static class I18n
         Seed("自动提交登录（{USERNAME}{TAB}{PASSWORD}{ENTER}）", "Auto-Submit ({USERNAME}{TAB}{PASSWORD}{ENTER})", "自動送信ログイン（{USERNAME}{TAB}{PASSWORD}{ENTER}）");
         Seed("自动（应用/标题）", "Auto (App / Title)", "自動（アプリ / タイトル）");
         Seed("自定义填充序列无效。", "Invalid custom keystroke sequence.", "カスタムキー入力シーケンスが無効です。");
-        Seed("自定义按键序列…", "Custom Keystroke Sequence…", "カスタムキー入力シーケンス…");
         Seed("自建 Vaultwarden", "Self-Hosted", "セルフホスト");
         Seed("获取位置：登录网页保管库 → 设置 (Settings) → 安全 (Security) → 密钥 (Keys) → 查看 API Key。", "Where to find: Web Vault → Settings → Security → Keys → View API Key.", "取得手順: Web 保管庫 → Settings → Security → Keys → View API Key。");
         Seed("解压出的 WardType.exe 文件头无效，已取消替换。", "Extracted WardType.exe has an invalid PE header.", "展開された WardType.exe のヘッダーが無効なため置換を中止しました。");
@@ -1358,7 +1277,6 @@ public static class I18n
         Seed("解锁未成功，请核对输入。", "Unlock failed. Please verify your input.", "ロック解除に失敗しました。入力内容を確認してください。");
         Seed("认证方式", "Authentication Method", "認証方式");
         Seed("设为收藏条目（优先排序）", "Favorite (prioritize in lists)", "お気に入りに登録（優先表示）");
-        Seed("设置 PIN", "New PIN", "新しい PIN");
         Seed("设置本地快捷 PIN", "Set Local Quick PIN", "ローカル クイック PIN の設定");
         Seed("试匹配样本（可修改文本测试边界情况）", "Sample Input (Editable for Live Preview)", "テストサンプル（編集して一致確認可能）");
         Seed("该条目没有保存密码。", "No password saved on this item.", "この項目にはパスワードが保存されていません。");
@@ -1368,7 +1286,6 @@ public static class I18n
         Seed("该账号开启了两步验证 (2FA)，请填入当前 6 位动态验证码，或改用「API Key + 主密码」方式登录。", "This account requires Two-Step Login (2FA). Please enter your 6-digit TOTP code or use 'API Key + Master Password' mode.", "このアカウントでは 2 段階認証 (2FA) が有効です。6 桁の TOTP コードを入力するか、「API キー + マスターパスワード」をご利用ください。");
         Seed("请先下载或选择官方 Bitwarden CLI 核心，再填写连接凭据。", "Please download or select the official Bitwarden CLI before connecting your account.", "アカウントを接続する前に、公式 Bitwarden CLI をダウンロードまたは選択してください。");
         Seed("请先在 WardType 主窗口连接 Bitwarden 账号。", "Connect your Bitwarden account in the main window first.", "先に WardType メインウィンドウで Bitwarden アカウントに接続してください。");
-        Seed("请先解锁保管库，再设置快捷 PIN。", "Please unlock the vault before setting a Quick PIN.", "クイック PIN を設定する前に保管庫のロックを解除してください。");
         Seed("请在弹出的官方 Bitwarden CLI 终端窗口完成登录…", "Please complete sign-in in the official Bitwarden CLI terminal window…", "開いた公式 Bitwarden CLI ターミナルでログインを完了してください…");
         Seed("请在终端设置 BITWARDENCLI_APPDATA_DIR=\"{0}\" 后运行 bw login，或使用界面表单登录。", "Run 'BITWARDENCLI_APPDATA_DIR=\"{0}\" bw login' in a terminal, or use the in-app login form.", "ターミナルで BITWARDENCLI_APPDATA_DIR=\"{0}\" を設定して bw login を実行するか、アプリのログイン画面をご利用ください。");
         Seed("请填写完整的 Client ID 与 Client Secret。", "Please enter both Client ID and Client Secret.", "Client ID と Client Secret の両方を入力してください。");
@@ -1420,19 +1337,16 @@ public static class I18n
         Seed("验证 Bitwarden macOS 数字签名超时，核心未安装。", "macOS Bitwarden signature check timed out; CLI was not installed.", "macOS 署名の検証がタイムアウトしたため CLI をインストールしませんでした。");
         Seed("验证码 (TOTP)", "Authenticator Code (TOTP)", "認証コード (TOTP)");
         Seed("验证通过后立即恢复保管库会话（连续输错 3 次将自动清除 PIN）。", "Restores your vault session immediately (PIN wipes after 3 failed attempts).", "認証後すぐに保管庫セッションを復元します（3 回連続失敗で PIN を自動削除）。");
-        Seed("默认（跟随全局设置：用户名 → Tab → 密码）", "Default (Global Setting: Username → Tab → Password)", "既定（グローバル設定: ユーザー名 → Tab → パスワード）");
         Seed("（无窗口标题）", "(No Title)", "（タイトルなし）");
         Seed("（未读取到应用标识）", "(No App ID)", "（アプリ識別子なし）");
 
         // Sign Out & Reset Application Dialogs
         Seed("退出登录", "Sign Out", "サインアウト");
         Seed("重置应用", "Reset App", "アプリをリセット");
-        Seed("正在退出登录…", "Signing out…", "サインアウト中…");
         Seed("已退出登录并清除本机账号凭据与快捷 PIN。", "Signed out and cleared saved local credentials and Quick PIN.", "サインアウトし、保存済み資格情報とクイック PIN を消去しました。");
         Seed("正在重置应用…", "Resetting application…", "アプリをリセット中…");
         Seed("应用已彻底重置（含已下载的 Bitwarden CLI 核心）。", "Application reset complete (including downloaded Bitwarden CLI cores).", "アプリを完全にリセットしました（ダウンロード済み Bitwarden CLI も削除）。");
         Seed("应用已重置为默认状态（保留已下载的 Bitwarden CLI 核心）。", "Application reset to factory defaults (downloaded Bitwarden CLI core preserved).", "アプリを初期状態にリセットしました（ダウンロード済み Bitwarden CLI は保持）。");
-        Seed("Bitwarden 账号：已登录", "Bitwarden Account: Signed in", "Bitwarden アカウント: サインイン済み");
         Seed("确认退出登录", "Confirm Sign Out", "サインアウトの確認");
         Seed("退出 Bitwarden 账号", "Sign Out of Bitwarden", "Bitwarden アカウントからサインアウト");
         Seed("退出登录后将注销当前 Bitwarden 会话，并清除本机保管库缓存、已保存的登录信息、快捷 PIN 与本机窗口记忆；语言、主题、快捷键及已下载的 CLI 核心会保留。",
@@ -1449,10 +1363,6 @@ public static class I18n
         // Global Default Auto-Type Sequence
         Seed("无效的自动填充序列。", "Invalid Auto-Type sequence.", "自動入力シーケンスが無効です。");
         Seed("恢复默认", "Reset", "既定に戻す");
-        Seed("已保存全局默认按键序列：{0}", "Saved global default sequence: {0}", "グローバル既定シーケンスを保存しました: {0}");
-        Seed("全局默认按键序列（规则未指定专属序列时生效；支持 {USERNAME}、{PASSWORD}、{TOTP}、{FIELD:字段名}、{TAB}、{ENTER}、{DELAY 200}）",
-            "Global Default Keystroke Sequence (used when a rule has no custom sequence; supports {USERNAME}, {PASSWORD}, {TOTP}, {FIELD:Name}, {TAB}, {ENTER}, {DELAY 200})",
-            "グローバル既定キー入力シーケンス（専用シーケンス未設定時に適用。{USERNAME}, {PASSWORD}, {TOTP}, {FIELD:項目名}, {TAB}, {ENTER}, {DELAY 200} に対応）");
         Seed("默认（跟随全局：{0}）", "Default (Global: {0})", "既定（グローバル: {0}）");
 
         // Instant Auto-Save Settings & Transient Footer Notifications
@@ -1510,16 +1420,12 @@ public static class I18n
         Seed("服务器地址（如需修改请先退出该账号登录）", "Server URL (sign out of this account first to change)", "サーバー URL（変更するには先にこのアカウントからサインアウトしてください）");
         Seed("已更新保管库「{0}」信息。", "Updated vault '{0}' profile.", "保管庫「{0}」の情報を更新しました。");
         Seed("已移除保管库「{0}」。", "Removed vault '{0}'.", "保管庫「{0}」を削除しました。");
-        Seed("移除并行保管库", "Remove Parallel Vault", "並列保管庫を削除");
         Seed("移除「{0}」", "Remove '{0}'", "「{0}」を削除");
         Seed("确认移除", "Remove Vault", "削除を確認");
         Seed("确认移除保管库「{0}」（{1}）？将退出该账号并删除其本机独立缓存目录，不会删除远端服务器上的任何数据。",
             "Remove vault '{0}' ({1})? This signs out the account and deletes its isolated local cache folder without affecting any remote server data.",
             "保管庫「{0}」（{1}）を削除しますか？このアカウントからサインアウトしローカルキャッシュのみ削除します（リモートデータは削除されません）。");
         Seed("退出「{0}」", "Sign Out of '{0}'", "「{0}」からサインアウト");
-        Seed("退出「{0}」后将注销该账号的 Bitwarden 会话，并清除其本地保管库缓存、已保存的登录信息与关联的本机窗口记忆；其他并行保管库不受影响。",
-            "Signing out of '{0}' ends its Bitwarden session and clears its local cache, saved credentials, and local window bindings. Other parallel vaults are unaffected.",
-            "「{0}」からサインアウトするとセッションを終了し、そのローカルキャッシュ・保存済み資格情報・ウィンドウ記憶を消去します。他の並列保管庫には影響しません。");
         Seed("「{0}」已退出登录并清除本机账号凭据。", "Signed out of '{0}' and cleared its saved credentials.", "「{0}」からサインアウトし、保存済み資格情報を消去しました。");
         Seed("「{0}」已连接并解锁（{1} 条，共 {2} 条登录记录）。", "'{0}' connected and unlocked ({1} items, {2} total).", "「{0}」に接続してロック解除しました（{1} 件 / 合計 {2} 件）。");
         Seed("「{0}」已解锁（{1} 条，共 {2} 条登录记录）。", "'{0}' unlocked ({1} items, {2} total).", "「{0}」のロックを解除しました（{1} 件 / 合計 {2} 件）。");
@@ -1597,9 +1503,102 @@ public static class I18n
         Seed("「{0}」已解锁并自动更新快捷 PIN 会话（共 {1} 条登录记录）。",
             "'{0}' unlocked and Quick PIN session updated ({1} total logins).",
             "「{0}」のロックを解除し、クイック PIN のセッションを自動更新しました（合計 {1} 件）。");
-        Seed("暂未添加任何 Bitwarden / Vaultwarden 保管库，点击右上角「添加并行账号…」即可连接。",
-            "No Bitwarden / Vaultwarden vaults added yet. Click 'Add Parallel Account…' above to connect.",
-            "Bitwarden / Vaultwarden 保管庫が未登録です。右上の「並列アカウントを追加…」から接続できます。");
+
+        // Shortcut Descriptions
+        Seed("在任意桌面应用中全局捕获当前窗口焦点并弹出快捷搜索填充面板。", "Capture foreground window focus from any desktop app and open Spotlight Quick Access.", "任意のデスクトップアプリからアクティブウィンドウのフォーカスを取得し、Spotlight クイックアクセスを開きます。", "在任意桌面應用程式中全域擷取目前視窗焦點，並彈出快捷搜尋填寫面板。");
+        Seed("自动输入用户名与密码后，追加按下 Enter 键提交登录。", "Type username and password, then automatically press Enter to submit.", "ユーザー名とパスワードを入力した後、自動的に Enter キーを押してログインを送信します。", "自動輸入使用者名稱與密碼後，追加按下 Enter 鍵提交登入。");
+        Seed("仅向当前目标输入框键入所选条目的用户名。", "Type only the selected item's username into the focused field.", "選択した項目のユーザー名のみを対象の入力欄に入力します。", "僅向目前目標輸入框鍵入所選項目的使用者名稱。");
+        Seed("仅向当前目标输入框键入所选条目的密码。", "Type only the selected item's password into the focused field.", "選択した項目のパスワードのみを対象の入力欄に入力します。", "僅向目前目標輸入框鍵入所選項目的密碼。");
+        Seed("即时生成并键入所选条目的 2FA 动态验证码。", "Generate and type the selected item's live 2FA TOTP code.", "選択した項目の 2FA ワンタイムコード (TOTP) を即時生成して入力します。", "即時產生並鍵入所選項目的 2FA 動態驗證碼。");
+        Seed("复制所选条目密码到剪贴板，并在设定秒数后自动校验清空。", "Copy the selected password to clipboard and auto-clear after the configured TTL.", "選択した項目のパスワードをクリップボードにコピーし、設定秒数後に検証して自動消去します。", "複製所選項目密碼到剪貼簿，並在設定秒數後自動核對清空。");
+        Seed("将捕获到的目标窗口快速绑定为当前选中条目的加密同步桌面规则。", "Bind the captured target window as an encrypted synced rule for the selected item.", "取得した対象ウィンドウを選択項目の暗号化同期デスクトップルールとして素早く紐付けます。", "將擷取到的目標視窗快速綁定為目前選取項目的加密同步桌面規則。");
+        Seed("快速切换到保管库页面并定位光标到搜索框。", "Switch to Vault and focus the search input immediately.", "保管庫画面へ素早く切り替え、検索ボックスにフォーカスを移動します。", "快速切換至保管庫頁面並將游標定位到搜尋框。");
+        Seed("在保管库已解锁状态下打开新建登录条目窗口。", "Open the New Login Item dialog while the vault is unlocked.", "保管庫のロック解除中に新規ログイン項目ダイアログを開きます。", "在保管庫已解鎖狀態下開啟新增登入項目視窗。");
+        Seed("向 Bitwarden / Vaultwarden 服务器拉取最新条目与文件夹。", "Sync latest logins and folders from your Bitwarden / Vaultwarden server.", "Bitwarden / Vaultwarden サーバーから最新のログイン項目とフォルダーを同期します。", "向 Bitwarden / Vaultwarden 伺服器拉取最新項目與資料夾。");
+        Seed("清除内存会话、取消保管库操作并清理已复制的敏感内容。", "Clear in-memory sessions, cancel vault operations, and scrub the tracked clipboard.", "メモリ上のセッションを消去し、保管庫の操作を中止して、コピー済みの機密内容をクリップボードから消去します。", "清除記憶體工作階段、取消保管庫操作並清理已複製的敏感內容。");
+        Seed("打开独立强密码与随机短语 (Passphrase) 生成器弹窗。", "Open the standalone cryptographic Password & Passphrase Generator.", "独立した強力なパスワード・パスフレーズ生成器ウィンドウを開きます。", "開啟獨立強密碼與隨機片語 (Passphrase) 產生器視窗。");
+
+        // Core CLI, Sync, Updates & Vault Messages
+        Seed("目标保管库", "Target Vault", "保存先の保管庫", "目標保管庫");
+        Seed("Bitwarden CLI v{0} 版本过旧。请选择或下载 v{1} 或更新版本。", "Bitwarden CLI v{0} is too old. Select or download v{1} or newer.", "Bitwarden CLI v{0} は古すぎます。v{1} 以降を選択またはダウンロードしてください。", "Bitwarden CLI v{0} 版本過舊。請選擇或下載 v{1} 或更新版本。");
+        Seed("Bitwarden CLI 报告版本 v{0}，应为 v{1}。已拒绝使用此文件。", "Bitwarden CLI reported v{0}. Expected v{1}. This file was rejected.", "Bitwarden CLI の報告バージョンは v{0} ですが、v{1} が必要です。このファイルは拒否されました。", "Bitwarden CLI 回報版本為 v{0}，應為 v{1}。已拒絕使用此檔案。");
+        Seed("「{0}」同步失败。", "Failed to sync '{0}'.", "「{0}」の同期に失敗しました。", "「{0}」同步失敗。");
+        Seed("保管库正在处理另一项操作，请稍后重试填充。", "The vault is busy with another operation. Retry Auto-Type shortly.", "保管庫で別の操作を処理中です。しばらくしてから自動入力を再試行してください。", "保管庫正在處理另一項操作，請稍後重試填寫。");
+        Seed("加速查询未取齐版本，正在回退直连 GitHub…", "The mirror did not return all requested releases. Falling back to direct GitHub…", "ミラーからすべてのリリースを取得できなかったため、GitHub へ直接接続します…", "加速查詢未取得完整版本列表，正在回退直連 GitHub…");
+        Seed("已同步 {0}/{1} 个保管库（共 {2} 条登录记录）。", "Synced {0}/{1} vault(s) ({2} logins).", "{0}/{1} 個の保管庫を同期しました（合計 {2} 件のログイン）。", "已同步 {0}/{1} 個保管庫（共 {2} 筆登入記錄）。");
+        Seed("无法清除本机快捷 PIN 文件，请检查数据目录的写入权限后重试。", "Could not clear the local Quick PIN file. Check write permissions for the data directory and try again.", "ローカルのクイック PIN ファイルを削除できませんでした。データフォルダーの書き込み権限を確認してから再試行してください。", "無法清除本機快捷 PIN 檔案，請檢查資料目錄的寫入權限後重試。");
+        Seed("无法移除保管库的本地配置或数据，请关闭占用文件的程序后重试。", "Could not remove the vault's local profile or data. Close any program using those files and try again.", "保管庫のローカル設定またはデータを削除できませんでした。ファイルを使用しているアプリを閉じてから再試行してください。", "無法移除保管庫的本機設定或資料，請關閉占用檔案的程式後重試。");
+        Seed("无法读取 Bitwarden CLI 的版本。请选择或下载 v{0} 或更新版本。", "Unable to read the Bitwarden CLI version. Select or download v{0} or newer.", "Bitwarden CLI のバージョンを読み取れませんでした。v{0} 以降を選択またはダウンロードしてください。", "無法讀取 Bitwarden CLI 的版本。請選擇或下載 v{0} 或更新版本。");
+        Seed("更新包中的许可文件无效。", "The update package contains invalid license files.", "更新パッケージに含まれるライセンスファイルが無効です。", "更新套件中的授權檔案無效。");
+        Seed("未找到支持当前平台、附带 SHA-256 摘要的稳定版 Bitwarden CLI OSS v{0} 或更新版本。", "No stable Bitwarden CLI OSS v{0} or newer with a SHA-256 digest was found for this platform.", "現在のプラットフォーム向けで SHA-256 ダイジェスト付きの安定版 Bitwarden CLI OSS v{0} 以降が見つかりませんでした。", "未找到支援目前平台、附帶 SHA-256 摘要的穩定版 Bitwarden CLI OSS v{0} 或更新版本。");
+        Seed("本次没有完成同步。请在保管库空闲并解锁时重试。", "No vaults synced. Try again when a vault is unlocked and idle.", "同期は完了しませんでした。保管庫がロック解除済みで待機状態のときに再試行してください。", "本次沒有完成同步。請在保管庫閒置且已解鎖時重試。");
+        Seed("版本接口返回了重复的分页内容。", "The release API returned a repeated page.", "リリース API が重複したページを返しました。", "版本介面回傳了重複的分頁內容。");
+        Seed("移除保管库", "Remove Vault", "保管庫を削除", "移除保管庫");
+        Seed("缺少有效的 SHA-256 摘要。", "A valid SHA-256 digest is required.", "有効な SHA-256 ダイジェストが必要です。", "缺少有效的 SHA-256 摘要。");
+        Seed("请下载或选择 Bitwarden CLI OSS v{0} 或更新版本。", "Download or select Bitwarden CLI OSS v{0} or newer.", "Bitwarden CLI OSS v{0} 以降をダウンロードまたは選択してください。", "請下載或選擇 Bitwarden CLI OSS v{0} 或更新版本。");
+        Seed("请为其余账号重新设置快捷 PIN。", "Set up Quick PIN again for the remaining accounts.", "残りのアカウント用にクイック PIN を再設定してください。", "請為其餘帳號重新設定快捷 PIN。");
+        Seed("请选择或下载官方 Bitwarden CLI OSS 开源版（bw-oss-*）。", "Select or download the official Bitwarden CLI OSS build (bw-oss-*).", "公式 Bitwarden CLI OSS ビルド（bw-oss-*）を選択またはダウンロードしてください。", "請選擇或下載官方 Bitwarden CLI OSS 開源版（bw-oss-*）。");
+        Seed("退出「{0}」会清除该账号的本地保管库缓存、已保存的登录信息与本机窗口记忆，并保留账号配置。", "Signing out of '{0}' clears its local vault cache, saved login, and local window bindings. Its profile stays on the list.", "「{0}」からサインアウトすると、ローカルの保管庫キャッシュ、保存済みログイン情報、端末のウィンドウ紐付けが消去され、アカウント設定は一覧に残ります。", "登出「{0}」會清除該帳號的本機保管庫快取、已儲存的登入資訊與本機視窗記憶，並保留帳號設定。");
+        Seed("选择官方 Bitwarden CLI OSS 可执行文件", "Select Official Bitwarden CLI OSS Executable", "公式 Bitwarden CLI OSS 実行ファイルを選択", "選擇官方 Bitwarden CLI OSS 執行檔");
+
+        // Pro Edition, Fast Mode & Additional UI Strings
+        Seed("Free · 等待激活", "Free · Awaiting activation", "Free · 有効化待ち", "Free · 等待啟用");
+        Seed("Free 支持一个保管库。激活 Pro 后，可同时连接多个账号并跨库搜索。", "Free supports one vault. Activate Pro to connect multiple accounts and search across vaults.", "Free では保管庫を1つ利用できます。Pro を有効にすると、複数のアカウントに接続して保管庫を横断検索できます。", "Free 支援一個保管庫。啟用 Pro 後，可同時連線多個帳號並跨保管庫搜尋。");
+        Seed("GitHub 发布源无法访问（404）。请确认仓库地址正确且对公众开放。", "GitHub Releases is unavailable (404). Check that the repository address is correct and publicly accessible.", "GitHub リリースにアクセスできません（404）。リポジトリの URL が正しく、公開されていることを確認してください。", "GitHub 發行來源無法存取（404）。請確認儲存庫網址正確並已公開。");
+        Seed("Pro 已激活", "Pro activated", "Pro 有効", "Pro 已啟用");
+        Seed("个人使用 / Pro 商业许可", "Personal Use / Pro License", "個人利用 / Pro ライセンス", "個人使用 / Pro 商業授權");
+        Seed("仅限个人使用", "Personal Use", "個人利用", "僅限個人使用");
+        Seed("使用中", "In Use", "使用中", "使用中");
+        Seed("保管库极速模式", "Vault Fast Mode", "保管庫の高速モード", "保管庫極速模式");
+        Seed("全局默认按键序列 · Pro（规则未指定专属序列时生效）", "Global Default Keystroke Sequence · Pro (used when a rule has no custom sequence)", "既定のキーシーケンス · Pro（ルールにシーケンスがない場合に使用）", "全域預設按鍵序列 · Pro（規則未指定專屬序列時生效）");
+        Seed("关闭", "Close", "閉じる", "關閉");
+        Seed("加密保存服务器和账号信息（API Key 登录时也保存 Client Secret）。解锁仍需主密码或快捷 PIN。", "Save encrypted server and account details (including the Client Secret for API Key sign-in). Unlocking requires the Master Password or Quick PIN.", "サーバーとアカウント情報を暗号化して保存します（API キーでのログイン時は Client Secret も保存）。ロック解除にはマスターパスワードまたはクイック PIN が必要です。", "加密儲存伺服器和帳號資訊（使用 API Key 登入時也會儲存 Client Secret）。解鎖仍需主密碼或快捷 PIN。");
+        Seed("后台定时自动同步 · Pro", "Background Auto-Sync · Pro", "バックグラウンド自動同期 · Pro", "背景定時自動同步 · Pro");
+        Seed("基础填充（用户 → 密码）", "Standard Fill (User → Pass)", "標準入力（ユーザー名 → パスワード）", "基本填寫（使用者 → 密碼）");
+        Seed("复制机器码", "Copy Machine Code", "マシンコードをコピー", "複製機器碼");
+        Seed("导入 WardType 激活码", "Import WardType Activation Key", "WardType ライセンスキーの読み込み", "匯入 WardType 啟用碼");
+        Seed("导入激活码", "Import Activation Key", "ライセンスキーの読み込み", "匯入啟用碼");
+        Seed("已复制到剪贴板。", "Copied to clipboard.", "クリップボードにコピーしました。", "已複製到剪貼簿。");
+        Seed("并行账号需要 WardType Pro", "Parallel Accounts Require WardType Pro", "複数アカウントには WardType Pro が必要です", "並行帳號需要 WardType Pro");
+        Seed("应用重置未完成。请关闭占用文件的程序或检查数据目录权限后重试。", "Reset could not finish. Close any app using the data files or check data folder permissions, then try again.", "アプリのリセットを完了できませんでした。ファイルを使用しているアプリを閉じるか、データフォルダーの権限を確認してから再試行してください。", "應用程式重設尚未完成。請關閉占用檔案的程式或檢查資料目錄權限後再試。");
+        Seed("当前是独立 Free 构建。请使用包含 Pro 的发行版来申请和激活授权。", "This is the standalone Free build. Use a release that includes Pro to request and activate a license.", "これは単独の Free ビルドです。ライセンスの申請と有効化には Pro を含むリリースを使用してください。", "目前是獨立 Free 組建。請使用包含 Pro 的發行版申請並啟用授權。");
+        Seed("当前版本超出授权更新期。", "This release is outside your license's update period.", "このリリースはライセンスの更新期間外です。", "目前版本超出授權更新期。");
+        Seed("无法保存账号配置。请关闭占用设置文件的程序或检查数据目录权限后重试。", "Could not save the account settings. Close any app using the settings file or check data folder permissions, then try again.", "アカウント設定を保存できませんでした。設定ファイルを使用しているアプリを閉じるか、データフォルダーの権限を確認してから再試行してください。", "無法儲存帳號設定。請關閉占用設定檔的程式或檢查資料目錄權限後再試。");
+        Seed("无法打开浏览器，请手动访问 {0}。", "Could not open the browser. Visit {0} manually.", "ブラウザーを開けませんでした。{0} に直接アクセスしてください。", "無法開啟瀏覽器，請手動瀏覽 {0}。");
+        Seed("无法清除本机保存的登录信息。请关闭占用文件的程序或检查数据目录权限后重试。", "Could not clear saved login information. Close any app using the file or check data folder permissions, then try again.", "保存済みのログイン情報を削除できませんでした。ファイルを使用しているアプリを閉じるか、データフォルダーの権限を確認してから再試行してください。", "無法清除本機儲存的登入資訊。請關閉占用檔案的程式或檢查資料目錄權限後再試。");
+        Seed("无法确认新版本是否在当前 Pro 更新期内。", "Could not confirm whether this release is covered by your Pro license.", "このリリースが現在の Pro 更新期間内か確認できません。", "無法確認新版是否在目前 Pro 更新期內。");
+        Seed("无法获取机器码", "Machine code unavailable", "マシンコードを取得できません", "無法取得機器碼");
+        Seed("无法访问本机授权文件。", "Could not access the local license file.", "ローカルのライセンスファイルにアクセスできません。", "無法存取本機授權檔案。");
+        Seed("无法读取本机机器码，暂时无法验证此授权。", "The local machine code is unavailable. This license cannot be verified.", "マシンコードを取得できないため、このライセンスを確認できません。", "無法讀取本機機器碼，暫時無法驗證此授權。");
+        Seed("暂不", "Not Now", "後で", "暫不");
+        Seed("更换激活码", "Replace Activation Key", "ライセンスキーを変更", "更換啟用碼");
+        Seed("更新权至 {0:yyyy-MM-dd}", "Updates through {0:yyyy-MM-dd}", "更新期限 {0:yyyy-MM-dd}", "更新權至 {0:yyyy-MM-dd}");
+        Seed("未启用", "Inactive", "無効", "未啟用");
+        Seed("本机机器码", "Machine Code", "この端末のマシンコード", "本機機器碼");
+        Seed("查看授权与机器码", "View License & Machine Code", "ライセンスとマシンコードを表示", "查看授權與機器碼");
+        Seed("正则表达式 · Pro", "Regular Expression · Pro", "正規表現 · Pro", "正規表示式 · Pro");
+        Seed("此功能需要 WardType Pro。请在「关于与更新」中查看授权。", "This feature requires WardType Pro. Open About & Updates to view your license.", "この機能には WardType Pro が必要です。「情報とアップデート」でライセンスを確認してください。", "此功能需要 WardType Pro。請在「關於與更新」中查看授權。");
+        Seed("此授权属于另一台设备。请用上方机器码申请授权。", "This license belongs to another device. Request a license with the machine code above.", "このライセンスは別の端末用です。上のマシンコードで申請してください。", "此授權屬於另一台裝置。請使用上方機器碼申請授權。");
+        Seed("此构建未配置 WardType 的 GitHub 发布源。", "This build has no GitHub release source configured for WardType.", "このビルドには WardType の GitHub リリース元が設定されていません。", "此組建未設定 WardType 的 GitHub 發行來源。");
+        Seed("此构建缺少有效的 Pro 验签配置。请使用支持 Pro 激活的发行版。", "This build lacks valid Pro verification settings. Use a release that supports Pro activation.", "このビルドには有効な Pro の署名検証設定がありません。Pro を有効化できるリリースを使用してください。", "此組建缺少有效的 Pro 驗簽設定。請使用支援 Pro 啟用的發行版。");
+        Seed("此版本超出当前 Pro 更新期，升级后将以 Free 模式运行。", "This release is outside your Pro update period and will run in Free mode.", "このリリースは Pro の更新期間外のため、更新後は Free モードで動作します。", "此版本超出目前 Pro 更新期，升級後將以 Free 模式執行。");
+        Seed("激活", "Activate", "有効化", "啟用");
+        Seed("激活 WardType Pro", "Activate WardType Pro", "WardType Pro を有効化", "啟用 WardType Pro");
+        Seed("激活码无效。", "Invalid activation key.", "ライセンスキーが無効です。", "啟用碼無效。");
+        Seed("用专用管道复用 Bitwarden CLI。不支持时按次调用。", "Reuse Bitwarden CLI over a private pipe. Fall back to individual commands when unavailable.", "専用パイプで Bitwarden CLI を再利用します。利用できない場合はコマンドごとに実行します。", "使用專用管道重複使用 Bitwarden CLI。不支援時按次呼叫。");
+        Seed("申请授权时请准备本机机器码。收到激活码后，在下方粘贴或导入。", "Have your machine code ready when requesting a license. Paste or import the activation key below once you receive it.", "ライセンスの申請にはマシンコードを用意してください。受け取ったキーを下に貼り付けるか読み込んでください。", "申請授權時請準備本機機器碼。收到啟用碼後，在下方貼上或匯入。");
+        Seed("第三方许可", "Third-Party Licenses", "サードパーティライセンス", "第三方授權");
+        Seed("粘贴激活码", "Paste activation key", "ライセンスキーを貼り付け", "貼上啟用碼");
+        Seed("自动填充后复制验证码 · Pro", "Copy TOTP After Autofill · Pro", "自動入力後に TOTP をコピー · Pro", "自動填寫後複製驗證碼 · Pro");
+        Seed("自定义按键序列 · Pro", "Custom Keystroke Sequence · Pro", "カスタムキーシーケンス · Pro", "自訂按鍵序列 · Pro");
+        Seed("获取 GitHub 发布信息超时，请重试。", "Loading GitHub release information timed out. Please try again.", "GitHub リリース情報の取得がタイムアウトしました。もう一度お試しください。", "取得 GitHub 發行資訊逾時，請再試。");
+        Seed("获取激活码", "Get an Activation Key", "ライセンスキーを取得", "取得啟用碼");
+        Seed("请先连接一个 Bitwarden 或 Vaultwarden 账号。", "Connect a Bitwarden or Vaultwarden account to get started.", "最初に Bitwarden または Vaultwarden のアカウントに接続してください。", "請先連線至 Bitwarden 或 Vaultwarden 帳號。");
+        Seed("请等待当前操作完成后重试。", "Wait for the current operation to finish and try again.", "現在の操作が完了してからもう一度お試しください。", "請等待目前操作完成後再試。");
+        Seed("账号已登录，但无法加密保存登录信息。请检查数据目录权限或关闭占用文件的程序后重试。", "Signed in, but the encrypted login details could not be saved. Check data folder permissions or close any app using the file, then try again.", "ログインしましたが、ログイン情報を暗号化して保存できませんでした。データフォルダーの権限を確認するか、ファイルを使用しているアプリを閉じてから再試行してください。", "帳號已登入，但無法加密儲存登入資訊。請檢查資料目錄權限或關閉占用檔案的程式後再試。");
+        Seed("这个账号已不可用。请关闭登录窗口，再从账号列表选择。", "This account is no longer available. Close this window and select an account from the list.", "このアカウントは現在使用できません。ウィンドウを閉じて、一覧からアカウントを選択してください。", "這個帳號已無法使用。請關閉登入視窗，再從帳號清單選擇。");
+        Seed("连接账号…", "Connect Account…", "アカウントに接続…", "連線帳號…");
+        Seed("退出本机激活", "Deactivate on This Device", "この端末で無効化", "取消本機啟用");
     }
 
     private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>

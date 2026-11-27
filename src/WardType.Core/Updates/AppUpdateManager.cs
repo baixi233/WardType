@@ -375,9 +375,26 @@ public static class AppUpdateManager
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        string json = await fetcher(url, timeout.Token).ConfigureAwait(false);
-        timeout.Token.ThrowIfCancellationRequested();
-        return ParseReleasesJson(json, fromMirror, repository);
+        try
+        {
+            string json = await fetcher(url, timeout.Token).ConfigureAwait(false);
+            timeout.Token.ThrowIfCancellationRequested();
+            return ParseReleasesJson(json, fromMirror, repository);
+        }
+        catch (HttpRequestException ex) when (!fromMirror && ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            throw new CoreException(I18n.S(
+                "GitHub 发布源无法访问（404）。请确认仓库地址正确且对公众开放。",
+                "GitHub Releases is unavailable (404). Check that the repository address is correct and publicly accessible.",
+                "GitHub 發行來源無法存取（404）。請確認儲存庫網址正確並已公開。",
+                "GitHub リリースにアクセスできません（404）。リポジトリの URL が正しく、公開されていることを確認してください。"), ex);
+        }
+        catch (OperationCanceledException ex) when (!token.IsCancellationRequested)
+        {
+            throw new CoreException(I18n.S(
+                "获取 GitHub 发布信息超时，请重试。", "Loading GitHub release information timed out. Please try again.",
+                "取得 GitHub 發行資訊逾時，請再試。", "GitHub リリース情報の取得がタイムアウトしました。もう一度お試しください。"), ex);
+        }
     }
 
     public static async Task<string> DownloadAndVerifyAsync(

@@ -387,7 +387,7 @@ public sealed class EntryEditorDialog : Window
         {
             primaryCardChildren.Children.Add(new StackPanel
             {
-                Children = { UiControls.SectionLabel(I18n.S("保存到保管库", "Target Vault")), _accountCombo }
+                Children = { UiControls.SectionLabel(I18n.S("目标保管库", "Target Vault")), _accountCombo }
             });
         }
         else if (controller.HasMultipleAccounts && controller.FindAccount(_targetAccountId) is { } targetAcc)

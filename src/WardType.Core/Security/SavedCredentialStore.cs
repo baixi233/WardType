@@ -141,12 +141,16 @@ public sealed class SavedCredentialStore
         }
     }
 
-    public void Clear()
+    public bool TryClear()
     {
-        if (File.Exists(_filePath))
+        try
         {
-            try { File.Delete(_filePath); } catch { }
+            File.Delete(_filePath + ".tmp");
+            File.Delete(_filePath);
+            return true;
         }
+        catch (DirectoryNotFoundException) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     private sealed class EncryptedCredentialEnvelope

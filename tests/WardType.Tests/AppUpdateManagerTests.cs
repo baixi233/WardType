@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using WardType.Core.Models;
@@ -10,6 +11,21 @@ namespace WardType.Tests;
 public sealed class AppUpdateManagerTests
 {
     private static readonly GitHubReleaseRepository Repository = GitHubReleaseRepository.Parse("test-owner/wardtype-builds")!;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReleaseRequestsReportAnInaccessibleOfficialRepository(bool checkingForUpdates)
+    {
+        static Task<string> Fetch(string url, CancellationToken _) =>
+            Task.FromException<string>(new HttpRequestException("Repository not found.", null, HttpStatusCode.NotFound));
+
+        var error = await Assert.ThrowsAsync<CoreException>(() => checkingForUpdates
+            ? (Task)AppUpdateManager.CheckForUpdatesAsync(new Version(1, 0, 0), null, CancellationToken.None, Fetch, Repository)
+            : AppUpdateManager.FetchChangelogAsync(null, CancellationToken.None, Fetch, Repository));
+        Assert.Contains("404", error.Message);
+        Assert.IsType<HttpRequestException>(error.InnerException);
+    }
 
     [Fact]
     public void RepositoryConfigurationAcceptsAGitHubRepositoryAndRestrictsAssetsToIt()

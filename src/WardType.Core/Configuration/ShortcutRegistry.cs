@@ -195,7 +195,7 @@ public static class ShortcutCatalog
             HotkeyModifiers.Control,
             0x4C, // L
             "立即锁定保管库",
-            "Lock Vault Immediately",
+            "Lock Vault Now",
             "清除内存会话、取消保管库操作并清理已复制的敏感内容。",
             "Clear in-memory sessions, cancel vault operations, and scrub the tracked clipboard."),
 
