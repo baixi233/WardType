@@ -31,14 +31,14 @@ function Resolve-DotnetExe {
     $cmd = Get-Command dotnet -ErrorAction SilentlyContinue
     if ($cmd) {
         $sdks = & $cmd.Source --list-sdks 2>$null
-        if ($sdks) { return $cmd.Source }
+        if ($sdks -match '^10\.0\.\d+ \[') { return $cmd.Source }
     }
     $localDotnet = Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet\dotnet.exe'
     if (Test-Path -LiteralPath $localDotnet) {
         $sdks = & $localDotnet --list-sdks 2>$null
-        if ($sdks) { return $localDotnet }
+        if ($sdks -match '^10\.0\.\d+ \[') { return $localDotnet }
     }
-    throw 'Requires .NET 10.0+ SDK. Install Microsoft.DotNet.SDK.10 to build from source.'
+    throw 'Requires a .NET 10 SDK. Install Microsoft.DotNet.SDK.10 to build from source.'
 }
 
 $dotnet = Resolve-DotnetExe

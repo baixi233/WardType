@@ -180,7 +180,7 @@ flowchart LR
 ## 🛠️ Build & Test from Source
 
 ### Prerequisites
-- [Windows versions supported by .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows) (`win-x64` & `win-arm64`) or macOS 15 Sequoia+ (`osx-arm64` & `osx-x64`)
+- A [Windows version supported by .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows) (`win-x64` & `win-arm64`) or macOS 15 Sequoia+ (`osx-arm64` & `osx-x64`)
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 
 ### One-Command Test & Publish
