@@ -909,16 +909,6 @@ public sealed class QuickAccessWindow : Window
     {
         var selected = SelectedCandidate;
         if (selected == null || _submittingOrModal) return;
-        if (_controller.RequiresProSequence(selected, preset))
-        {
-            _statusText.Text = I18n.S(
-                "此序列需要 Pro。可选择「基础填充」继续。",
-                "This sequence requires Pro. Choose Standard Fill to continue.",
-                "此序列需要 Pro。可選擇「基本填寫」繼續。",
-                "このシーケンスには Pro が必要です。「標準入力」を選択して続けてください。");
-            return;
-        }
-
         _submittingOrModal = true;
         try
         {

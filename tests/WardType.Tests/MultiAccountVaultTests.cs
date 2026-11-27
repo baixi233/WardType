@@ -518,10 +518,39 @@ public sealed class MultiAccountVaultTests
         finally { directory.Delete(recursive: true); }
     }
 
-    private static PlatformServices CreateTestPlatform() => new()
+    [AvaloniaFact]
+    public async Task FreeAutoTypeUsesBuiltInSequenceWithSavedProCustomization()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-free-autotype-");
+        try
+        {
+            var vault = new InMemoryTestVault("synthetic", "session", new()
+            {
+                new() { Id = "item", Name = "Test", Username = "demo" }
+            });
+            var preferences = new Preferences { DefaultAutoTypeSequence = "{PASSWORD}" };
+            var injector = new DummyAutoTypeInjector();
+            using var controller = new AppController(CreateTestPlatform(injector), vault, preferences,
+                customVaultFactory: null, customDataDirectory: directory.FullName, edition: new AppEdition());
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
+
+            var target = new CapturedWindowTarget { Context = new WindowContext() };
+            var candidate = new RankedCandidate { Entry = Assert.Single(controller.Entries), Tier = MatchTier.Unmatched };
+            Assert.True(await controller.PerformAutoTypeAsync(target, candidate, FillPreset.SmartSequence, false, null, CancellationToken.None));
+            Assert.Equal(new SpecialKey[] { SpecialKey.Tab }, injector.Steps.OfType<KeyAutoTypeStep>().Select(step => step.Key));
+            Assert.Equal(new[] { "demo", "pw" }, injector.Steps.OfType<TextAutoTypeStep>().Select(step => step.Value));
+
+            Assert.True(await controller.PerformAutoTypeAsync(target, candidate, FillPreset.FillAndSubmit, false, null, CancellationToken.None));
+            Assert.Equal(new SpecialKey[] { SpecialKey.Tab, SpecialKey.Enter }, injector.Steps.OfType<KeyAutoTypeStep>().Select(step => step.Key));
+            Assert.Equal("{PASSWORD}", preferences.DefaultAutoTypeSequence);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    private static PlatformServices CreateTestPlatform(DummyAutoTypeInjector? injector = null) => new()
     {
         WindowPlatform = new DummyWindowPlatform(),
-        AutoTypeInjector = new DummyAutoTypeInjector(),
+        AutoTypeInjector = injector ?? new DummyAutoTypeInjector(),
         HotkeyService = new DummyHotkeyService(),
         SessionMonitor = new DummySessionMonitor(),
         SignatureVerifier = null
@@ -635,7 +664,13 @@ public sealed class MultiAccountVaultTests
 
     private sealed class DummyAutoTypeInjector : IAutoTypeInjector
     {
-        public Task ExecuteAsync(CapturedWindowTarget target, IReadOnlyList<AutoTypeStep> steps, AutoTypeExecutionOptions options, CancellationToken token) => Task.CompletedTask;
+        public IReadOnlyList<AutoTypeStep> Steps { get; private set; } = Array.Empty<AutoTypeStep>();
+
+        public Task ExecuteAsync(CapturedWindowTarget target, IReadOnlyList<AutoTypeStep> steps, AutoTypeExecutionOptions options, CancellationToken token)
+        {
+            Steps = steps;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class DummyHotkeyService : IGlobalHotkeyPlatform

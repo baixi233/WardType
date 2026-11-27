@@ -1582,11 +1582,6 @@ public sealed class AppController : IDisposable
         IClipboard? clipboard = null)
     {
         if (_disposed || externalCancel.IsCancellationRequested) return false;
-        if (RequiresProSequence(candidate, preset))
-        {
-            ReportStatus(AppEdition.ProRequired);
-            return false;
-        }
         var session = ResolveAccountOrPrimary(candidate.Entry.AccountId);
         if (session?.IsUnlocked != true) return false;
         bool succeeded = false;
@@ -1665,11 +1660,6 @@ public sealed class AppController : IDisposable
         }, reportBusy: true, waitForBackgroundSync: background != null, cancellationToken: fillLifetime.Token);
         return succeeded;
     }
-
-    internal bool RequiresProSequence(RankedCandidate candidate, FillPreset preset) =>
-        !IsProActive && (preset is FillPreset.SmartSequence or FillPreset.FillAndSubmit) &&
-        (!string.IsNullOrWhiteSpace(candidate.CustomSequence) ||
-         Preferences.GetEffectiveDefaultAutoTypeSequence() != AutoTypeSequence.DefaultSequence);
 
     private async Task RunForAccountAsync(
         AccountSession session,

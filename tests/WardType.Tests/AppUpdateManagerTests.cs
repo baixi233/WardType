@@ -235,10 +235,17 @@ public sealed class AppUpdateManagerTests
             using (var fs = File.Create(zipPath))
             using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
             {
-                var entry = zip.CreateEntry("WardType.exe");
-                using var s = entry.Open();
-                byte[] fakePe = Encoding.ASCII.GetBytes("MZ-fake-wardtype-binary");
-                s.Write(fakePe, 0, fakePe.Length);
+                foreach (var (name, contents) in new[]
+                {
+                    ("WardType.exe", "MZ-fake-wardtype-binary"),
+                    ("LICENSE", "new personal use license"),
+                    ("LICENSE-COMMERCIAL", "new commercial license"),
+                    ("ThirdPartyNotices/Dependency/LICENSE.txt", "new dependency license")
+                })
+                {
+                    using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+                    writer.Write(contents);
+                }
             }
 
             byte[] bytes = File.ReadAllBytes(zipPath);
@@ -264,6 +271,11 @@ public sealed class AppUpdateManagerTests
                 Directory.CreateDirectory(unicodeDir);
                 string fakeExe = Path.Combine(unicodeDir, "WardType.exe");
                 File.WriteAllBytes(fakeExe, Encoding.ASCII.GetBytes("MZ-old"));
+                string license = Path.Combine(unicodeDir, "LICENSE");
+                File.WriteAllText(license, "previous project license");
+                string notices = Path.Combine(unicodeDir, "ThirdPartyNotices");
+                Directory.CreateDirectory(notices);
+                File.WriteAllText(Path.Combine(notices, "old.txt"), "old dependency license");
                 string scriptPath = AppUpdateManager.StageWindowsSelfUpdateScript(zipPath, fakeExe, int.MaxValue, unicodeDir);
                 using var updater = AppUpdateManager.LaunchWindowsUpdaterScript(scriptPath);
                 await updater.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
@@ -271,7 +283,11 @@ public sealed class AppUpdateManagerTests
                 Assert.Equal("MZ-old", File.ReadAllText(fakeExe));
                 Assert.False(File.Exists(scriptPath));
                 Assert.True(File.Exists(zipPath));
-                Assert.Single(Directory.GetFiles(unicodeDir));
+                Assert.Equal("previous project license", File.ReadAllText(license));
+                Assert.False(File.Exists(Path.Combine(unicodeDir, "LICENSE-COMMERCIAL")));
+                Assert.Equal("old dependency license", File.ReadAllText(Path.Combine(notices, "old.txt")));
+                Assert.Empty(Directory.GetDirectories(notices));
+                Assert.Equal(notices, Assert.Single(Directory.GetDirectories(unicodeDir)));
             }
         }
         finally

@@ -68,10 +68,12 @@ public static class AppUpdateManager
         "此組建未設定 WardType 的 GitHub 發行來源。", "このビルドには WardType の GitHub リリース元が設定されていません。");
     private const string ReleaseDateAssetName = "wardtype-release-date.txt";
     private const long MaxArchiveBytes = 250L * 1024 * 1024;
+    private const long MaxUpdateNoticeBytes = 32L * 1024 * 1024;
     private const long StandaloneExeThresholdBytes = 40L * 1024 * 1024;
 
     private static readonly Regex VersionRegex = new(@"^v?(?<maj>\d+)\.(?<min>\d+)(?:\.(?<pat>\d+))?", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex Sha256HexRegex = new(@"^[0-9a-f]{64}$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex NoticePathSegmentRegex = new(@"\A[A-Za-z0-9][A-Za-z0-9._-]*\z", RegexOptions.Compiled);
 
     private static readonly HttpClient Http = CreateHttpClient();
 
@@ -468,8 +470,7 @@ public static class AppUpdateManager
     }
 
     /// <summary>
-    /// Extracts the verified Windows <c>WardType.exe</c> from a downloaded release ZIP and stages an
-    /// self-replacement script that keeps a rollback copy until the replacement application starts.
+    /// Stages the verified Windows executable and license files, with rollback until the replacement starts.
     /// </summary>
     public static string StageWindowsSelfUpdateScript(string verifiedZipPath, string currentExePath, int currentPid, string updatesDirectory)
     {
@@ -484,6 +485,8 @@ public static class AppUpdateManager
         string stagedExe = currentExePath + $".{updateId:N}.new.exe";
         string backupExe = currentExePath + $".{updateId:N}.bak";
         string rejectedExe = stagedExe + ".failed";
+        string supportDirectory = currentExePath + $".{updateId:N}.package";
+        string stagedSupportDirectory = Path.Combine(supportDirectory, "incoming");
         string scriptPath = Path.Combine(updatesDirectory, $"apply-update-{updateId:N}.ps1");
         string readyPath = WindowsUpdateReadyPath(updatesDirectory, updateId);
 
@@ -496,6 +499,13 @@ $rejected = {{PowerShellPathLiteral(rejectedExe)}}
 $archive = {{PowerShellPathLiteral(verifiedZipPath)}}
 $ready = {{PowerShellPathLiteral(readyPath)}}
 $scriptFile = {{PowerShellPathLiteral(scriptPath)}}
+$supportRoot = {{PowerShellPathLiteral(supportDirectory)}}
+$supportIncoming = Join-Path $supportRoot 'incoming'
+$supportBackup = Join-Path $supportRoot 'backup'
+$installDirectory = [IO.Path]::GetDirectoryName($target)
+$installedSupport = [Collections.Generic.List[string]]::new()
+$savedSupport = [Collections.Generic.List[string]]::new()
+$keepSupportBackup = $false
 $previousExited = $false
 $replaced = $false
 $replacement = $null
@@ -510,6 +520,14 @@ function Start-WardType([string] $arguments) {
     return [Diagnostics.Process]::Start($start)
 }
 
+function Move-SupportItem([string] $name, [string] $source, [string] $destination) {
+    if ($name -eq 'ThirdPartyNotices') {
+        [IO.Directory]::Move($source, $destination)
+    } else {
+        [IO.File]::Move($source, $destination)
+    }
+}
+
 try {
     $previous = Get-Process -Id {{currentPid.ToString(CultureInfo.InvariantCulture)}} -ErrorAction SilentlyContinue
     if ($previous -and -not $previous.WaitForExit(60000)) { throw 'WardType did not exit.' }
@@ -517,6 +535,25 @@ try {
 
     [IO.File]::Replace($staged, $target, $backup)
     $replaced = $true
+
+    foreach ($name in @('LICENSE', 'LICENSE-COMMERCIAL', 'ThirdPartyNotices')) {
+        $incoming = Join-Path $supportIncoming $name
+        if (-not (Test-Path -LiteralPath $incoming)) { continue }
+
+        $destination = Join-Path $installDirectory $name
+        if (Test-Path -LiteralPath $destination) {
+            $existing = Get-Item -LiteralPath $destination -Force
+            if ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Cannot replace a linked package item: $name"
+            }
+            [void][IO.Directory]::CreateDirectory($supportBackup)
+            Move-SupportItem $name $destination (Join-Path $supportBackup $name)
+            $savedSupport.Add($name)
+        }
+        Move-SupportItem $name $incoming $destination
+        $installedSupport.Add($name)
+    }
+
     $replacement = Start-WardType '--restarting --no-elevate --update-ready={{updateId:N}}'
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalSeconds -lt 45 -and -not $replacement.HasExited) {
@@ -530,6 +567,7 @@ try {
 }
 catch {
     [Console]::Error.WriteLine($_.Exception.Message)
+    $keepSupportBackup = $true
     if ($replacement -and -not $replacement.HasExited) {
         $replacement.Kill()
         if (-not $replacement.WaitForExit(10000)) { throw 'The updated WardType could not be stopped.' }
@@ -537,6 +575,13 @@ catch {
     if ($replaced) {
         [IO.File]::Replace($backup, $target, $rejected)
     }
+    foreach ($name in $installedSupport) {
+        Move-SupportItem $name (Join-Path $installDirectory $name) (Join-Path $supportIncoming $name)
+    }
+    foreach ($name in $savedSupport) {
+        Move-SupportItem $name (Join-Path $supportBackup $name) (Join-Path $installDirectory $name)
+    }
+    $keepSupportBackup = $false
     if ($previousExited -and [IO.File]::Exists($target)) {
         $oldApp = Start-WardType '--restarting --no-elevate'
         $oldApp.Dispose()
@@ -546,6 +591,9 @@ catch {
 finally {
     if ($replacement) { $replacement.Dispose() }
     Remove-Item -LiteralPath $ready, $staged, $rejected, $scriptFile -Force -ErrorAction SilentlyContinue
+    if (-not $keepSupportBackup -and [IO.Directory]::Exists($supportRoot)) {
+        try { [IO.Directory]::Delete($supportRoot, $true) } catch { }
+    }
 }
 """;
 
@@ -565,14 +613,44 @@ finally {
                 dst.Write("MZ"u8);
                 src.CopyTo(dst);
             }
+            StageWindowsUpdateNotices(zip, entry, stagedSupportDirectory);
             File.WriteAllText(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
             return scriptPath;
         }
         catch
         {
             try { File.Delete(stagedExe); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { Directory.Delete(supportDirectory, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             try { File.Delete(scriptPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             throw;
+        }
+    }
+
+    private static void StageWindowsUpdateNotices(ZipArchive zip, ZipArchiveEntry executable, string stagingDirectory)
+    {
+        string executablePath = executable.FullName.Replace('\\', '/');
+        string prefix = executablePath[..(executablePath.LastIndexOf('/') + 1)];
+        long remainingBytes = MaxUpdateNoticeBytes;
+
+        foreach (var entry in zip.Entries)
+        {
+            string path = entry.FullName.Replace('\\', '/');
+            if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || path.EndsWith('/'))
+                continue;
+            string relativePath = path[prefix.Length..];
+            if (!relativePath.Equals("LICENSE", StringComparison.OrdinalIgnoreCase) &&
+                !relativePath.Equals("LICENSE-COMMERCIAL", StringComparison.OrdinalIgnoreCase) &&
+                !relativePath.StartsWith("ThirdPartyNotices/", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (entry.Length > remainingBytes || relativePath.Split('/').Any(segment =>
+                    !NoticePathSegmentRegex.IsMatch(segment) || segment.EndsWith('.')))
+                throw new CoreException(I18n.S("更新包中的许可文件无效。", "The update package contains invalid license files."));
+
+            remainingBytes -= entry.Length;
+            string destination = Path.Combine(stagingDirectory, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            entry.ExtractToFile(destination, overwrite: false);
         }
     }
 
