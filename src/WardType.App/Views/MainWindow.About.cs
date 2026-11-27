@@ -107,8 +107,8 @@ public sealed partial class MainWindow
                 new TextBlock
                 {
                     Text = I18n.S(
-                        "面向 Bitwarden 与 Vaultwarden 的轻量桌面客户端与 Auto-Type 快捷填充工具（零遥测、端到端加密同步）。",
-                        "Lightweight, zero-telemetry desktop client and Auto-Type companion for Bitwarden and Vaultwarden."),
+                        "面向 Bitwarden 与 Vaultwarden 的轻量桌面客户端，支持 Auto-Type 快捷填充、端到端加密同步，不收集遥测数据。",
+                        "Lightweight desktop client for Bitwarden and Vaultwarden with Auto-Type, end-to-end encrypted sync, and zero telemetry."),
                     FontSize = 12.5,
                     Foreground = UiPalette.InkMuted,
                     TextWrapping = TextWrapping.Wrap

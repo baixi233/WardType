@@ -20,7 +20,7 @@ namespace WardType.App.Views;
 /// <summary>
 /// Floating Quick Access panel for finding and filling logins:
 /// - Shows native target app icon, app name, window title, and UIPI / Browser smart hints.
-/// - Inline Quick Unlock (PIN / Windows Hello / Saved Credentials / Master Password) without losing captured window!
+/// - Unlocks inline with a Quick PIN or master password while retaining the captured target.
 /// - Ranked candidates with localized source pills: 「本机记忆」「应用匹配」「标题匹配」「正则」「2FA」.
 /// - Full keyboard-first operation: Enter, Ctrl+Enter, Ctrl+U, Ctrl+P, Ctrl+T, Ctrl+Shift+C, Ctrl+B, Esc.
 /// </summary>

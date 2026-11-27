@@ -24,7 +24,7 @@ using WardType.Core.Vault;
 namespace WardType.App.Views;
 
 /// <summary>
-/// Primary desktop shell featuring a navigation rail and three workspaces:
+/// Primary desktop shell with a navigation rail and three workspaces:
 /// 1. Master-Detail Vault Browser (instant search, live 30s TOTP indicator, direct Drag-to-Detect rule binding)
 /// 2. Official Bitwarden CLI Core Manager (GitHub release feed, HTTPS mirror routing, SHA-256 &amp; Authenticode check)
 /// 3. Preferences &amp; Security (single-language pack i18n switcher, interactive hotkey recorder, Quick PIN / Windows Hello enrollment, Auto-Type tuning)
@@ -290,7 +290,7 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        // Integrated Immersive Top Title / Drag Bar
+        // Integrated title and window drag bar.
         _topBarBreadcrumb = new TextBlock
         {
             Text = I18n.S("保管库", "Vault"),

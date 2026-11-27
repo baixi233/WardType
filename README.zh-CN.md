@@ -168,7 +168,7 @@ flowchart LR
 
 ## 🚀 快速开始
 
-1. **运行程序**：下载对应架构的发行包运行 `WardType.exe`（轻量便携版需系统已安装 [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)，独立运行版开箱即用；支持 `WardType.exe --tray` 静默启动到系统托盘）。
+1. **运行程序**：Windows 用户解压对应架构的发行包并运行 `WardType.exe`。轻量便携版需要 [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)，独立运行版已内置运行时。使用 `WardType.exe --tray` 可启动到系统托盘。macOS 用户打开对应架构的 DMG 或解压 ZIP，然后将 `WardType.app` 移到「应用程序」。
 2. **准备核心**：WardType 要求官方 **Bitwarden CLI OSS 开源版 2025.9.0 或更新版本**。在「**核心管理**」点击「获取版本列表」，列表会随分页加载更新，最多显示 20 个符合条件的稳定版本。可以选择「下载并启用」，也可以选择本地 OSS 可执行文件。WardType 会在启用前检查版本和构建类型。可配置 HTTPS 加速前缀，例如 `https://proxy.example.com/`，失败时自动回退直连 GitHub。
 3. **连接与解锁**：点击左侧「**连接账号**」打开原生登录表单（支持切换官方云 US / EU 或自建 Vaultwarden，支持 **API Key + 主密码** 及 **邮箱 + 主密码 + 2FA** 登录，全程后台静默执行不弹黑框）。可以加密保存服务器和账号信息到本机，使用 API Key 登录时也会保存 Client Secret。解锁仍需输入主密码或快捷 PIN。
 4. **绑定与自动填充**：
@@ -217,7 +217,7 @@ EnableWardTypePro=false ./packaging/macos/build-macos.sh
 
 macOS 发行包文件名使用 `macos-arm64` 表示 Apple Silicon，`macos-x64` 表示 Intel。
 
-该脚本会自动执行 `tests/WardType.Tests` 中的全部单元测试与 Avalonia Skia 无头 UI 渲染测试，并在输出目录生成单文件可执行程序 `WardType.exe` 与对应发行压缩包。
+Windows 脚本会运行包含无头 UI 测试在内的全套测试，再生成 `WardType.exe` 和 ZIP。macOS 脚本会运行跨平台测试，再打包 `WardType.app`。
 
 如果仅需运行测试套件：
 

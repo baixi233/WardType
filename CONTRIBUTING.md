@@ -1,6 +1,6 @@
 # 参与贡献 (Contributing to WardType)
 
-感谢关注并为 **WardType** 做出贡献！本项目致力于为 Bitwarden 与自托管 Vaultwarden 用户提供轻量、安全、桌面端 Auto-Type 能力。
+感谢关注并为 **WardType** 做出贡献！本项目为 Bitwarden 与自托管 Vaultwarden 用户提供桌面端 Auto-Type 和保管库管理功能。
 
 ## 开发环境要求
 
@@ -12,11 +12,12 @@
 
 ## 工程结构说明
 
-- `src/WardType.Core`：**零 UI 依赖的核心类库**。包含 `IVault` 抽象、`BitwardenCliVault`（Bitwarden CLI 进程管理与回退）、`DesktopUriRule` 协议编解码器、`CandidateRanker` 排序引擎、`AutoTypeSequence` 序列编译器、`TotpGenerator`、`PasswordGenerator`、`QuickUnlockStore`、`SavedCredentialStore`、`ShortcutRegistry`、`CoreManager` 以及 `AppUpdateManager`（SHA-256 自更新与 Changelog 解析）。
+- `src/WardType.Core`：**零 UI 依赖的核心类库**，适用 [WardType 个人使用许可](LICENSE)。包含 `IVault` 抽象、`BitwardenCliVault`（按次调用 CLI，Windows 极速模式使用仅当前用户可访问的私有命名管道）、桌面规则解析、候选排序、Auto-Type 序列编译、TOTP、保管库配置和更新校验。
 - `src/WardType.App`：**Avalonia 11 + Semi.Avalonia 桌面客户端与系统集成层**。
   - `Platform/`：按操作系统隔离窗口探测、全局快捷键、输入注入、锁屏监控、数字签名核验（`Platform/Windows/`、`Platform/MacOS/`）与剪贴板定时自动清理守护（`Platform/ClipboardGuard.cs`）。
   - `Services/`：应用级状态协调（`AppController`）、快捷键与自动更新调度。
   - `Views/` & `UI/`：主从式保管库界面、Spotlight 快捷填充面板、拖动窗口规则编辑器、关于与更新页及统一 Semi.Avalonia 组件工具集（`UiKit.cs`）。
+- `src/WardType.Pro`：**商业许可代码**。包含 Pro 专属功能、离线授权校验、签发工具和相关测试。详见 [Pro 商业许可](src/WardType.Pro/LICENSE-COMMERCIAL)。
 - `tests/WardType.Tests`：**xUnit 单元测试、双设备并发同步测试、自更新安全校验测试与 Avalonia Headless Skia 界面渲染测试**。
 
 ## 本地构建与测试

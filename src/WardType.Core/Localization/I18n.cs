@@ -1029,9 +1029,10 @@ public static class I18n
         Seed("独立版", "Standalone", "スタンドアロン版");
         Seed("便携版", "Portable", "ポータブル版");
         Seed("桌面应用", "Desktop App", "デスクトップアプリ");
-        Seed("面向 Bitwarden 与 Vaultwarden 的轻量桌面客户端与 Auto-Type 快捷填充工具（零遥测、端到端加密同步）。",
-            "Lightweight, zero-telemetry desktop client and Auto-Type companion for Bitwarden and Vaultwarden.",
-            "Bitwarden / Vaultwarden 向けの軽量・ゼロテレメトリなデスクトップクライアント＆ 自動入力ツール。");
+        Seed("面向 Bitwarden 与 Vaultwarden 的轻量桌面客户端，支持 Auto-Type 快捷填充、端到端加密同步，不收集遥测数据。",
+            "Lightweight desktop client for Bitwarden and Vaultwarden with Auto-Type, end-to-end encrypted sync, and zero telemetry.",
+            "Bitwarden と Vaultwarden 向けの軽量デスクトップクライアント。自動入力とエンドツーエンド暗号化同期に対応し、テレメトリは収集しません。",
+            "適用於 Bitwarden 與 Vaultwarden 的輕量桌面用戶端，支援 Auto-Type 快捷填寫、端對端加密同步，且不收集遙測資料。");
         Seed("启动时静默检查更新", "Check for Updates Silently on Startup", "起動時にバックグラウンドで更新を確認");
         Seed("每 24 小时最多直连 GitHub 查询一次公开发行记录，发现新版时在侧栏提示",
             "Checks official GitHub releases at most once every 24 hours and shows new versions in the sidebar",

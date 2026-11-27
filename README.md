@@ -168,7 +168,7 @@ flowchart LR
 
 ## 🚀 Quick Start
 
-1. **Launch**: Download the release archive for your architecture and run `WardType.exe` (portable build requires [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0); standalone build runs with zero prerequisites; supports `WardType.exe --tray` for silent tray startup).
+1. **Launch**: On Windows, extract the release archive for your architecture and run `WardType.exe`. The portable build requires the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), and the standalone build includes it. Use `WardType.exe --tray` to start in the system tray. On macOS, open the DMG or extract the ZIP for your Mac and move `WardType.app` to Applications.
 2. **Prepare Core CLI**: WardType requires the official **Bitwarden CLI OSS 2025.9.0 or newer**. In **Core CLI**, click **Fetch Releases** to see up to 20 supported stable versions as pages load. Select **Download & Activate** or browse to a local OSS executable. WardType checks the version and build before activation. You can configure an HTTPS mirror prefix such as `https://proxy.example.com/` with automatic fallback to GitHub.
 3. **Connect & Unlock**: Click **Connect Account** to open the native login form (supports Official US / EU Cloud and self-hosted Vaultwarden, **API Key + Master Password** and **Email + Master Password + 2FA**, running silently with no console pop-ups). You can encrypt and save the server and account details locally, including the Client Secret for API Key sign-in. Unlocking still requires your Master Password or Quick PIN.
 4. **Bind & Auto-Type**:
@@ -217,7 +217,7 @@ EnableWardTypePro=false ./packaging/macos/build-macos.sh
 
 macOS release filenames use `macos-arm64` for Apple Silicon and `macos-x64` for Intel.
 
-The script automatically executes all unit tests and Avalonia Skia Headless UI render tests in `tests/WardType.Tests` before publishing `WardType.exe` and its release ZIP archive.
+The Windows script runs the full test suite, including headless UI tests, before publishing `WardType.exe` and its ZIP archive. The macOS script runs the cross-platform test suite before packaging `WardType.app`.
 
 To run the test suite only:
 
