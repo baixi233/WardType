@@ -662,7 +662,6 @@ public sealed partial class MainWindow
 
     private async Task CheckAppUpdatesInteractiveAsync()
     {
-        if (AppUpdateManager.RepositoryUrl == null) return;
         if (_appUpdateCts != null) return;
 
         _checkUpdateBtn.IsEnabled = false;

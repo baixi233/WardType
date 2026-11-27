@@ -225,7 +225,7 @@ dotnet test WardType.sln --configuration Release
 
 The Free app also builds with `src/WardType.Pro/` absent. A build including Pro starts in Free mode until a valid key is entered in **About & Updates**. Release builds enable verification by setting the MSBuild properties or environment variables `WardTypeProPublicKey` (Base64 DER ECDSA P-256 SPKI) and `WardTypeReleaseDateUtc` (`yyyy-MM-dd`, the fixed UTC release date). Keep the signing private key with the issuer. Activation keys use `WT1.<base64url JSON payload>.<base64url signature>`, signed over the raw UTF-8 payload with ECDSA P-256/SHA-256 in IEEE P1363 format. The verifier compares the release date with the signed `updatesUntil` date, so releases covered by the purchase remain usable over time.
 
-To request a device license, open **About & Updates → WardType Pro → Get an Activation Key**. Set `WardTypeProRequestUrl` at build time to configure the HTTPS request page. Use **Copy Machine Code** when the issuer asks for it. The code is derived locally, and opening the website sends no machine code. A signed `machineCode` field binds a key to that device. Existing keys without the field remain portable. After activation, expand **Replace Activation Key** to access the activation form again. **Deactivate on This Device** is in the Pro card header.
+In **About & Updates → WardType Pro**, **Get an Activation Key** appears when the build configures an HTTPS request page. Use **Copy Machine Code** when the issuer asks for it. The code is derived locally, and opening the request page sends no machine code. A signed `machineCode` field binds a key to that device. Existing keys without the field remain portable. After activation, expand **Replace Activation Key** to access the activation form again. **Deactivate on This Device** is in the Pro card header.
 
 The issuer can sign a request offline with a P-256 private PEM kept outside the repository:
 
@@ -236,7 +236,15 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 
 Use the first command's output for `WardTypeProPublicKey` and send the resulting `.lic` from the second command to the requester.
 
-For GitHub tag releases, set the repository Actions variable `WARDTYPE_PRO_PUBLIC_KEY`. The workflow verifies the key, derives a UTC date from the tag, and publishes that same date as `wardtype-release-date.txt` for the updater's Pro entitlement check.
+Configure the following under **Settings → Environments → release → Environment variables**. Pushing a `v*` tag builds and publishes a release. Pull requests into `main` run the test matrix. Direct pushes to `main` do not trigger the workflow. Move any existing variables with the same names from repository or organization scope into this environment so those values do not override the release settings or fill in omitted options. If the environment restricts deployment refs, allow `v*` tags.
+
+| Environment variable | Value |
+| --- | --- |
+| `WARDTYPE_UPDATE_REPOSITORY` | WardType GitHub repository, for example `your-org/wardtype-releases`. Required for tag releases. |
+| `WARDTYPE_PRO_PUBLIC_KEY` | Base64 P-256 public key from the issuer. Required for tag releases. |
+| `WARDTYPE_PRO_REQUEST_URL` | Optional HTTPS page for obtaining an activation key. Leaving it blank hides the button. |
+
+`WARDTYPE_UPDATE_REPOSITORY` accepts `owner/repo` or the full HTTPS GitHub repository URL. The workflow validates the public key, derives the UTC release date from the tag, and publishes it in `wardtype-release-date.txt` for the updater's Pro entitlement check. For local builds, use the MSBuild properties or environment variables `WardTypeUpdateRepository` and `WardTypeProRequestUrl`. Builds without an update repository display a configuration message in **About & Updates**. Bitwarden CLI OSS downloads always use the official `bitwarden/clients` repository.
 
 ### Repository Structure
 

@@ -64,8 +64,8 @@ public static class AppUpdateManager
     public static string? ReleasesPageUrl => BuildRepository?.ReleasesPageUrl;
     public static string? IssuesPageUrl => BuildRepository == null ? null : BuildRepository.RepositoryUrl + "/issues";
     public static string RepositoryNotConfigured => I18n.S(
-        "此构建未配置 WardType 更新仓库。", "This build has no WardType update repository configured.");
-
+        "此构建未配置 WardType 的 GitHub 发布源。", "This build has no GitHub release source configured for WardType.",
+        "此組建未設定 WardType 的 GitHub 發行來源。", "このビルドには WardType の GitHub リリース元が設定されていません。");
     private const string ReleaseDateAssetName = "wardtype-release-date.txt";
     private const long MaxArchiveBytes = 250L * 1024 * 1024;
     private const long StandaloneExeThresholdBytes = 40L * 1024 * 1024;
@@ -168,7 +168,8 @@ public static class AppUpdateManager
         return true;
     }
 
-    public static List<AppReleaseInfo> ParseReleasesJson(string json, bool fromMirror, GitHubReleaseRepository? repository = null)
+    public static List<AppReleaseInfo> ParseReleasesJson(
+        string json, bool fromMirror, GitHubReleaseRepository? repository = null)
     {
         repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
         var results = new List<AppReleaseInfo>();
@@ -306,13 +307,14 @@ public static class AppUpdateManager
         Version currentVersion,
         Action<string>? onStatus,
         CancellationToken token,
-        Func<string, CancellationToken, Task<string>>? customFeedFetcher = null, GitHubReleaseRepository? repository = null)
+        Func<string, CancellationToken, Task<string>>? customFeedFetcher = null,
+        GitHubReleaseRepository? repository = null)
     {
         repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
-        string officialUrl = repository.ReleasesApi + "?per_page=15";
         Func<string, CancellationToken, Task<string>> fetcher = customFeedFetcher ?? FetchStringAsync;
         onStatus?.Invoke(I18n.S("正在从官方 GitHub 检查 WardType 更新…", "Checking for WardType updates on GitHub…"));
-        var releases = await FetchReleaseFeedAsync(officialUrl, fromMirror: false, fetcher, repository, token).ConfigureAwait(false);
+        var releases = await FetchReleaseFeedAsync(repository.ReleasesApi + "?per_page=15", fromMirror: false,
+            fetcher, repository, token).ConfigureAwait(false);
         var latest = releases.FirstOrDefault();
         if (latest is { } release && release.Version > currentVersion &&
             release.Assets.FirstOrDefault(a => string.Equals(a.FileName, ReleaseDateAssetName, StringComparison.Ordinal)) is { } dateAsset)
@@ -339,11 +341,12 @@ public static class AppUpdateManager
     public static async Task<IReadOnlyList<AppReleaseInfo>> FetchChangelogAsync(
         string? mirrorPrefix,
         CancellationToken token,
-        Func<string, CancellationToken, Task<string>>? customFeedFetcher = null, GitHubReleaseRepository? repository = null)
+        Func<string, CancellationToken, Task<string>>? customFeedFetcher = null,
+        GitHubReleaseRepository? repository = null)
     {
         repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
-        string officialUrl = repository.ReleasesApi + "?per_page=15";
         var fetcher = customFeedFetcher ?? FetchStringAsync;
+        string officialUrl = repository.ReleasesApi + "?per_page=15";
         if (!string.IsNullOrWhiteSpace(mirrorPrefix))
         {
             try
@@ -382,7 +385,8 @@ public static class AppUpdateManager
         string updatesDirectory,
         IProgress<int>? progress,
         Action<string>? onStatus,
-        CancellationToken token, GitHubReleaseRepository? repository = null)
+        CancellationToken token,
+        GitHubReleaseRepository? repository = null)
     {
         repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
         if (!IsSafeAssetFileName(asset.FileName))
@@ -398,10 +402,11 @@ public static class AppUpdateManager
 
         // Resolve expected SHA-256 digest (prefer GitHub API digest; fall back to SHA256SUMS.txt)
         string? expectedSha256 = asset.Sha256Digest;
-        if (string.IsNullOrEmpty(expectedSha256) && release.Sha256SumsAsset != null && repository.AllowsDownload(release.Sha256SumsAsset.DownloadUrl))
+        if (string.IsNullOrEmpty(expectedSha256) && release.Sha256SumsAsset is { } sumsAsset &&
+            repository.AllowsDownload(sumsAsset.DownloadUrl))
         {
             onStatus?.Invoke(I18n.S("正在获取发布校验文件 SHA256SUMS.txt…", "Fetching SHA256SUMS.txt…"));
-            string sumsText = await FetchStringAsync(release.Sha256SumsAsset.DownloadUrl, token).ConfigureAwait(false);
+            string sumsText = await FetchStringAsync(sumsAsset.DownloadUrl, token).ConfigureAwait(false);
             var sumsMap = ParseSha256Sums(sumsText);
             sumsMap.TryGetValue(asset.FileName, out expectedSha256);
         }

@@ -12,6 +12,20 @@ public sealed class AppUpdateManagerTests
     private static readonly GitHubReleaseRepository Repository = GitHubReleaseRepository.Parse("test-owner/wardtype-builds")!;
 
     [Fact]
+    public void RepositoryConfigurationAcceptsAGitHubRepositoryAndRestrictsAssetsToIt()
+    {
+        var source = GitHubReleaseRepository.Parse("https://github.com/example-team/releases-app/");
+        Assert.NotNull(source);
+        Assert.Equal("https://api.github.com/repos/example-team/releases-app/releases", source.ReleasesApi);
+        Assert.True(source.AllowsDownload("https://github.com/example-team/releases-app/releases/download/v1/custom.zip"));
+        Assert.False(source.AllowsDownload("https://github.com/example-team/other-app/releases/download/v1/custom.zip"));
+        Assert.Null(GitHubReleaseRepository.Parse("https://github.com.evil.test/example-team/releases-app"));
+        Assert.Null(GitHubReleaseRepository.Parse("https://github.com/example-team/releases-app/releases"));
+        Assert.Null(GitHubReleaseRepository.Parse("example-team/.."));
+        Assert.Null(GitHubReleaseRepository.Parse(null));
+    }
+
+    [Fact]
     public void Parses_Releases_Matches_Platform_Assets_And_Detects_Newer_Version()
     {
         const string shaWinPort = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -146,7 +160,7 @@ public sealed class AppUpdateManagerTests
                 "empty" => Task.FromResult("[]"),
                 _ => Task.FromResult(feed)
             };
-        }, Repository);
+        }, repository: Repository);
 
         var release = Assert.Single(result);
         Assert.Equal("## Published notes", release.Body);

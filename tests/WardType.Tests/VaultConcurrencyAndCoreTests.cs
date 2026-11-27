@@ -142,6 +142,12 @@ public sealed class VaultConcurrencyAndCoreTests
                   },
                   {
                     "name": "bw-oss-windows-2026.11.0.zip",
+                    "browser_download_url": "https://github.com/example-owner/clients/releases/download/cli-v2026.11.0/bw-oss-windows-2026.11.0.zip",
+                    "digest": "sha256:{{sha256}}",
+                    "size": {{zipBytes.Length}}
+                  },
+                  {
+                    "name": "bw-oss-windows-2026.11.0.zip",
                     "browser_download_url": "https://github.com/bitwarden/clients/releases/download/cli-v2026.11.0/bw-oss-windows-2026.11.0.zip",
                     "digest": "sha256:{{sha256}}",
                     "size": {{zipBytes.Length}}
@@ -167,7 +173,8 @@ public sealed class VaultConcurrencyAndCoreTests
             var releases = CoreManager.ParseReleases(feedJson, "windows", null, "Windows x64");
             var oss = Assert.Single(releases);
             Assert.Equal(new Version(2026, 11, 0), oss.Version);
-            Assert.EndsWith("/bw-oss-windows-2026.11.0.zip", oss.Download.AbsoluteUri);
+            Assert.Equal("https://github.com/bitwarden/clients/releases/download/cli-v2026.11.0/bw-oss-windows-2026.11.0.zip",
+                oss.Download.AbsoluteUri);
 
             string exePath = CoreManager.ExtractAndVerifyArchive(
                 zipPath,
@@ -230,6 +237,7 @@ public sealed class VaultConcurrencyAndCoreTests
                     }
                     : new HttpResponseMessage(HttpStatusCode.BadGateway);
 
+            Assert.StartsWith("https://api.github.com/repos/bitwarden/clients/releases?", req.RequestUri.AbsoluteUri);
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(officialJson, Encoding.UTF8, "application/json")

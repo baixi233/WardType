@@ -42,22 +42,57 @@ jobs:
         run: dotnet test WardType.sln --configuration Release --no-build --filter "FullyQualifiedName!~DualDevice_Sync_Merges" --verbosity normal
 
   release-config:
-    name: Validate Pro release configuration
-    if: startsWith(github.ref, 'refs/tags/v')
+    name: Read release environment and validate tag configuration
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    env:
-      WardTypeProPublicKey: ${{ vars.WARDTYPE_PRO_PUBLIC_KEY }}
+    environment: release
     outputs:
       release_date: ${{ steps.release_date.outputs.value }}
+      update_repository: ${{ steps.sources.outputs.update_repository }}
+      pro_request_url: ${{ steps.sources.outputs.pro_request_url }}
+      pro_public_key: ${{ steps.sources.outputs.pro_public_key }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - uses: actions/setup-dotnet@v4
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           dotnet-version: '10.0.x'
+      - name: Read public build settings
+        id: sources
+        shell: bash
+        env:
+          UPDATE_REPOSITORY: ${{ vars.WARDTYPE_UPDATE_REPOSITORY }}
+          PRO_REQUEST_URL: ${{ vars.WARDTYPE_PRO_REQUEST_URL }}
+          PRO_PUBLIC_KEY: ${{ vars.WARDTYPE_PRO_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          if [[ -n "$UPDATE_REPOSITORY" || "$GITHUB_REF_TYPE" == tag ]]; then
+            value="${UPDATE_REPOSITORY#https://github.com/}"
+            value="${value%/}"
+            if [[ ! "$value" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$ ||
+                  "$value" == */. || "$value" == */.. ]]; then
+              printf 'Set WARDTYPE_UPDATE_REPOSITORY in the release environment to a valid GitHub owner/repo.\n' >&2
+              exit 1
+            fi
+          fi
+          write_output() {
+            if [[ "$2" == *$'\n'* || "$2" == *$'\r'* ]]; then
+              printf '%s must be on one line.\n' "$1" >&2
+              exit 1
+            fi
+            printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"
+          }
+          write_output update_repository "$UPDATE_REPOSITORY"
+          write_output pro_request_url "$PRO_REQUEST_URL"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            write_output pro_public_key "$PRO_PUBLIC_KEY"
+          fi
       - name: Fix release date to the Git tag
         id: release_date
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           set -euo pipefail
@@ -67,17 +102,21 @@ jobs:
           echo "value=$day" >> "$GITHUB_OUTPUT"
           echo "WardTypeReleaseDateUtc=$day" >> "$GITHUB_ENV"
       - name: Validate embedded Pro verification metadata
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          WardTypeProPublicKey: ${{ steps.sources.outputs.pro_public_key }}
         run: dotnet run --project src/WardType.Pro/Issuer --configuration Release -- validate-build
 
   package-windows:
     name: Package Windows x64 & ARM64 Releases
     needs: [ test-core, release-config ]
     runs-on: windows-latest
-    if: always() && github.event_name != 'pull_request' && needs.test-core.result == 'success' && (needs.release-config.result == 'success' || needs.release-config.result == 'skipped')
+    if: github.event_name == 'push'
     env:
-      WardTypeProPublicKey: ${{ startsWith(github.ref, 'refs/tags/v') && vars.WARDTYPE_PRO_PUBLIC_KEY || '' }}
+      WardTypeUpdateRepository: ${{ needs.release-config.outputs.update_repository }}
+      WardTypeProPublicKey: ${{ needs.release-config.outputs.pro_public_key }}
       WardTypeReleaseDateUtc: ${{ needs.release-config.outputs.release_date }}
-      WardTypeProRequestUrl: ${{ vars.WARDTYPE_PRO_REQUEST_URL }}
+      WardTypeProRequestUrl: ${{ needs.release-config.outputs.pro_request_url }}
 
     steps:
       - name: Checkout repository
@@ -131,11 +170,12 @@ jobs:
     name: Package macOS Apple Silicon (arm64) & Intel (x64) .app / .dmg
     needs: [ test-core, release-config ]
     runs-on: macos-latest
-    if: always() && github.event_name != 'pull_request' && needs.test-core.result == 'success' && (needs.release-config.result == 'success' || needs.release-config.result == 'skipped')
+    if: github.event_name == 'push'
     env:
-      WardTypeProPublicKey: ${{ startsWith(github.ref, 'refs/tags/v') && vars.WARDTYPE_PRO_PUBLIC_KEY || '' }}
+      WardTypeUpdateRepository: ${{ needs.release-config.outputs.update_repository }}
+      WardTypeProPublicKey: ${{ needs.release-config.outputs.pro_public_key }}
       WardTypeReleaseDateUtc: ${{ needs.release-config.outputs.release_date }}
-      WardTypeProRequestUrl: ${{ vars.WARDTYPE_PRO_REQUEST_URL }}
+      WardTypeProRequestUrl: ${{ needs.release-config.outputs.pro_request_url }}
 
     steps:
       - name: Checkout repository

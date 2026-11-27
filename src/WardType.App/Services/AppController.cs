@@ -611,7 +611,8 @@ public sealed class AppController : IDisposable
 
     public async Task TrySilentStartupUpdateCheckAsync()
     {
-        if (_disposed || !Preferences.AutoCheckUpdates || !Preferences.IsRunningStandaloneExecutable)
+        if (_disposed || AppUpdateManager.RepositoryUrl == null ||
+            !Preferences.AutoCheckUpdates || !Preferences.IsRunningStandaloneExecutable)
             return;
 
         if (Preferences.LastUpdateCheckUtc.HasValue &&

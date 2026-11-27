@@ -225,7 +225,7 @@ dotnet test WardType.sln --configuration Release
 
 移除 `src/WardType.Pro/` 后仍可构建 Free 版。包含 Pro 的构建默认以 Free 模式启动，在「关于与更新」输入有效激活码即可启用 Pro。发行构建通过同名 MSBuild 属性或环境变量 `WardTypeProPublicKey`（Base64 编码的 DER ECDSA P-256 SPKI 公钥）和 `WardTypeReleaseDateUtc`（固定 UTC 发布日期，格式为 `yyyy-MM-dd`）启用验签。签名私钥由发卡端保管。激活码格式为 `WT1.<base64url JSON 载荷>.<base64url 签名>`，对原始 UTF-8 载荷执行 ECDSA P-256/SHA-256 签名，签名采用 IEEE P1363 格式。客户端比较本版本发布日期与签名载荷中的 `updatesUntil`，购买所覆盖的版本可长期使用。
 
-申请设备授权时，在「关于与更新 → WardType Pro」点击「获取激活码」。构建时可通过 `WardTypeProRequestUrl` 配置 HTTPS 申请页面。授权方需要机器码时，可点击「复制机器码」。机器码在本地生成，打开申请页面时不会发送机器码。授权载荷签入 `machineCode` 即绑定该设备，已有的不含该字段的授权仍可迁移使用。激活后，展开「更换激活码」可再次使用录入区，「退出本机激活」位于 Pro 卡片标题栏。
+构建时配置了 HTTPS 申请页后，「关于与更新 → WardType Pro」会显示「获取激活码」。授权方需要机器码时，可点击「复制机器码」。机器码在本地生成，打开申请页时不会发送机器码。授权载荷签入 `machineCode` 即绑定该设备，已有的不含该字段的授权仍可迁移使用。激活后，展开「更换激活码」可再次使用录入区，「退出本机激活」位于 Pro 卡片标题栏。
 
 授权方可使用保存在仓库之外的 P-256 私钥 PEM 离线签发：
 
@@ -236,7 +236,15 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 
 第一条命令的输出用于设置 `WardTypeProPublicKey`，第二条命令生成的 `.lic` 交给申请人。
 
-通过 GitHub 标签发行前，在仓库的 Actions 变量中设置 `WARDTYPE_PRO_PUBLIC_KEY`。流水线会验证公钥，从标签提取固定的 UTC 日期，并把同一天发布为 `wardtype-release-date.txt`，供更新器判断 Pro 更新资格。
+在 **Settings → Environments → release → Environment variables** 配置下列变量。推送 `v*` 标签会构建并发布发行包，向 `main` 提交 Pull Request 会运行跨平台测试，直接推送 `main` 不触发该工作流。如果仓库或组织级已经设置了同名变量，请迁移到该环境，避免旧值覆盖发布配置或填入留空的选项。如果该环境限制发布引用，请放行 `v*` 标签。
+
+| 环境变量 | 填写内容 |
+| --- | --- |
+| `WARDTYPE_UPDATE_REPOSITORY` | WardType 的 GitHub 仓库，例如 `your-org/wardtype-releases`。标签发行必填。 |
+| `WARDTYPE_PRO_PUBLIC_KEY` | 发卡端生成的 Base64 P-256 公钥。标签发行必填。 |
+| `WARDTYPE_PRO_REQUEST_URL` | 获取激活码的 HTTPS 页面，可选。留空时隐藏按钮。 |
+
+`WARDTYPE_UPDATE_REPOSITORY` 接受 `owner/repo` 或完整的 HTTPS GitHub 仓库地址。流水线会验证公钥，从标签提取固定的 UTC 发布日期，并发布为 `wardtype-release-date.txt`，供更新器判断 Pro 更新资格。本地打包可使用同名 MSBuild 属性或环境变量 `WardTypeUpdateRepository` 和 `WardTypeProRequestUrl`。缺少更新仓库配置的构建会在「关于与更新」显示配置提示。Bitwarden CLI OSS 固定从官方 `bitwarden/clients` 仓库下载。
 
 ### 目录结构
 
