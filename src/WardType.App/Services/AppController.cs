@@ -238,6 +238,7 @@ public sealed class AppController : IDisposable
     }
 
     public IReadOnlyList<AccountSession> Accounts => _accounts;
+    public IReadOnlyList<AccountProfile> AccountProfiles => Preferences.Accounts;
     public AccountSession? PrimaryAccount => _accounts.Count > 0 ? _accounts[0] : null;
     public SavedCredentialStore? SavedCredentials => PrimaryAccount?.SavedCredentials;
 
@@ -368,27 +369,35 @@ public sealed class AppController : IDisposable
 
     public async Task RemoveAccountAsync(string accountId)
     {
-        var session = FindAccount(accountId);
-        if (session == null) return;
-        if (!await LogoutAccountAsync(accountId))
+        var profile = AccountProfiles.FirstOrDefault(a => string.Equals(a.Id, accountId, StringComparison.OrdinalIgnoreCase));
+        if (profile == null) return;
+        var session = FindAccount(profile.Id);
+        if (!await LogoutAccountAsync(profile.Id))
             return;
 
-        string accountDir = Preferences.GetAccountDirectory(session.Id, _dataDirectory);
-        try { Directory.Delete(accountDir, recursive: true); }
-        catch (DirectoryNotFoundException) { }
+        int index = Preferences.Accounts.IndexOf(profile);
+        if (index < 0) return;
+        try
+        {
+            if (session != null) DeleteAccountData(profile.Id);
+            Preferences.Accounts.RemoveAt(index);
+            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ReportStatus(I18n.S("无法删除保管库的本地数据，请关闭占用文件的程序后重试。",
-                "Could not remove the vault's local data. Close any program using those files and try again."));
+            if (!Preferences.Accounts.Contains(profile))
+                Preferences.Accounts.Insert(index, profile);
+            Preferences.Normalize();
+            ReportStatus(I18n.S("无法移除保管库的本地配置或数据，请关闭占用文件的程序后重试。",
+                "Could not remove the vault's local profile or data. Close any program using those files and try again."));
             return;
         }
 
-        _accounts.Remove(session);
-        Preferences.Accounts.RemoveAll(a => string.Equals(a.Id, session.Id, StringComparison.OrdinalIgnoreCase));
-        Preferences.Normalize();
-        Preferences.Save();
-
-        session.Dispose();
+        if (session != null)
+        {
+            _accounts.Remove(session);
+            session.Dispose();
+        }
 
         if (_accounts.Count == 0 && Preferences.Accounts.Count > 0)
         {
@@ -398,8 +407,20 @@ public sealed class AppController : IDisposable
 
         RebuildAggregatedSnapshots(bumpVersion: true);
         VaultDataReloaded?.Invoke();
-        ReportStatus(I18n.Format("已移除保管库「{0}」。", "Removed vault '{0}'.", session.DisplayLabel));
+        ReportStatus(I18n.Format("已移除保管库「{0}」。", "Removed vault '{0}'.", profile.GetDisplayLabel()));
         StateChanged?.Invoke();
+    }
+
+    private void DeleteAccountData(string accountId)
+    {
+        string accountsRoot = Path.GetFullPath(Path.Combine(_dataDirectory, "accounts"));
+        string accountDir = Path.GetFullPath(Preferences.GetAccountDirectory(accountId, _dataDirectory));
+        if (!string.Equals(Path.GetDirectoryName(accountDir), accountsRoot,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new IOException("The account data folder is outside the accounts directory.");
+
+        try { Directory.Delete(accountDir, recursive: true); }
+        catch (DirectoryNotFoundException) { }
     }
 
     // =========================================================================
@@ -1113,9 +1134,59 @@ public sealed class AppController : IDisposable
 
     public async Task<bool> LogoutAccountAsync(string accountId)
     {
-        var session = ResolveAccountOrPrimary(accountId);
-        if (session == null || session.IsBusy) return false;
+        if (_disposed || _initializing || IsBusy) return false;
+        var profile = AccountProfiles.FirstOrDefault(a => string.Equals(a.Id, accountId, StringComparison.OrdinalIgnoreCase));
+        if (profile == null) return false;
+        var session = FindAccount(profile.Id);
         bool signedOut = false;
+
+        async Task SignOutAsync(CancellationToken token)
+        {
+            bool hadPin = QuickUnlock.HasPinConfigured;
+            bool isOnlyProfile = AccountProfiles.Count <= 1;
+            if (!(isOnlyProfile ? QuickUnlock.TryClearPin() : QuickUnlock.TryRemoveAccountEnrollment(profile.Id)))
+                throw new VaultException(PinCleanupError);
+
+            if (session == null)
+            {
+                // Inactive accounts have no running vault session. Remove their isolated CLI state and saved login locally.
+                DeleteAccountData(profile.Id);
+            }
+            else
+            {
+                if (session.Status == VaultStatus.SignedIn)
+                    await session.Vault.LogoutAsync(token);
+                session.Status = VaultStatus.SignedOut;
+                session.SavedCredentials.Clear();
+                if (session.SavedCredentials.HasSavedCredentials)
+                    throw new VaultException(I18n.S("无法清除本机保存的登录信息，请重试。",
+                        "Could not clear the saved local login. Please try again."));
+            }
+
+            string prefix = profile.Id + ":";
+            var keysToRemove = Preferences.Bindings
+                .Where(kv => kv.Value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                             (profile == AccountProfiles[0] && !kv.Value.Contains(':')))
+                .Select(kv => kv.Key)
+                .ToList();
+            foreach (var key in keysToRemove) Preferences.Bindings.Remove(key);
+            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
+
+            string message = !isOnlyProfile
+                ? I18n.Format("「{0}」已退出登录并清除本机账号凭据。", "Signed out of '{0}' and cleared its saved credentials.", profile.GetDisplayLabel())
+                : I18n.S("已退出登录并清除本机账号凭据与快捷 PIN。", "Signed out and cleared saved local credentials and Quick PIN.");
+            if (!isOnlyProfile && hadPin && !QuickUnlock.HasPinConfigured)
+                message += " " + I18n.S("请为其余账号重新设置快捷 PIN。", "Set up Quick PIN again for the remaining accounts.");
+            ReportStatus(message);
+            signedOut = true;
+        }
+
+        if (session == null)
+        {
+            await RunExclusiveAsync(SignOutAsync);
+            return signedOut;
+        }
+
         session.Lock();
         AccountLocked?.Invoke(session.Id);
         _ = ClipboardGuard.ScrubImmediatelyAsync();
@@ -1123,41 +1194,8 @@ public sealed class AppController : IDisposable
         if (!IsUnlocked) VaultLocked?.Invoke();
         StateChanged?.Invoke();
 
-        await RunForAccountAsync(session, async token =>
-        {
-            bool hadPin = QuickUnlock.HasPinConfigured;
-            bool isOnlyProfile = Preferences.Accounts.Count <= 1;
-            if (!(isOnlyProfile ? QuickUnlock.TryClearPin() : QuickUnlock.TryRemoveAccountEnrollment(session.Id)))
-                throw new VaultException(PinCleanupError);
-
-            if (session.Status == VaultStatus.SignedIn)
-                await session.Vault.LogoutAsync(token);
-            session.Status = VaultStatus.SignedOut;
-            session.LastError = null;
-            session.Entries.Clear();
-            session.Folders.Clear();
-            session.SavedCredentials.Clear();
-
-            // Clean up local bindings referencing this account (both composite and legacy primary keys)
-            string prefix = session.Id + ":";
-            var keysToRemove = Preferences.Bindings
-                .Where(kv => kv.Value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
-                             (ReferenceEquals(session, PrimaryAccount) && !kv.Value.Contains(':')))
-                .Select(kv => kv.Key)
-                .ToList();
-            foreach (var k in keysToRemove) Preferences.Bindings.Remove(k);
-            Preferences.Save();
-
-            RebuildAggregatedSnapshots(bumpVersion: true);
-            VaultDataReloaded?.Invoke();
-            string message = !isOnlyProfile
-                ? I18n.Format("「{0}」已退出登录并清除本机账号凭据。", "Signed out of '{0}' and cleared its saved credentials.", session.DisplayLabel)
-                : I18n.S("已退出登录并清除本机账号凭据与快捷 PIN。", "Signed out and cleared saved local credentials and Quick PIN.");
-            if (!isOnlyProfile && hadPin && !QuickUnlock.HasPinConfigured)
-                message += " " + I18n.S("请为其余账号重新设置快捷 PIN。", "Set up Quick PIN again for the remaining accounts.");
-            ReportStatus(message);
-            signedOut = true;
-        });
+        await RunForAccountAsync(session, SignOutAsync);
+        VaultDataReloaded?.Invoke();
         if (!IsUnlocked)
             QuickUnlock.WipeMemoryCache();
         return signedOut;

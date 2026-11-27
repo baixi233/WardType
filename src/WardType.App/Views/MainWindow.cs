@@ -151,6 +151,7 @@ public sealed partial class MainWindow : Window
     private Button _clearPinBtn = null!;
     private StackPanel _settingsAccountsListPanel = null!;
     private Button _addAccountBtn = null!;
+    private Button _connectFirstAccountBtn = null!;
     private StackPanel _singleServerUrlSection = null!;
     private ComboBox _autoLockCombo = null!;
     private ComboBox _autoSyncCombo = null!;
@@ -3102,6 +3103,9 @@ public sealed partial class MainWindow : Window
         _settingsAccountsListPanel = new StackPanel { Spacing = 8 };
         _addAccountBtn = UiControls.ActionButton(I18n.S("添加并行账号…", "Add Parallel Account…"), UiIcons.Plus, padding: new Thickness(12, 5));
         _addAccountBtn.Click += async (_, _) => await OpenAccountLoginFormAsync(targetAccountId: null, createNewAccount: true);
+        _connectFirstAccountBtn = UiControls.ActionButton(
+            I18n.S("连接账号…", "Connect Account…", "連線帳號…", "アカウントに接続…"), UiIcons.Key, padding: new Thickness(12, 5));
+        _connectFirstAccountBtn.Click += async (_, _) => await OpenAccountLoginFormAsync(createNewAccount: true);
 
         var accountsHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
         accountsHeader.Children.Add(new TextBlock
@@ -3112,8 +3116,9 @@ public sealed partial class MainWindow : Window
             Foreground = UiPalette.InkPrimary,
             VerticalAlignment = VerticalAlignment.Center
         });
-        Grid.SetColumn(_addAccountBtn, 2);
-        accountsHeader.Children.Add(_addAccountBtn);
+        var accountButtons = new Grid { Children = { _addAccountBtn, _connectFirstAccountBtn } };
+        Grid.SetColumn(accountButtons, 2);
+        accountsHeader.Children.Add(accountButtons);
 
         var lockGrid = new Grid
         {
@@ -3648,7 +3653,9 @@ public sealed partial class MainWindow : Window
 
         bool signedIn = _controller.AccountStatus == VaultStatus.SignedIn;
         RefreshSettingsAccountsList();
-        _addAccountBtn.IsEnabled = !_controller.IsBusy;
+        _connectFirstAccountBtn.IsVisible = !_controller.IsProActive && _controller.AccountProfiles.Count == 0;
+        _addAccountBtn.IsVisible = !_connectFirstAccountBtn.IsVisible;
+        _connectFirstAccountBtn.IsEnabled = _addAccountBtn.IsEnabled = !_controller.IsBusy && !_controller.IsInitializing;
         _singleServerUrlSection.IsVisible = _controller.Accounts.Count == 1;
 
         bool hasPin = _controller.QuickUnlock.HasPinConfigured;
@@ -3729,7 +3736,7 @@ public sealed partial class MainWindow : Window
         if (_settingsAccountsListPanel == null) return;
         _settingsAccountsListPanel.Children.Clear();
 
-        if (_controller.Accounts.Count == 0)
+        if (_controller.AccountProfiles.Count == 0)
         {
             _settingsAccountsListPanel.Children.Add(new Border
             {
@@ -3740,7 +3747,8 @@ public sealed partial class MainWindow : Window
                 Padding = new Thickness(14, 12),
                 Child = new TextBlock
                 {
-                    Text = I18n.S("暂未添加任何 Bitwarden / Vaultwarden 保管库，点击右上角「添加并行账号…」即可连接。", "No Bitwarden / Vaultwarden vaults added yet. Click 'Add Parallel Account…' above to connect."),
+                    Text = I18n.S("请先连接一个 Bitwarden 或 Vaultwarden 账号。", "Connect a Bitwarden or Vaultwarden account to get started.",
+                        "請先連線至 Bitwarden 或 Vaultwarden 帳號。", "最初に Bitwarden または Vaultwarden のアカウントに接続してください。"),
                     FontSize = 12.5,
                     Foreground = UiPalette.InkMuted,
                     TextWrapping = TextWrapping.Wrap
@@ -3749,37 +3757,47 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        bool multi = _controller.HasMultipleAccounts;
-        foreach (var acc in _controller.Accounts)
+        bool canManage = !_controller.IsBusy && !_controller.IsInitializing;
+        foreach (var profile in _controller.AccountProfiles)
         {
-            var session = acc;
-            bool isSignedIn = session.Status == VaultStatus.SignedIn;
-            bool isUnlocked = session.IsUnlocked;
-            bool hasSavedCreds = session.SavedCredentials.HasSavedCredentials;
-            var loadedCred = hasSavedCreds ? session.SavedCredentials.TryLoad() : null;
-
-            string stateText = isUnlocked
-                ? I18n.Format("已解锁 · {0} 条", "Unlocked · {0}", session.Entries.Count)
-                : (isSignedIn
-                    ? I18n.S("已锁定", "Locked")
-                    : I18n.S("未登录", "Signed Out"));
-            string stateColor = isUnlocked ? "Green" : (isSignedIn ? "Amber" : "Grey");
+            var session = _controller.FindAccount(profile.Id);
+            bool isSignedIn = session?.Status == VaultStatus.SignedIn;
+            bool hasSavedCreds = session?.SavedCredentials.HasSavedCredentials == true;
+            var loadedCred = hasSavedCreds ? session?.SavedCredentials.TryLoad() : null;
 
             var titleRow = new WrapPanel
             {
                 Orientation = Orientation.Horizontal,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            var aliasTag = UiControls.SemiTag(session.DisplayLabel, session.BadgeColor, 11.5);
+            var aliasTag = UiControls.SemiTag(profile.GetDisplayLabel(), profile.BadgeColor, 11.5);
             aliasTag.Margin = new Thickness(0, 0, 6, 2);
-            var statusTag = UiControls.SemiTag(stateText, stateColor, 11);
-            statusTag.Margin = new Thickness(0, 0, 6, 2);
             titleRow.Children.Add(aliasTag);
-            titleRow.Children.Add(statusTag);
+
+            void AddTag(string text, string color)
+            {
+                var tag = UiControls.SemiTag(text, color, 11);
+                tag.Margin = new Thickness(0, 0, 6, 2);
+                titleRow.Children.Add(tag);
+            }
+
+            if (session == null)
+                AddTag(AccountInactiveLabel(), "Grey");
+            else
+            {
+                if (!_controller.IsProActive)
+                    AddTag(AccountInUseLabel(), "Blue");
+                if (session.IsUnlocked)
+                    AddTag(I18n.Format("已解锁 · {0} 条", "Unlocked · {0}", session.Entries.Count), "Green");
+                else if (isSignedIn)
+                    AddTag(I18n.S("已锁定", "Locked"), "Amber");
+                else
+                    AddTag(I18n.S("未登录", "Signed Out"), "Grey");
+            }
 
             string detailLine = loadedCred != null
-                ? $"{session.Server}  ·  {loadedCred.DisplayIdentity}"
-                : session.Server;
+                ? $"{profile.Server}  ·  {loadedCred.DisplayIdentity}"
+                : profile.Server;
 
             var infoCol = new StackPanel
             {
@@ -3797,7 +3815,7 @@ public sealed partial class MainWindow : Window
                     }
                 }
             };
-            if (!string.IsNullOrWhiteSpace(session.LastError))
+            if (!string.IsNullOrWhiteSpace(session?.LastError))
             {
                 infoCol.Children.Add(new TextBlock
                 {
@@ -3820,21 +3838,21 @@ public sealed partial class MainWindow : Window
                 actionsWrap.Children.Add(b);
             }
 
-            if (!isSignedIn)
+            if (session != null && !isSignedIn)
             {
-                var connectBtn = UiControls.ActionButton(I18n.S("连接登录…", "Connect…"), UiIcons.Key, primary: !multi, padding: new Thickness(10, 4));
+                var connectBtn = UiControls.ActionButton(I18n.S("连接登录…", "Connect…"), UiIcons.Key, primary: !_controller.HasMultipleAccounts, padding: new Thickness(10, 4));
                 connectBtn.IsEnabled = !session.IsBusy;
                 connectBtn.Click += async (_, _) => await OpenAccountLoginFormAsync(session.Id, createNewAccount: false);
                 AddAct(connectBtn);
             }
-            else if (!isUnlocked)
+            else if (session != null && !session.IsUnlocked)
             {
                 var unlockBtn = UiControls.ActionButton(I18n.S("解锁…", "Unlock…"), UiIcons.Unlock, primary: true, padding: new Thickness(10, 4));
                 unlockBtn.IsEnabled = !session.IsBusy;
                 unlockBtn.Click += async (_, _) => await OpenUnlockDialogAsync(session.Id);
                 AddAct(unlockBtn);
             }
-            else
+            else if (session != null)
             {
                 var syncBtn = UiControls.ActionButton(I18n.S("同步", "Sync"), UiIcons.Refresh, padding: new Thickness(10, 4));
                 syncBtn.IsEnabled = !session.IsBusy;
@@ -3847,39 +3865,42 @@ public sealed partial class MainWindow : Window
                 AddAct(lockBtn);
             }
 
-            var editProfileBtn = UiControls.ActionButton(I18n.S("编辑", "Edit"), UiIcons.Edit, padding: new Thickness(10, 4));
-            editProfileBtn.IsEnabled = !session.IsBusy;
-            editProfileBtn.Click += async (_, _) =>
+            if (session != null)
             {
-                var dlg = new AccountProfileEditDialog(_controller, session);
-                _activeSensitiveDialog = dlg;
-                try
+                var editProfileBtn = UiControls.ActionButton(I18n.S("编辑", "Edit"), UiIcons.Edit, padding: new Thickness(10, 4));
+                editProfileBtn.IsEnabled = !session.IsBusy;
+                editProfileBtn.Click += async (_, _) =>
                 {
-                    if (await dlg.ShowDialog<bool>(this))
+                    var dlg = new AccountProfileEditDialog(_controller, session);
+                    _activeSensitiveDialog = dlg;
+                    try
                     {
-                        ShowTransientFooterNotice(I18n.Format("已更新保管库「{0}」信息。", "Updated vault '{0}' profile.", session.DisplayLabel));
-                        RefreshSettingsControls();
+                        if (await dlg.ShowDialog<bool>(this))
+                        {
+                            ShowTransientFooterNotice(I18n.Format("已更新保管库「{0}」信息。", "Updated vault '{0}' profile.", session.DisplayLabel));
+                            RefreshSettingsControls();
+                        }
                     }
-                }
-                finally
-                {
-                    if (ReferenceEquals(_activeSensitiveDialog, dlg))
-                        _activeSensitiveDialog = null;
-                }
-            };
-            AddAct(editProfileBtn);
+                    finally
+                    {
+                        if (ReferenceEquals(_activeSensitiveDialog, dlg))
+                            _activeSensitiveDialog = null;
+                    }
+                };
+                AddAct(editProfileBtn);
+            }
 
-            if (isSignedIn || hasSavedCreds)
+            if (session == null || isSignedIn || hasSavedCreds)
             {
                 var signOutBtn = UiControls.ActionButton(I18n.S("退出登录", "Sign Out"), danger: true, padding: new Thickness(10, 4));
-                signOutBtn.IsEnabled = !session.IsBusy;
-                signOutBtn.Click += async (_, _) => await ConfirmLogoutAsync(session);
+                signOutBtn.IsEnabled = canManage;
+                signOutBtn.Click += async (_, _) => await ConfirmLogoutAsync(profile);
                 AddAct(signOutBtn);
             }
 
             var removeBtn = UiControls.ActionButton(I18n.S("移除", "Remove"), danger: true, padding: new Thickness(10, 4));
-            removeBtn.IsEnabled = !session.IsBusy;
-            removeBtn.Click += async (_, _) => await ConfirmRemoveAccountAsync(session);
+            removeBtn.IsEnabled = canManage;
+            removeBtn.Click += async (_, _) => await ConfirmRemoveAccountAsync(profile);
             AddAct(removeBtn);
 
             var rowGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,Auto") };
@@ -3900,7 +3921,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task ConfirmLogoutAsync(AccountSession session)
+    private static string AccountInUseLabel() => I18n.S("使用中", "In Use", "使用中", "使用中");
+
+    private static string AccountInactiveLabel() => I18n.S("未启用", "Inactive", "未啟用", "無効");
+
+    private async Task ConfirmLogoutAsync(AccountProfile profile)
     {
         var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
         var confirmBtn = UiControls.ActionButton(I18n.S("确认退出登录", "Sign Out"), danger: true);
@@ -3924,11 +3949,12 @@ public sealed partial class MainWindow : Window
             Background = UiPalette.CanvasBg
         };
 
-        string desc = _controller.HasMultipleAccounts
+        bool multipleProfiles = _controller.AccountProfiles.Count > 1;
+        string desc = multipleProfiles
             ? I18n.Format(
-                "退出「{0}」后将注销该账号的 Bitwarden 会话，并清除其本地保管库缓存、已保存的登录信息与关联的本机窗口记忆；其他并行保管库不受影响。",
-                "Signing out of '{0}' ends its Bitwarden session and clears its local cache, saved credentials, and local window bindings. Other parallel vaults are unaffected.",
-                session.DisplayLabel)
+                "退出「{0}」会清除该账号的本地保管库缓存、已保存的登录信息与本机窗口记忆，并保留账号配置。",
+                "Signing out of '{0}' clears its local vault cache, saved login, and local window bindings. Its profile stays on the list.",
+                profile.GetDisplayLabel())
             : I18n.S(
                 "退出登录后将注销当前 Bitwarden 会话，并清除本机保管库缓存、已保存的登录信息、快捷 PIN 与本机窗口记忆；语言、主题、快捷键及已下载的 CLI 核心会保留。",
                 "Signing out logs out your Bitwarden session and clears local vault cache, saved login info, Quick PIN, and local window bindings. Language, theme, shortcuts, and downloaded CLI core are preserved.");
@@ -3943,8 +3969,8 @@ public sealed partial class MainWindow : Window
 
         dlg.Content = UiControls.WrapImmersiveDialogChrome(
             dlg,
-            _controller.HasMultipleAccounts
-                ? I18n.Format("退出「{0}」", "Sign Out of '{0}'", session.DisplayLabel)
+            multipleProfiles
+                ? I18n.Format("退出「{0}」", "Sign Out of '{0}'", profile.GetDisplayLabel())
                 : I18n.S("退出 Bitwarden 账号", "Sign Out of Bitwarden"),
             subtitle: null,
             body: body,
@@ -3969,12 +3995,12 @@ public sealed partial class MainWindow : Window
 
         if (confirmed)
         {
-            await _controller.LogoutAccountAsync(session.Id);
+            await _controller.LogoutAccountAsync(profile.Id);
             RefreshSettingsControls();
         }
     }
 
-    private async Task ConfirmRemoveAccountAsync(AccountSession session)
+    private async Task ConfirmRemoveAccountAsync(AccountProfile profile)
     {
         var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
         var confirmBtn = UiControls.ActionButton(I18n.S("确认移除", "Remove Vault"), danger: true);
@@ -3989,7 +4015,7 @@ public sealed partial class MainWindow : Window
 
         var dlg = new Window
         {
-            Title = I18n.S("移除并行保管库", "Remove Parallel Vault"),
+            Title = I18n.S("移除保管库", "Remove Vault"),
             Icon = UiPalette.CreateBrandWindowIcon(),
             Width = 460,
             SizeToContent = SizeToContent.Height,
@@ -4003,8 +4029,8 @@ public sealed partial class MainWindow : Window
             Text = I18n.Format(
                 "确认移除保管库「{0}」（{1}）？将退出该账号并删除其本机独立缓存目录，不会删除远端服务器上的任何数据。",
                 "Remove vault '{0}' ({1})? This signs out the account and deletes its isolated local cache folder without affecting any remote server data.",
-                session.DisplayLabel,
-                session.Server),
+                profile.GetDisplayLabel(),
+                profile.Server),
             FontSize = 13,
             Foreground = UiPalette.InkSecondary,
             TextWrapping = TextWrapping.Wrap
@@ -4012,7 +4038,7 @@ public sealed partial class MainWindow : Window
 
         dlg.Content = UiControls.WrapImmersiveDialogChrome(
             dlg,
-            I18n.Format("移除「{0}」", "Remove '{0}'", session.DisplayLabel),
+            I18n.Format("移除「{0}」", "Remove '{0}'", profile.GetDisplayLabel()),
             subtitle: null,
             body: body,
             footer: footer,
@@ -4036,7 +4062,7 @@ public sealed partial class MainWindow : Window
 
         if (confirmed)
         {
-            await _controller.RemoveAccountAsync(session.Id);
+            await _controller.RemoveAccountAsync(profile.Id);
             RefreshSettingsControls();
         }
     }
@@ -4536,6 +4562,7 @@ public sealed partial class MainWindow : Window
 
     private async Task OpenUnlockDialogAsync(string? targetAccountId)
     {
+        if (targetAccountId != null && _controller.FindAccount(targetAccountId) == null) return;
         var dlg = new UnlockDialog(_controller, targetAccountId);
         _activeSensitiveDialog = dlg;
         try
@@ -4552,12 +4579,13 @@ public sealed partial class MainWindow : Window
 
     private async Task OpenAccountLoginFormAsync(string? targetAccountId = null, bool createNewAccount = false)
     {
-        if (createNewAccount && _controller.Accounts.Count > 0 && !_controller.IsProActive)
+        if (createNewAccount && _controller.AccountProfiles.Count > 0 && !_controller.IsProActive)
         {
             if (await ShowParallelAccountsProPromptAsync())
                 SwitchPage(4);
             return;
         }
+        if (targetAccountId != null && _controller.FindAccount(targetAccountId) == null) return;
         if (string.IsNullOrEmpty(_controller.CliPath))
         {
             SwitchPage(1);
@@ -4851,66 +4879,82 @@ public sealed partial class MainWindow : Window
     private void RefreshRailAccountsList()
     {
         _railAccountsList.Children.Clear();
-        bool show = _controller.HasMultipleAccounts && !_controller.IsInitializing;
+        bool show = _controller.AccountProfiles.Count > 1 && !_controller.IsInitializing;
         _railAccountsList.IsVisible = show;
         if (!show) return;
 
-        foreach (var acc in _controller.Accounts)
+        foreach (var profile in _controller.AccountProfiles)
         {
-            var session = acc;
+            var session = _controller.FindAccount(profile.Id);
             var dot = new Border
             {
                 Width = 6,
                 Height = 6,
                 CornerRadius = new CornerRadius(3),
                 VerticalAlignment = VerticalAlignment.Center,
-                Background = session.IsUnlocked
-                    ? UiPalette.EmeraldText
-                    : (session.Status == VaultStatus.SignedIn ? UiPalette.AmberText : UiPalette.DangerText)
+                Background = session == null ? UiPalette.InkMuted
+                    : session.IsUnlocked ? UiPalette.EmeraldText
+                    : session.Status == VaultStatus.SignedIn ? UiPalette.AmberText : UiPalette.DangerText
             };
 
             var nameText = new TextBlock
             {
-                Text = session.DisplayLabel,
+                Text = profile.GetDisplayLabel(),
                 FontSize = 11.5,
                 Foreground = UiPalette.RailTextPrimary,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
 
-            string actionLabel = session.IsUnlocked
-                ? I18n.S("锁定", "Lock")
-                : (session.Status == VaultStatus.SignedIn
-                    ? I18n.S("解锁", "Unlock")
-                    : I18n.S("登录", "Sign In"));
-
-            var miniBtn = new Button
-            {
-                Content = new TextBlock { Text = actionLabel, FontSize = 10.5 },
-                Padding = new Thickness(6, 2),
-                MinHeight = 20,
-                Cursor = new Cursor(StandardCursorType.Hand),
-                IsEnabled = !session.IsBusy
-            };
-            UiControls.WithSemiTheme(miniBtn, "BorderlessButton");
-            miniBtn.Classes.Add(session.IsUnlocked ? "Tertiary" : "Primary");
-            miniBtn.Click += async (_, _) =>
-            {
-                if (session.IsUnlocked)
-                    _controller.LockAccount(session.Id);
-                else if (session.Status == VaultStatus.SignedIn)
-                    await OpenUnlockDialogAsync(session.Id);
-                else
-                    await OpenAccountLoginFormAsync(session.Id, createNewAccount: false);
-            };
-
             var rowGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,6,*,4,Auto") };
             Grid.SetColumn(dot, 0);
             Grid.SetColumn(nameText, 2);
-            Grid.SetColumn(miniBtn, 4);
             rowGrid.Children.Add(dot);
             rowGrid.Children.Add(nameText);
-            rowGrid.Children.Add(miniBtn);
+            Control railAction;
+            if (session == null)
+            {
+                railAction = UiControls.SemiTag(AccountInactiveLabel(), "Grey", 10);
+            }
+            else
+            {
+                string actionLabel = session.IsUnlocked
+                    ? I18n.S("锁定", "Lock")
+                    : session.Status == VaultStatus.SignedIn
+                        ? I18n.S("解锁", "Unlock")
+                        : I18n.S("登录", "Sign In");
+                var miniBtn = new Button
+                {
+                    Content = new TextBlock { Text = actionLabel, FontSize = 10.5 },
+                    Padding = new Thickness(6, 2),
+                    MinHeight = 20,
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                    IsEnabled = !session.IsBusy
+                };
+                UiControls.WithSemiTheme(miniBtn, "BorderlessButton");
+                miniBtn.Classes.Add(session.IsUnlocked ? "Tertiary" : "Primary");
+                miniBtn.Click += async (_, _) =>
+                {
+                    if (session.IsUnlocked)
+                        _controller.LockAccount(session.Id);
+                    else if (session.Status == VaultStatus.SignedIn)
+                        await OpenUnlockDialogAsync(session.Id);
+                    else
+                        await OpenAccountLoginFormAsync(session.Id, createNewAccount: false);
+                };
+
+                if (_controller.IsProActive)
+                    railAction = miniBtn;
+                else
+                    railAction = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 4,
+                        Children = { UiControls.SemiTag(AccountInUseLabel(), "Blue", 10), miniBtn }
+                    };
+            }
+            Grid.SetColumn(railAction, 4);
+            rowGrid.Children.Add(railAction);
             _railAccountsList.Children.Add(rowGrid);
         }
     }

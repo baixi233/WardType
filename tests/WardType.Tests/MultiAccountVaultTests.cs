@@ -1,6 +1,7 @@
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using WardType.App.Platform;
 using WardType.App.Services;
 using WardType.Core.AutoType;
@@ -246,7 +247,7 @@ public sealed class MultiAccountVaultTests
             await controller.InitializeStatusAsync();
             Assert.Single(controller.Accounts);
             Assert.Single(vaultsByAccount);
-            Assert.Equal(2, prefs.Accounts.Count);
+            Assert.Equal(2, controller.AccountProfiles.Count);
             Assert.Null(controller.ResolveAccountOrPrimary("acc-work"));
             Assert.Throws<VaultException>(() => controller.AddAccountProfile("Extra", "https://example.test"));
             Assert.True(await controller.TryChangeEditionAsync(() => edition.LicenseStore.Activate(signer.CreateKey()).Status == WardType.Pro.Licensing.LicenseStatus.Valid));
@@ -348,6 +349,92 @@ public sealed class MultiAccountVaultTests
         }
     }
 #endif
+
+    [AvaloniaFact]
+    public async Task FreeKeepsSavedAccountsVisibleAndPromotesTheNextAfterRemoval()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-free-accounts-");
+        try
+        {
+            var prefs = new Preferences
+            {
+                Language = "en-US",
+                Accounts =
+                [
+                    new() { Id = "default", Label = "Primary test vault" },
+                    new() { Id = "second", Label = "Second test vault" },
+                    new() { Id = "third", Label = "Third test vault" }
+                ],
+                Bindings = new() { ["first.exe"] = "default:first", ["second.exe"] = "second:one" }
+            };
+            string secondData = Preferences.GetAccountDirectory("second", directory.FullName);
+            string thirdData = Preferences.GetAccountDirectory("third", directory.FullName);
+            Directory.CreateDirectory(secondData);
+            Directory.CreateDirectory(thirdData);
+            var startedVaults = new List<string>();
+            using var controller = new AppController(CreateTestPlatform(), null, prefs, (profile, _) =>
+            {
+                startedVaults.Add(profile.Id);
+                return new InMemoryTestVault("synthetic", "session-" + profile.Id, new())
+                {
+                    SignedIn = profile.Id == "default" || Directory.Exists(Preferences.GetAccountDirectory(profile.Id, directory.FullName))
+                };
+            }, directory.FullName, new AppEdition());
+
+            await controller.InitializeStatusAsync();
+            Assert.Equal(new[] { "default", "second", "third" }, controller.AccountProfiles.Select(a => a.Id));
+            Assert.Equal("default", Assert.Single(controller.Accounts).Id);
+            Assert.False(await controller.UnlockWithMasterPasswordAsync("synthetic", "second"));
+            Assert.Throws<VaultException>(() => controller.AddAccountProfile("Extra", "https://example.test"));
+
+            var main = new WardType.App.Views.MainWindow(controller);
+            main.Show();
+            try
+            {
+                main.SwitchPage(3);
+                Dispatcher.UIThread.RunJobs();
+                foreach (string theme in new[] { "light", "dark", "system" })
+                {
+                    WardType.App.UI.UiPalette.ApplyTheme(theme);
+                    Dispatcher.UIThread.RunJobs();
+                    var tags = main.GetVisualDescendants().OfType<Label>()
+                        .Where(label => label.IsEffectivelyVisible).Select(label => label.Content).OfType<string>().ToArray();
+                    Assert.Contains("Primary test vault", tags);
+                    Assert.Contains("Second test vault", tags);
+                    Assert.Contains("Third test vault", tags);
+                    Assert.Contains("In Use", tags);
+                    Assert.Contains("Inactive", tags);
+                }
+
+                Assert.True(await controller.LogoutAccountAsync("second"));
+                Assert.False(Directory.Exists(secondData));
+                Assert.Contains(controller.AccountProfiles, a => a.Id == "second");
+                Assert.DoesNotContain("second.exe", prefs.Bindings.Keys);
+                Assert.Contains("first.exe", prefs.Bindings.Keys);
+                await controller.RemoveAccountAsync("third");
+                Assert.False(Directory.Exists(thirdData));
+                Assert.DoesNotContain(controller.AccountProfiles, a => a.Id == "third");
+                Assert.Equal(new[] { "default" }, startedVaults);
+
+                Assert.True(await controller.LogoutAccountAsync("default"));
+                Assert.Equal("default", controller.PrimaryAccount?.Id);
+                await controller.RemoveAccountAsync("default");
+                Assert.Equal("second", Assert.Single(controller.Accounts).Id);
+                Assert.Equal(VaultStatus.SignedOut, controller.PrimaryAccount?.Status);
+                Assert.Equal(new[] { "default", "second" }, startedVaults);
+                Assert.Equal("second", Assert.Single(Preferences.Load(Path.Combine(directory.FullName, "settings.json")).Accounts).Id);
+
+                Dispatcher.UIThread.RunJobs();
+                var promotedTags = main.GetVisualDescendants().OfType<Label>().Where(label => label.IsEffectivelyVisible)
+                    .Select(label => label.Content).OfType<string>();
+                Assert.Contains("In Use", promotedTags);
+                Assert.DoesNotContain("Inactive", promotedTags);
+                Assert.DoesNotContain("Primary test vault", promotedTags);
+            }
+            finally { main.RequestRealExit(); main.Close(); }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
 
     [AvaloniaFact]
     public async Task AccountLockDiscardsAnInFlightReadAndClosesOnlyItsEditor()
@@ -454,6 +541,7 @@ public sealed class MultiAccountVaultTests
         private string? _activeSession;
 
         public bool ThrowOnSync { get; set; }
+        public bool SignedIn { get; set; } = true;
         public Func<CancellationToken, Task>? BeforeUnlock { get; init; }
         public Func<CancellationToken, Task>? BeforeSync { get; set; }
         public Func<Task>? BeforeRead { get; set; }
@@ -469,7 +557,7 @@ public sealed class MultiAccountVaultTests
         public bool Unlocked => _activeSession != null;
         public void Lock() => _activeSession = null;
         public string? ExportSessionKey() => _activeSession;
-        public Task<VaultStatus> StatusAsync(CancellationToken token) => Task.FromResult(VaultStatus.SignedIn);
+        public Task<VaultStatus> StatusAsync(CancellationToken token) => Task.FromResult(SignedIn ? VaultStatus.SignedIn : VaultStatus.SignedOut);
         public Task SetServerAsync(string server, CancellationToken token) => Task.CompletedTask;
         public Task SignInAsync(CancellationToken token) => Task.CompletedTask;
         public Task SignInAndUnlockWithPasswordAsync(string email, string masterPassword, string? totpCode, CancellationToken token) => UnlockAsync(masterPassword, token);
@@ -495,6 +583,7 @@ public sealed class MultiAccountVaultTests
         public Task LogoutAsync(CancellationToken token)
         {
             _activeSession = null;
+            SignedIn = false;
             return Task.CompletedTask;
         }
 

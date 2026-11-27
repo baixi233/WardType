@@ -25,7 +25,7 @@
 
 ## ✨ Key Features
 
-**Free** supports one vault, exact window rules, standard and single-field Auto-Type, manual sync, and all safety protections. **Pro** adds parallel vaults, regex rules, custom Auto-Type sequences, automatic TOTP handoff, and background sync. Free preserves existing Pro rules and account profiles for use after reactivation.
+**Free** supports one active vault, exact window rules, standard and single-field Auto-Type, manual sync, and all safety protections. **Pro** adds parallel vaults, regex rules, custom Auto-Type sequences, automatic TOTP handoff, and background sync. When WardType returns to Free, all saved account profiles stay visible and the first is marked **In Use**. You can sign out of or remove any saved account. Signing out keeps its position, and removing the first enables the next account. Connecting an additional account requires Pro. Existing Pro rules remain available after reactivation.
 
 - **⚡ Spotlight-Grade Global Quick Access Panel & Centralized Shortcut Manager**
   - Press the global hotkey (default `Ctrl + Alt + Space`) to immediately capture the foreground target window and input focus, or manage **every Global, Quick Access, and Main Window shortcut** from the dedicated **Shortcuts** page with interactive key recording, automatic conflict detection/rollback, and one-click reset.
