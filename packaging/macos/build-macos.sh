@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Builds, packages, and signs WardType.app (+ .zip & .dmg) for macOS Apple Silicon (osx-arm64) or Intel (osx-x64).
 # Usage:
-#   ./packaging/macos/build-macos.sh [--runtime osx-arm64|osx-x64] [--version 1.0.0] [--output dist/macos] [--portable] [--skip-tests] [--no-dmg]
+#   ./packaging/macos/build-macos.sh [--runtime osx-arm64|osx-x64] [--version 1.0.0] [--output dist/macos] [--portable] [--skip-tests] [--no-dmg] [--no-zip]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
@@ -20,6 +20,7 @@ OUTPUT_DIR="${REPO_ROOT}/dist/macos"
 SELF_CONTAINED="true"
 SKIP_TESTS="false"
 CREATE_DMG="true"
+CREATE_ZIP="true"
 VERSION=""
 
 while [[ $# -gt 0 ]]; do
@@ -54,6 +55,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-dmg)
       CREATE_DMG="false"
+      shift
+      ;;
+    --no-zip)
+      CREATE_ZIP="false"
       shift
       ;;
     *)
@@ -151,16 +156,18 @@ rm -rf "${OUTPUT_DIR}/WardType.app"
 cp -R "${APP_BUNDLE}" "${OUTPUT_DIR}/WardType.app"
 
 ARTIFACT_BASE="WardType-${VERSION}-macos-${RUNTIME#osx-}"
-ZIP_PATH="${OUTPUT_DIR}/${ARTIFACT_BASE}.zip"
-rm -f "${ZIP_PATH}"
+if [[ "${CREATE_ZIP}" == "true" ]]; then
+  ZIP_PATH="${OUTPUT_DIR}/${ARTIFACT_BASE}.zip"
+  rm -f "${ZIP_PATH}"
 
-if command -v ditto >/dev/null 2>&1; then
-  ditto -c -k --sequesterRsrc --keepParent "${APP_BUNDLE}" "${ZIP_PATH}"
-else
-  (cd "${WORK_DIR}" && zip -qry "${ZIP_PATH}" "WardType.app")
+  if command -v ditto >/dev/null 2>&1; then
+    ditto -c -k --sequesterRsrc --keepParent "${APP_BUNDLE}" "${ZIP_PATH}"
+  else
+    (cd "${WORK_DIR}" && zip -qry "${ZIP_PATH}" "WardType.app")
+  fi
+
+  echo "==> Created ZIP: ${ZIP_PATH}"
 fi
-
-echo "==> Created ZIP: ${ZIP_PATH}"
 
 if [[ "${CREATE_DMG}" == "true" ]] && command -v hdiutil >/dev/null 2>&1; then
   DMG_STAGE="${WORK_DIR}/dmg-stage"
@@ -172,5 +179,3 @@ if [[ "${CREATE_DMG}" == "true" ]] && command -v hdiutil >/dev/null 2>&1; then
   hdiutil create -volname "WardType" -srcfolder "${DMG_STAGE}" -ov -format UDZO "${DMG_PATH}" >/dev/null
   echo "==> Created DMG: ${DMG_PATH}"
 fi
-
-ls -lh "${OUTPUT_DIR}/${ARTIFACT_BASE}."*

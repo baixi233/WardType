@@ -164,8 +164,8 @@ flowchart LR
 | **Windows** | **x64 (AMD64)** | **[.NET 10 支持的 Windows 版本](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)** | ✅ **完整原生支持**（提供轻量便携版 `portable.zip` 与免安装 .NET 独立版 `standalone.zip`） |
 | **Windows** | **ARM64** | **Windows 11 ARM64** 及以上 | ✅ **原生客户端支持**（`win-arm64` 原生运行；底层官方 Bitwarden `bw.exe` 通过 Windows 11 Prism x64 模拟层无缝运行） |
 | **Windows** | x86 (32-bit) / Win7 / Win8.1 | — | ❌ 这些平台没有 WardType 发行包 |
-| **macOS** | **Apple Silicon (`arm64`)** | **macOS 15 Sequoia** 及以上 | ✅ **完整原生支持**（独立免运行库 `WardType.app` `.dmg` / `.zip`；原生 NSWorkspace、辅助功能、CGEvent、Carbon 热键与 `codesign` 校验） |
-| **macOS** | **Intel (`x64`)** | **macOS 15 Sequoia** 及以上 | ✅ **完整原生支持**（独立免运行库 `WardType.app` `.dmg` / `.zip`，由 GitHub Actions `macos-latest` 构建，使用临时签名（ad-hoc）） |
+| **macOS** | **Apple Silicon (`arm64`)** | **macOS 15 Sequoia** 及以上 | ✅ **完整原生支持**（`.dmg` 内含独立免运行库的 `WardType.app`；原生 NSWorkspace、辅助功能、CGEvent、Carbon 热键与 `codesign` 校验） |
+| **macOS** | **Intel (`x64`)** | **macOS 15 Sequoia** 及以上 | ✅ **完整原生支持**（`.dmg` 内含独立免运行库的 `WardType.app`，由 GitHub Actions `macos-latest` 构建，使用临时签名（ad-hoc）） |
 | **Linux (X11)** | **x64 (`linux-x64`) & ARM64 (`linux-arm64`)** | 主流现代发行版 (glibc 2.35+ / Ubuntu 22.04+) | 🗓️ **Phase 3 规划中**（原生 X11 窗口捕获、拖动探测、XTest 自动填充、`XGrabKey` 全局热键、D-Bus 锁屏监听，搭配 Wayland `--quick-access` 优雅降级及 `AppImage`/`.tar.gz` 发行包；核心库与共享界面已在 CI `ubuntu-latest` 持续验证） |
 
 ---
@@ -219,7 +219,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64
 EnableWardTypePro=false ./packaging/macos/build-macos.sh
 ```
 
-macOS 发行包文件名使用 `macos-arm64` 表示 Apple Silicon，`macos-x64` 表示 Intel。
+GitHub Releases 提供两个 macOS DMG，Apple Silicon 对应 `WardType-<tag>-macos-arm64.dmg`，Intel 对应 `WardType-<tag>-macos-x64.dmg`。GitHub Actions 手动预览构建也以 DMG 打包 macOS 版本。本地构建时可传入 `--no-zip` 跳过 ZIP 打包。
 
 Windows 脚本会运行包含无头 UI 测试在内的全套测试，再生成 `WardType.exe` 和 ZIP。macOS 脚本会运行跨平台测试，再打包 `WardType.app`。
 
@@ -281,7 +281,7 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 | 阶段 | 平台范围 | 状态与验收重点 |
 | :--- | :--- | :--- |
 | **Phase 1** | **Windows** | **已实现** — 完整支持现代 Avalonia 主从界面（深浅主题）、Spotlight 快捷填充、按住拖动窗口探测（含 UWP 穿透）、`wardtype://` 精确与正则规则同步、双设备并发合并与冲突保护、自定义字段（`{FIELD:字段名}`）、文件夹筛选与自动同步、独立密码/短语生成器、自定义热键录制、内置快捷 PIN 解锁与单语言包 i18n（x64 与 ARM64）。 |
-| **Phase 2** | **macOS** | **已实现** — 原生集成 `NSWorkspace` / `NSRunningApplication`（Bundle ID、应用名、原生应用图标 PNG 与窗口焦点恢复）、Accessibility API（`AXUIElement` 焦点窗口标题读取与一键授权引导）、`CGWindowListCopyWindowInfo` 按住拖动探测、`CGEvent` Unicode 自动填充与物理键鼠干预实时中止、Carbon `RegisterEventHotKey` 全局热键、`CGSession` 锁屏/休眠自动锁定、`codesign` 核心签名校验，以及 Apple Silicon (`macos-arm64`) & Intel (`macos-x64`) 的 `.app` / `.dmg` / `.zip` 自动发布流水线。 |
+| **Phase 2** | **macOS** | **已实现** — 原生集成 `NSWorkspace` / `NSRunningApplication`（Bundle ID、应用名、原生应用图标 PNG 与窗口焦点恢复）、Accessibility API（`AXUIElement` 焦点窗口标题读取与一键授权引导）、`CGWindowListCopyWindowInfo` 按住拖动探测、`CGEvent` Unicode 自动填充与物理键鼠干预实时中止、Carbon `RegisterEventHotKey` 全局热键、`CGSession` 锁屏/休眠自动锁定、`codesign` 核心签名校验，以及 Apple Silicon (`macos-arm64`) 和 Intel (`macos-x64`) 的 DMG 自动发布流水线。 |
 | **Phase 3** | **Linux — X11 (`x64` & `arm64`)** | **规划中** — 完整原生 X11 平台层（`libX11` / `libXtst` 窗口捕获、拖动探测、支持 Unicode 的 XTest 安全注入与物理键鼠中止保护、`XGrabKey` 全局热键、D-Bus 锁屏/休眠监听），兼容 Wayland 优雅降级（`--quick-access` 触发与安全复制），并提供 `linux-x64` 与 `linux-arm64` 的 `AppImage` / `.tar.gz` 自动构建。 |
 
 ---

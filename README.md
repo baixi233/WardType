@@ -164,8 +164,8 @@ flowchart LR
 | **Windows** | **x64 (AMD64)** | **[Windows versions supported by .NET 10](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)** | ✅ **Full Native Support** (Portable `portable.zip` & Self-Contained `standalone.zip`) |
 | **Windows** | **ARM64** | **Windows 11 ARM64+** | ✅ **Native Client Support** (`win-arm64` native binary; official Bitwarden `bw.exe` runs seamlessly via Windows 11 Prism x64 emulation) |
 | **Windows** | x86 (32-bit) / Win7 / Win8.1 | — | ❌ No WardType release for these platforms |
-| **macOS** | **Apple Silicon (`arm64`)** | **macOS 15 Sequoia+** | ✅ **Full Native Support** (Self-contained `WardType.app` `.dmg` & `.zip`; native NSWorkspace, Accessibility, CGEvent, Carbon Hotkey & `codesign`) |
-| **macOS** | **Intel (`x64`)** | **macOS 15 Sequoia+** | ✅ **Full Native Support** (Self-contained `WardType.app` `.dmg` & `.zip` built on GitHub Actions `macos-latest` with ad-hoc signing) |
+| **macOS** | **Apple Silicon (`arm64`)** | **macOS 15 Sequoia+** | ✅ **Full Native Support** (Self-contained `WardType.app` in a `.dmg`; native NSWorkspace, Accessibility, CGEvent, Carbon Hotkey & `codesign`) |
+| **macOS** | **Intel (`x64`)** | **macOS 15 Sequoia+** | ✅ **Full Native Support** (Self-contained `WardType.app` in a `.dmg` built on GitHub Actions `macos-latest` with ad-hoc signing) |
 | **Linux (X11)** | **x64 (`linux-x64`) & ARM64 (`linux-arm64`)** | Modern distros (glibc 2.35+ / Ubuntu 22.04+) | 🗓️ **Phase 3 Planned** (Native X11 window capture, Drag-to-Detect, XTest Auto-Type, `XGrabKey` hotkeys, D-Bus lock monitoring, plus Wayland `--quick-access` graceful fallback & `AppImage`/`.tar.gz` releases; Core & UI continuously verified on `ubuntu-latest` CI) |
 
 ---
@@ -219,7 +219,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Runtime win-x64
 EnableWardTypePro=false ./packaging/macos/build-macos.sh
 ```
 
-macOS release filenames use `macos-arm64` for Apple Silicon and `macos-x64` for Intel.
+GitHub Releases provide two macOS DMGs, named `WardType-<tag>-macos-arm64.dmg` for Apple Silicon and `WardType-<tag>-macos-x64.dmg` for Intel. Manual GitHub Actions preview builds also package macOS as DMGs. To skip ZIP generation in a local build, pass `--no-zip`.
 
 The Windows script runs the full test suite, including headless UI tests, before publishing `WardType.exe` and its ZIP archive. The macOS script runs the cross-platform test suite before packaging `WardType.app`.
 
@@ -281,7 +281,7 @@ Configure the following under **Settings → Environments → release → Enviro
 | Phase | Platform | Status & Milestones |
 | :--- | :--- | :--- |
 | **Phase 1** | **Windows** | **Implemented** — Modern Avalonia Master-Detail shell (Light/Dark), Spotlight Quick Access, Drag-to-Detect window probing (including UWP unwrapping), `wardtype://` exact & regex sync, dual-device merge & conflict guard, custom fields (`{FIELD:Name}`), folders & auto-sync, standalone Password/Passphrase Generator, interactive hotkey recorder, built-in Quick PIN, and single-language pack i18n (x64 & ARM64). |
-| **Phase 2** | **macOS** | **Implemented** — Native `NSWorkspace` / `NSRunningApplication` (Bundle ID, App Name, native app icon PNG & focus restoration), Accessibility API (`AXUIElement`) focused window title reading & one-click permission guidance, `CGWindowListCopyWindowInfo` Drag-to-Detect cursor probing, `CGEvent` Unicode Auto-Type with live physical-interruption abort guard, Carbon `RegisterEventHotKey` global shortcuts, `CGSession` screen-lock & sleep auto-lock, `codesign` CLI verification, and automated `.app` / `.dmg` / `.zip` releases for Apple Silicon (`macos-arm64`) & Intel (`macos-x64`). |
+| **Phase 2** | **macOS** | **Implemented** — Native `NSWorkspace` / `NSRunningApplication` (Bundle ID, App Name, native app icon PNG & focus restoration), Accessibility API (`AXUIElement`) focused window title reading & one-click permission guidance, `CGWindowListCopyWindowInfo` Drag-to-Detect cursor probing, `CGEvent` Unicode Auto-Type with live physical-interruption abort guard, Carbon `RegisterEventHotKey` global shortcuts, `CGSession` screen-lock & sleep auto-lock, `codesign` CLI verification, and automated DMG releases for Apple Silicon (`macos-arm64`) & Intel (`macos-x64`). |
 | **Phase 3** | **Linux — X11 (`x64` & `arm64`)** | **Planned** — Full native X11 platform layer (`libX11` / `libXtst` window capture, Drag-to-Detect, Unicode-safe XTest injection with user-interruption guard, `XGrabKey` global shortcuts, D-Bus screen-lock/sleep monitoring), Wayland graceful fallback (`--quick-access` + ephemeral copy), and automated `AppImage` / `.tar.gz` builds for `linux-x64` & `linux-arm64`. |
 
 ---

@@ -148,7 +148,7 @@ jobs:
         if: inputs.run_tests
         run: dotnet test WardType.sln --configuration Release --filter "FullyQualifiedName!~DualDevice_Sync_Merges" --nologo
 
-      - name: Build macOS preview packages
+      - name: Build macOS preview DMGs
         shell: bash
         env:
           MACOS_ARCH: ${{ inputs.macos_arch }}
@@ -174,6 +174,7 @@ jobs:
               --version "${TAG}" \
               --output "artifacts/stage-${rid}" \
               --self-contained \
+              --no-zip \
               --skip-tests
 
             test -x "artifacts/stage-${rid}/WardType.app/Contents/MacOS/WardType"
@@ -181,13 +182,12 @@ jobs:
             test -f "artifacts/stage-${rid}/WardType.app/Contents/Resources/WardType.icns"
 
             package="WardType-${TAG}-macos-${rid#osx-}"
-            cp "artifacts/stage-${rid}/${package}.zip" "artifacts/"
             cp "artifacts/stage-${rid}/${package}.dmg" "artifacts/"
           done
 
           (
             cd artifacts
-            shasum -a 256 WardType-*.zip WardType-*.dmg > SHA256SUMS-preview-macos.txt
+            shasum -a 256 WardType-*.dmg > SHA256SUMS-preview-macos.txt
           )
 
       - name: Upload macOS preview artifacts
@@ -196,6 +196,5 @@ jobs:
           name: WardType-preview-macos
           retention-days: ${{ inputs.retention_days }}
           path: |
-            artifacts/*.zip
             artifacts/*.dmg
             artifacts/SHA256SUMS-preview-macos.txt
