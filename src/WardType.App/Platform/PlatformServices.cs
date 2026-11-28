@@ -77,7 +77,8 @@ public sealed class PlatformServices : IDisposable
         public DesktopPlatform Platform => DesktopPlatformExtensions.Current;
         public CapturedWindowTarget? CaptureForegroundTarget(ISet<nint>? ignoredWindows = null) => null;
         public InspectedWindowInfo? InspectWindowAtCursor(ISet<nint>? ignoredWindows = null) => null;
-        public bool RestoreTargetWindow(CapturedWindowTarget target, nint? pickerWindowHandle) => false;
+        public ValueTask<bool> RestoreTargetWindowAsync(CapturedWindowTarget target, nint? pickerWindowHandle, CancellationToken token) =>
+            ValueTask.FromResult(false);
     }
 
     private sealed class FallbackAutoTypeInjector : IAutoTypeInjector

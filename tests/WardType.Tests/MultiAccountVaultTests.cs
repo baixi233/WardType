@@ -1,7 +1,8 @@
-using Avalonia.Headless.XUnit;
-using Avalonia.Threading;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using WardType.App.Platform;
 using WardType.App.Services;
@@ -55,6 +56,8 @@ public sealed class MultiAccountVaultTests
         {
             int unlockAttempts = 0;
             string? credentialTempPath = null;
+            string connectionError = "Synthetic unlock failure after sign-in.\n" +
+                string.Join('\n', Enumerable.Repeat("Synthetic network diagnostic line", 60));
             var vault = new InMemoryTestVault("synthetic", "SESSION_TEST", new())
             {
                 SignedIn = false,
@@ -63,7 +66,7 @@ public sealed class MultiAccountVaultTests
                     if (++unlockAttempts == 1)
                     {
                         if (!failWhileSaving)
-                            throw new VaultException("Synthetic unlock failure after sign-in.");
+                            throw new VaultException(connectionError);
                         Directory.CreateDirectory(credentialTempPath!);
                     }
                     return Task.CompletedTask;
@@ -100,8 +103,26 @@ public sealed class MultiAccountVaultTests
                 string expectedError = failWhileSaving
                     ? "Signed in, but the encrypted login details could not be saved."
                     : "Synthetic unlock failure after sign-in.";
-                Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                var errorText = Assert.Single(dialog.GetVisualDescendants().OfType<TextBlock>(),
                     text => text.IsEffectivelyVisible && text.Text?.StartsWith(expectedError, StringComparison.Ordinal) == true);
+
+                if (!failWhileSaving)
+                {
+                    var errorScroll = errorText.GetVisualAncestors().OfType<ScrollViewer>().First();
+                    Assert.True(errorScroll.Extent.Height > errorScroll.Viewport.Height);
+                    Assert.True(errorScroll.Bounds.Height <= 104);
+                    errorScroll.ScrollToEnd();
+                    Assert.True(errorScroll.Offset.Y > 0);
+
+                    var cancel = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(),
+                        button => button.Content is TextBlock { Text: "Cancel" });
+                    foreach (var button in new[] { connect, cancel })
+                    {
+                        Assert.True(button.IsEnabled && button.IsEffectivelyVisible);
+                        Assert.True(button.TranslatePoint(new Point(0, button.Bounds.Height), dialog) is { } bottom &&
+                            bottom.Y <= dialog.Bounds.Height);
+                    }
+                }
 
                 if (failWhileSaving)
                     Directory.Delete(credentialTempPath!);
@@ -726,12 +747,22 @@ public sealed class MultiAccountVaultTests
                 DefaultFillPreset = FillPreset.FillAndSubmit
             };
             var injector = new DummyAutoTypeInjector();
-            using var controller = new AppController(CreateTestPlatform(injector), vault, preferences,
+            var restoration = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var windowPlatform = new DummyWindowPlatform { PendingFocus = restoration.Task };
+            using var controller = new AppController(CreateTestPlatform(injector, windowPlatform), vault, preferences,
                 customVaultFactory: null, customDataDirectory: directory.FullName, edition: new AppEdition());
             Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
 
             var target = new CapturedWindowTarget { Context = new WindowContext() };
             var candidate = new RankedCandidate { Entry = Assert.Single(controller.Entries), Tier = MatchTier.Unmatched };
+            var blockedFill = controller.PerformAutoTypeAsync(target, candidate, FillPreset.SmartSequence, false, null, CancellationToken.None);
+            Assert.False(blockedFill.IsCompleted);
+            Assert.Empty(injector.Steps);
+            restoration.SetResult(false);
+            Assert.False(await blockedFill);
+            Assert.Empty(injector.Steps);
+
+            windowPlatform.PendingFocus = null;
             Assert.True(await controller.PerformAutoTypeAsync(target, candidate, FillPreset.SmartSequence, false, null, CancellationToken.None));
             Assert.Equal(new SpecialKey[] { SpecialKey.Tab }, injector.Steps.OfType<KeyAutoTypeStep>().Select(step => step.Key));
             Assert.Equal(new[] { "demo", "pw" }, injector.Steps.OfType<TextAutoTypeStep>().Select(step => step.Value));
@@ -743,9 +774,9 @@ public sealed class MultiAccountVaultTests
         finally { directory.Delete(recursive: true); }
     }
 
-    private static PlatformServices CreateTestPlatform(DummyAutoTypeInjector? injector = null) => new()
+    private static PlatformServices CreateTestPlatform(DummyAutoTypeInjector? injector = null, DummyWindowPlatform? windowPlatform = null) => new()
     {
-        WindowPlatform = new DummyWindowPlatform(),
+        WindowPlatform = windowPlatform ?? new DummyWindowPlatform(),
         AutoTypeInjector = injector ?? new DummyAutoTypeInjector(),
         HotkeyService = new DummyHotkeyService(),
         SessionMonitor = new DummySessionMonitor(),
@@ -859,9 +890,11 @@ public sealed class MultiAccountVaultTests
     private sealed class DummyWindowPlatform : IWindowPlatform
     {
         public DesktopPlatform Platform => DesktopPlatform.Windows;
+        public Task<bool>? PendingFocus { get; set; }
         public CapturedWindowTarget? CaptureForegroundTarget(ISet<nint>? ignoredWindows = null) => null;
         public InspectedWindowInfo? InspectWindowAtCursor(ISet<nint>? ignoredWindows = null) => null;
-        public bool RestoreTargetWindow(CapturedWindowTarget target, nint? pickerWindowHandle) => true;
+        public ValueTask<bool> RestoreTargetWindowAsync(CapturedWindowTarget target, nint? pickerWindowHandle, CancellationToken token) =>
+            PendingFocus is { } pending ? new(pending.WaitAsync(token)) : ValueTask.FromResult(true);
     }
 
     private sealed class DummyAutoTypeInjector : IAutoTypeInjector

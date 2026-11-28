@@ -56,7 +56,7 @@ public interface IWindowPlatform
     DesktopPlatform Platform { get; }
     CapturedWindowTarget? CaptureForegroundTarget(ISet<nint>? ignoredWindows = null);
     InspectedWindowInfo? InspectWindowAtCursor(ISet<nint>? ignoredWindows = null);
-    bool RestoreTargetWindow(CapturedWindowTarget target, nint? pickerWindowHandle);
+    ValueTask<bool> RestoreTargetWindowAsync(CapturedWindowTarget target, nint? pickerWindowHandle, CancellationToken token);
 }
 
 /// <summary>

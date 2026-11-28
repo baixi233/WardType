@@ -1685,7 +1685,7 @@ public sealed class AppController : IDisposable
                 globalDefaultSeq);
 
             ct.ThrowIfCancellationRequested();
-            if (!Platform.WindowPlatform.RestoreTargetWindow(target, pickerHwnd))
+            if (!await Platform.WindowPlatform.RestoreTargetWindowAsync(target, pickerHwnd, ct))
                 throw new AutoTypeException(I18n.Get("vault.could_not_restore_focus_target_window_click_input"));
 
             await Task.Delay(40, ct);

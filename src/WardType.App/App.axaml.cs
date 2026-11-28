@@ -21,6 +21,7 @@ public partial class App : Application
     private TrayIcon? _trayIcon;
     private Action? _languageListener;
     private Action? _activateListener;
+    private Task? _shutdownPreparation;
 
     public override void Initialize()
     {
@@ -43,6 +44,43 @@ public partial class App : Application
 
             _activateListener = () => Dispatcher.UIThread.Post(() => _mainWindow?.ShowFromTray());
             Program.ActivateExistingWindowRequested += _activateListener;
+
+            void OnReopenRequested(object? sender, ActivatedEventArgs e)
+            {
+                if (e.Kind == ActivationKind.Reopen)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_shutdownPreparation == null)
+                            _mainWindow?.ShowFromTray();
+                    });
+                }
+            }
+
+            void OnMacShutdownRequested(object? sender, ShutdownRequestedEventArgs e)
+            {
+                if (e.Cancel) return;
+                if (_shutdownPreparation != null)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+
+                var preparation = _shutdownPreparation = _controller.PrepareForExitAsync();
+                if (preparation.IsCompletedSuccessfully) return;
+
+                // The native quit callback is synchronous. Finish cleanup after it returns.
+                e.Cancel = true;
+                Dispatcher.UIThread.Post(async () => await FinishShutdownAsync(desktop, preparation));
+            }
+
+            var macActivation = OperatingSystem.IsMacOS()
+                ? TryGetFeature(typeof(IActivatableLifetime)) as IActivatableLifetime
+                : null;
+            if (macActivation != null)
+                macActivation.Activated += OnReopenRequested;
+            if (OperatingSystem.IsMacOS())
+                desktop.ShutdownRequested += OnMacShutdownRequested;
 
             EventHandler<Avalonia.Platform.PlatformColorValues>? systemThemeHandler = null;
             if (PlatformSettings != null)
@@ -75,6 +113,9 @@ public partial class App : Application
             desktop.Exit += (_, _) =>
             {
                 AppDomain.CurrentDomain.ProcessExit -= processExitHandler;
+                if (macActivation != null)
+                    macActivation.Activated -= OnReopenRequested;
+                desktop.ShutdownRequested -= OnMacShutdownRequested;
                 if (systemThemeHandler != null && PlatformSettings != null)
                     PlatformSettings.ColorValuesChanged -= systemThemeHandler;
                 if (_activateListener != null)
@@ -117,11 +158,9 @@ public partial class App : Application
         var exitItem = new NativeMenuItem();
         exitItem.Click += async (_, _) =>
         {
-            if (_controller != null)
-                await _controller.PrepareForExitAsync();
-            _mainWindow?.RequestRealExit();
-            _controller?.Dispose();
-            desktop.Shutdown();
+            if (_shutdownPreparation != null) return;
+            var preparation = _shutdownPreparation = _controller?.PrepareForExitAsync() ?? Task.CompletedTask;
+            await FinishShutdownAsync(desktop, preparation);
         };
 
         void SyncTrayHeaders()
@@ -153,6 +192,12 @@ public partial class App : Application
             IsVisible = true
         };
         _trayIcon.Clicked += (_, _) => _mainWindow?.ShowFromTray();
+    }
+
+    private static async Task FinishShutdownAsync(IClassicDesktopStyleApplicationLifetime desktop, Task preparation)
+    {
+        try { await preparation; }
+        finally { desktop.Shutdown(); }
     }
 
     /// <summary>

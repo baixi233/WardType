@@ -255,24 +255,24 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
         };
     }
 
-    public bool RestoreTargetWindow(CapturedWindowTarget target, nint? pickerWindowHandle)
+    public async ValueTask<bool> RestoreTargetWindowAsync(CapturedWindowTarget target, nint? pickerWindowHandle, CancellationToken token)
     {
         if (!OperatingSystem.IsMacOS() || target.ProcessId == 0 || target.WindowHandle == nint.Zero)
             return false;
 
+        token.ThrowIfCancellationRequested();
         int targetPid = (int)target.ProcessId;
-        if (IsFrontmostProcess(target.ProcessId))
-            return IsCapturedWindowFrontmost(target);
-
-        if (!MacOsInterop.ActivateApplication(targetPid))
+        int? frontmostPid = MacOsInterop.GetFrontmostApplication()?.Pid;
+        if (frontmostPid != targetPid &&
+            (frontmostPid != Environment.ProcessId || !MacOsInterop.ActivateApplication(targetPid)))
             return false;
 
-        // Wait briefly for macOS WindowServer to complete focus handoff
-        for (int i = 0; i < 12; i++)
+        // Give AppKit's main run loop time to finish switching the active window.
+        for (int i = 0; i < 20; i++)
         {
             if (IsCapturedWindowFrontmost(target))
                 return true;
-            Thread.Sleep(15);
+            await Task.Delay(20, token);
         }
 
         return IsCapturedWindowFrontmost(target);

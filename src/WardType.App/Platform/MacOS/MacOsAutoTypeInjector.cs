@@ -46,7 +46,7 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
         {
             token.ThrowIfCancellationRequested();
             VerifyFrontmostTarget(target);
-            if (!AreModifiersDown() && !IsKeyDown(MacKeyCodeMapper.KeyReturn))
+            if (!AreModifiersDown() && !IsConfirmKeyDown())
                 break;
             await Task.Delay(20, token);
         }
@@ -55,6 +55,9 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
         {
             throw new AutoTypeException(I18n.Get("macos.modifier_keys_ctrl_option_shift_cmd_are_still"));
         }
+
+        if (IsConfirmKeyDown())
+            throw new AutoTypeException(I18n.Get("auto_type.aborted_on_keyboard_input"));
 
         nint eventSource = MacOsInterop.CGEventSourceCreate(MacOsInterop.kCGEventSourceStatePrivate);
         try
@@ -257,4 +260,7 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
 
     private static bool IsKeyDown(ushort macKeyCode) =>
         MacOsInterop.CGEventSourceKeyState(MacOsInterop.kCGEventSourceStateHIDSystemState, macKeyCode);
+
+    private static bool IsConfirmKeyDown() =>
+        IsKeyDown(MacKeyCodeMapper.KeyReturn) || IsKeyDown(MacKeyCodeMapper.KeyKeypadEnter);
 }

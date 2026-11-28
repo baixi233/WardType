@@ -477,6 +477,11 @@ public sealed class UiHeadlessRenderTests
         Assert.DoesNotContain("product@company.com", diag);
         UiPalette.ApplyTheme("light");
 
+        mainWin.Close();
+        Assert.False(mainWin.IsVisible);
+        mainWin.ShowFromTray();
+        Assert.True(mainWin.IsVisible);
+
         mainWin.RequestRealExit();
         dataDirectory.Delete(recursive: true);
     }

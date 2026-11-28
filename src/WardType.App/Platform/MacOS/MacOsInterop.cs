@@ -54,6 +54,9 @@ internal static class MacOsInterop
     internal static extern nuint SendUIntPtr(nint receiver, nint selector);
 
     [DllImport(LibObjC, EntryPoint = "objc_msgSend")]
+    internal static extern void SendVoid(nint receiver, nint selector, nint arg1);
+
+    [DllImport(LibObjC, EntryPoint = "objc_msgSend")]
     [return: MarshalAs(UnmanagedType.I1)]
     internal static extern bool SendBool(nint receiver, nint selector, nuint arg1);
 
@@ -375,8 +378,13 @@ internal static class MacOsInterop
             nint app = SendIntPtr(appCls, sel_registerName("runningApplicationWithProcessIdentifier:"), pid);
             if (app == nint.Zero) return false;
 
-            // NSApplicationActivateIgnoringOtherApps = 1 << 1
-            return SendBool(app, sel_registerName("activateWithOptions:"), 1u << 1);
+            nint applicationClass = objc_getClass("NSApplication");
+            if (applicationClass == nint.Zero) return false;
+            nint currentApplication = SendIntPtr(applicationClass, sel_registerName("sharedApplication"));
+            if (currentApplication == nint.Zero) return false;
+
+            SendVoid(currentApplication, sel_registerName("yieldActivationToApplication:"), app);
+            return SendBool(app, sel_registerName("activateWithOptions:"), 0);
         }
         finally
         {

@@ -118,19 +118,20 @@ public sealed class Win32WindowPlatform : IWindowPlatform
         };
     }
 
-    public bool RestoreTargetWindow(CapturedWindowTarget target, nint? pickerWindowHandle)
+    public ValueTask<bool> RestoreTargetWindowAsync(CapturedWindowTarget target, nint? pickerWindowHandle, CancellationToken token)
     {
-        if (!OperatingSystem.IsWindows()) return false;
+        token.ThrowIfCancellationRequested();
+        if (!OperatingSystem.IsWindows()) return ValueTask.FromResult(false);
         if (!IsSameWindowProcess(target.WindowHandle, target.ThreadId, target.ProcessId))
-            return false;
+            return ValueTask.FromResult(false);
 
         nint fg = GetForegroundWindow();
-        if (fg == target.WindowHandle) return true;
+        if (fg == target.WindowHandle) return ValueTask.FromResult(true);
 
         if (IsIconic(target.WindowHandle))
             ShowWindow(target.WindowHandle, SW_RESTORE);
 
-        return SetForegroundWindow(target.WindowHandle) || GetForegroundWindow() == target.WindowHandle;
+        return ValueTask.FromResult(SetForegroundWindow(target.WindowHandle) || GetForegroundWindow() == target.WindowHandle);
     }
 
     public static (int Width, int Height, byte[] BgraPixels)? TryExtractExeIconBgra(string? exePath)

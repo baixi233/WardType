@@ -17,6 +17,7 @@ public static class MacKeyCodeMapper
 
     // Frequently used macOS hardware virtual key codes (HIToolbox/Events.h)
     public const ushort KeyReturn = 0x24;
+    public const ushort KeyKeypadEnter = 0x4C;
     public const ushort KeyTab = 0x30;
     public const ushort KeySpace = 0x31;
     public const ushort KeyDelete = 0x33;   // Backspace

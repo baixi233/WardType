@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -42,6 +43,7 @@ public sealed class AccountLoginDialog : Window
     private readonly TextBox _masterPasswordBox;
     private readonly CheckBox _saveEncryptedCheck;
     private readonly TextBlock _errorText;
+    private readonly ScrollViewer _errorScroll;
     private readonly Button _connectBtn;
     private readonly Button _terminalFallbackBtn;
 
@@ -66,10 +68,20 @@ public sealed class AccountLoginDialog : Window
             : I18n.Get("accounts.connect_bitwarden");
         Icon = UiPalette.CreateBrandWindowIcon();
         Width = 560;
+        MaxHeight = 680;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = UiPalette.CanvasBg;
+        Opened += (_, _) =>
+        {
+            if (Screens.ScreenFromWindow(this) is { } screen)
+            {
+                double availableHeight = screen.WorkingArea.Height / screen.Scaling - 24;
+                if (availableHeight > 0)
+                    MaxHeight = Math.Min(MaxHeight, availableHeight);
+            }
+        };
 
         _labelBox = new TextBox
         {
@@ -223,7 +235,15 @@ public sealed class AccountLoginDialog : Window
         {
             Foreground = UiPalette.DangerText,
             FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
+            TextWrapping = TextWrapping.Wrap
+        };
+        _errorScroll = new ScrollViewer
+        {
+            Content = _errorText,
+            MaxHeight = 104,
+            Margin = new Thickness(0, 8, 0, 0),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             IsVisible = false
         };
 
@@ -270,7 +290,7 @@ public sealed class AccountLoginDialog : Window
             _apiKeyFieldsPanel.IsVisible = apiKeyMode;
             _emailFieldsPanel.IsVisible = !apiKeyMode;
             _totpFieldsPanel.IsVisible = !apiKeyMode;
-            _errorText.IsVisible = false;
+            _errorScroll.IsVisible = false;
         }
 
         usBtn.Click += (_, _) =>
@@ -353,10 +373,25 @@ public sealed class AccountLoginDialog : Window
                     }
                 },
                 _totpFieldsPanel,
-                _saveEncryptedCheck,
-                _errorText
+                _saveEncryptedCheck
             }
         });
+
+        var body = new Grid
+        {
+            RowDefinitions = new RowDefinitions("*,Auto"),
+            Children =
+            {
+                new ScrollViewer
+                {
+                    Content = formCard,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+                },
+                _errorScroll
+            }
+        };
+        Grid.SetRow(_errorScroll, 1);
 
         Content = UiControls.WrapImmersiveDialogChrome(
             this,
@@ -364,7 +399,7 @@ public sealed class AccountLoginDialog : Window
                 ? I18n.Get("accounts.add_parallel_bitwarden_vaultwarden_account")
                 : I18n.Get("accounts.connect_bitwarden_vaultwarden"),
             I18n.Get("accounts.login.uses_local_cli"),
-            body: formCard,
+            body: body,
             footer: footerGrid,
             onClose: () => Close(false));
 
@@ -451,7 +486,7 @@ public sealed class AccountLoginDialog : Window
         }
 
         SetBusyState(true);
-        _errorText.IsVisible = false;
+        _errorScroll.IsVisible = false;
         string? latestMsg = null;
         void OnMsg(string m) => latestMsg = m;
         _controller.StatusMessageChanged += OnMsg;
@@ -516,7 +551,8 @@ public sealed class AccountLoginDialog : Window
     private void ShowError(string message)
     {
         _errorText.Text = message;
-        _errorText.IsVisible = true;
+        _errorScroll.IsVisible = true;
+        _errorScroll.ScrollToHome();
     }
 
     private void SetBusyState(bool busy)

@@ -509,12 +509,13 @@ public sealed partial class MainWindow : Window
 
         Closing += (_, e) =>
         {
-            if (!_allowRealClose)
+            if (!_allowRealClose && e.CloseReason is not (WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown))
             {
                 e.Cancel = true;
                 Hide();
             }
         };
+        Closed += (_, _) => DetachAfterClose();
 
         RefreshPrivilegeIndicator();
         SyncQuickThemeRadios();
@@ -558,6 +559,13 @@ public sealed partial class MainWindow : Window
     public void RequestRealExit()
     {
         _allowRealClose = true;
+        _activeQuickAccess?.Close();
+        _activeSensitiveDialog?.Close();
+        Close();
+    }
+
+    private void DetachAfterClose()
+    {
         _appUpdateCts?.Cancel();
         _changelogCts?.Cancel();
         _coreTransferCts?.Cancel();
@@ -569,9 +577,6 @@ public sealed partial class MainWindow : Window
         I18n.LanguageChanged -= OnLanguageChanged;
         _totpTimer.Stop();
         _footerToastTimer.Stop();
-        _activeQuickAccess?.Close();
-        _activeSensitiveDialog?.Close();
-        Close();
     }
 
     public void ShowFromTray()
