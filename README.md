@@ -166,7 +166,7 @@ flowchart LR
 | **Windows** | x86 (32-bit) / Win7 / Win8.1 | — | ❌ No WardType release for these platforms |
 | **macOS** | **Apple Silicon (`arm64`)** | **macOS 15 Sequoia+** | ✅ **Full Native Support** (Self-contained `WardType.app` in a `.dmg`; native NSWorkspace, Accessibility, CGEvent, Carbon Hotkey & `codesign`) |
 | **macOS** | **Intel (`x64`)** | **macOS 15 Sequoia+** | ✅ **Full Native Support** (Self-contained `WardType.app` in a `.dmg` built on GitHub Actions `macos-latest` with ad-hoc signing) |
-| **Linux (X11)** | **x64 (`linux-x64`) & ARM64 (`linux-arm64`)** | Modern distros (glibc 2.35+ / Ubuntu 22.04+) | 🗓️ **Phase 3 Planned** (Native X11 window capture, Drag-to-Detect, XTest Auto-Type, `XGrabKey` hotkeys, D-Bus lock monitoring, plus Wayland `--quick-access` graceful fallback & `AppImage`/`.tar.gz` releases; Core & UI continuously verified on `ubuntu-latest` CI) |
+| **Linux (X11)** | **x64 (`linux-x64`) & ARM64 (`linux-arm64`)** | Modern distros (glibc 2.35+ / Ubuntu 22.04+) | 🗓️ **Phase 3 Planned** (Native X11 window capture, Drag-to-Detect, XTest Auto-Type, `XGrabKey` hotkeys, D-Bus lock monitoring, plus Wayland `--quick-access` graceful fallback & `AppImage`/`.tar.gz` releases) |
 
 ---
 
@@ -242,7 +242,7 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 
 Use the first command's output for `WardTypeProPublicKey` and send the resulting `.lic` from the second command to the requester.
 
-Configure the following under **Settings → Environments → release → Environment variables**. Pushing a `v*` tag builds and publishes a release. Pull requests into `main` run the test matrix. Direct pushes to `main` do not trigger the workflow. Move any existing variables with the same names from repository or organization scope into this environment so those values do not override the release settings or fill in omitted options. If the environment restricts deployment refs, allow `v*` tags.
+Configure the following under **Settings → Environments → release → Environment variables**. Pushing a `v*` tag builds and publishes a release. Pull requests into `main` run the Windows and macOS test matrix. Direct pushes to `main` do not trigger the workflow. Move any existing variables with the same names from repository or organization scope into this environment so those values do not override the release settings or fill in omitted options. If the environment restricts deployment refs, allow `v*` tags.
 
 | Environment variable / secret | Value |
 | --- | --- |

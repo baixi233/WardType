@@ -166,7 +166,7 @@ flowchart LR
 | **Windows** | x86 (32-bit) / Win7 / Win8.1 | — | ❌ 这些平台没有 WardType 发行包 |
 | **macOS** | **Apple Silicon (`arm64`)** | **macOS 15 Sequoia** 及以上 | ✅ **完整原生支持**（`.dmg` 内含独立免运行库的 `WardType.app`；原生 NSWorkspace、辅助功能、CGEvent、Carbon 热键与 `codesign` 校验） |
 | **macOS** | **Intel (`x64`)** | **macOS 15 Sequoia** 及以上 | ✅ **完整原生支持**（`.dmg` 内含独立免运行库的 `WardType.app`，由 GitHub Actions `macos-latest` 构建，使用临时签名（ad-hoc）） |
-| **Linux (X11)** | **x64 (`linux-x64`) & ARM64 (`linux-arm64`)** | 主流现代发行版 (glibc 2.35+ / Ubuntu 22.04+) | 🗓️ **Phase 3 规划中**（原生 X11 窗口捕获、拖动探测、XTest 自动填充、`XGrabKey` 全局热键、D-Bus 锁屏监听，搭配 Wayland `--quick-access` 优雅降级及 `AppImage`/`.tar.gz` 发行包；核心库与共享界面已在 CI `ubuntu-latest` 持续验证） |
+| **Linux (X11)** | **x64 (`linux-x64`) & ARM64 (`linux-arm64`)** | 主流现代发行版 (glibc 2.35+ / Ubuntu 22.04+) | 🗓️ **Phase 3 规划中**（原生 X11 窗口捕获、拖动探测、XTest 自动填充、`XGrabKey` 全局热键、D-Bus 锁屏监听，搭配 Wayland `--quick-access` 优雅降级及 `AppImage`/`.tar.gz` 发行包） |
 
 ---
 
@@ -242,7 +242,7 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 
 第一条命令的输出用于设置 `WardTypeProPublicKey`，第二条命令生成的 `.lic` 交给申请人。
 
-在 **Settings → Environments → release → Environment variables** 配置下列变量。推送 `v*` 标签会构建并发布发行包，向 `main` 提交 Pull Request 会运行跨平台测试，直接推送 `main` 不触发该工作流。如果仓库或组织级已经设置了同名变量，请迁移到该环境，避免旧值覆盖发布配置或填入留空的选项。如果该环境限制发布引用，请放行 `v*` 标签。
+在 **Settings → Environments → release → Environment variables** 配置下列变量。推送 `v*` 标签会构建并发布发行包，向 `main` 提交 Pull Request 会运行 Windows 和 macOS 的测试，直接推送 `main` 不触发该工作流。如果仓库或组织级已经设置了同名变量，请迁移到该环境，避免旧值覆盖发布配置或填入留空的选项。如果该环境限制发布引用，请放行 `v*` 标签。
 
 | 环境变量 / Secret | 填写内容 |
 | --- | --- |

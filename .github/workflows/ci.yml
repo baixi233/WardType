@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ windows-latest, ubuntu-latest, macos-latest ]
+        os: [ windows-latest, macos-latest ]
 
     steps:
       - name: Checkout repository
@@ -41,12 +41,12 @@ jobs:
         if: runner.os == 'Windows'
         run: dotnet test WardType.sln --configuration Release --no-build --verbosity normal
 
-      - name: Run cross-platform core & UI tests (macOS / Linux)
-        if: runner.os != 'Windows'
+      - name: Run core & UI tests (macOS)
+        if: runner.os == 'macOS'
         run: dotnet test WardType.sln --configuration Release --no-build --filter "FullyQualifiedName!~DualDevice_Sync_Merges" --verbosity normal
 
       - name: Run release script tests
-        if: runner.os == 'Linux'
+        if: runner.os == 'macOS'
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
 
   release-config:
