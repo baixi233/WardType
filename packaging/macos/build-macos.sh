@@ -78,6 +78,7 @@ if [[ -z "${VERSION}" ]]; then
   VERSION="${VERSION:-1.0.0}"
 fi
 CLEAN_VERSION="${VERSION#v}"
+BUNDLE_VERSION="${CLEAN_VERSION%%[-+]*}"
 
 echo "==> Building WardType v${CLEAN_VERSION} for ${RUNTIME} (SelfContained=${SELF_CONTAINED})"
 
@@ -137,7 +138,7 @@ if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1 && [[ 
 fi
 
 # Populate Info.plist
-sed "s/__VERSION__/${CLEAN_VERSION}/g" "${SCRIPT_DIR}/Info.plist.template" > "${CONTENTS_DIR}/Info.plist"
+sed "s/__VERSION__/${BUNDLE_VERSION}/g" "${SCRIPT_DIR}/Info.plist.template" > "${CONTENTS_DIR}/Info.plist"
 
 # Code sign bundle (uses Developer ID if MACOS_SIGN_IDENTITY is provided, otherwise ad-hoc signs for Apple Silicon)
 if command -v codesign >/dev/null 2>&1; then
