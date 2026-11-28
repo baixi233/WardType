@@ -58,7 +58,6 @@ jobs:
       release_date: ${{ steps.release_date.outputs.value }}
       update_repository: ${{ steps.sources.outputs.update_repository }}
       pro_request_url: ${{ steps.sources.outputs.pro_request_url }}
-      pro_public_key: ${{ steps.sources.outputs.pro_public_key }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -73,7 +72,6 @@ jobs:
         env:
           UPDATE_REPOSITORY: ${{ vars.WARDTYPE_UPDATE_REPOSITORY }}
           PRO_REQUEST_URL: ${{ vars.WARDTYPE_PRO_REQUEST_URL }}
-          PRO_PUBLIC_KEY: ${{ vars.WARDTYPE_PRO_PUBLIC_KEY }}
         run: |
           set -euo pipefail
           export LC_ALL=C
@@ -95,9 +93,6 @@ jobs:
           }
           write_output update_repository "$UPDATE_REPOSITORY"
           write_output pro_request_url "$PRO_REQUEST_URL"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            write_output pro_public_key "$PRO_PUBLIC_KEY"
-          fi
       - name: Fix release date to the Git tag
         id: release_date
         if: startsWith(github.ref, 'refs/tags/v')
@@ -112,7 +107,7 @@ jobs:
       - name: Validate embedded Pro verification metadata
         if: startsWith(github.ref, 'refs/tags/v')
         env:
-          WardTypeProPublicKey: ${{ steps.sources.outputs.pro_public_key }}
+          WardTypeProPublicKey: ${{ secrets.WARDTYPE_PRO_PUBLIC_KEY }}
         run: dotnet run --project src/WardType.Pro/Issuer --configuration Release -- validate-build
 
   package-windows:
@@ -120,9 +115,11 @@ jobs:
     needs: [ test-core, release-config ]
     runs-on: windows-latest
     if: github.event_name == 'push'
+    environment:
+      name: release
+      deployment: false
     env:
       WardTypeUpdateRepository: ${{ needs.release-config.outputs.update_repository }}
-      WardTypeProPublicKey: ${{ needs.release-config.outputs.pro_public_key }}
       WardTypeReleaseDateUtc: ${{ needs.release-config.outputs.release_date }}
       WardTypeProRequestUrl: ${{ needs.release-config.outputs.pro_request_url }}
 
@@ -136,6 +133,8 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Publish Portable & Standalone Packages (win-x64 & win-arm64) + Checksums
+        env:
+          WardTypeProPublicKey: ${{ secrets.WARDTYPE_PRO_PUBLIC_KEY }}
         shell: pwsh
         run: |
           $fallbackVer = '1.0.0'
@@ -179,9 +178,11 @@ jobs:
     needs: [ test-core, release-config ]
     runs-on: macos-latest
     if: github.event_name == 'push'
+    environment:
+      name: release
+      deployment: false
     env:
       WardTypeUpdateRepository: ${{ needs.release-config.outputs.update_repository }}
-      WardTypeProPublicKey: ${{ needs.release-config.outputs.pro_public_key }}
       WardTypeReleaseDateUtc: ${{ needs.release-config.outputs.release_date }}
       WardTypeProRequestUrl: ${{ needs.release-config.outputs.pro_request_url }}
 
@@ -195,6 +196,8 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Build macOS .app Bundles and DMGs (osx-arm64 & osx-x64)
+        env:
+          WardTypeProPublicKey: ${{ secrets.WARDTYPE_PRO_PUBLIC_KEY }}
         shell: bash
         run: |
           set -euo pipefail

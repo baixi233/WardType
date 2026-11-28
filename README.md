@@ -242,12 +242,12 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 
 Use the first command's output for `WardTypeProPublicKey` and send the resulting `.lic` from the second command to the requester.
 
-Configure the following under **Settings → Environments → release → Environment variables**. Pushing a `v*` tag builds and publishes a release. Pull requests into `main` run the Windows and macOS test matrix. Direct pushes to `main` do not trigger the workflow. Move any existing variables with the same names from repository or organization scope into this environment so those values do not override the release settings or fill in omitted options. If the environment restricts deployment refs, allow `v*` tags.
+Configure the following under **Settings → Environments → release**. Use **Environment variables** and **Environment secrets** as marked below. Pushing a `v*` tag builds and publishes a release. Pull requests into `main` run the Windows and macOS test matrix. Direct pushes to `main` do not trigger the workflow. Move any existing variables with the same names from repository or organization scope into this environment so those values do not override the release settings or fill in omitted options. If the environment restricts deployment refs, allow `v*` tags.
 
 | Environment variable / secret | Value |
 | --- | --- |
 | `WARDTYPE_UPDATE_REPOSITORY` | WardType GitHub repository, for example `your-org/wardtype-releases`. Required for tag releases. |
-| `WARDTYPE_PRO_PUBLIC_KEY` | Base64 P-256 public key from the issuer. Required for tag releases. |
+| `WARDTYPE_PRO_PUBLIC_KEY` *(Environment secret)* | Base64 P-256 public key from the issuer. Required for tag releases. |
 | `WARDTYPE_PRO_REQUEST_URL` | Optional HTTPS activation request page. The app also uses the same site's `/locales` page for language pack downloads. Leaving it blank hides both links. |
 | `GEMINI_CHANGELOG_MODELS` | Optional comma-separated Gemini model fallback order for release notes. Defaults to `gemini-4-hydrogen,gemini-3.8-flash`. |
 | `GEMINI_API_KEY` *(Environment secret)* | Optional Google AI Studio API key for bilingual release notes. Tag releases try `GEMINI_CHANGELOG_MODELS`, then fall back to Conventional Commits when Gemini is unavailable. |

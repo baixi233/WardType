@@ -242,12 +242,12 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 
 第一条命令的输出用于设置 `WardTypeProPublicKey`，第二条命令生成的 `.lic` 交给申请人。
 
-在 **Settings → Environments → release → Environment variables** 配置下列变量。推送 `v*` 标签会构建并发布发行包，向 `main` 提交 Pull Request 会运行 Windows 和 macOS 的测试，直接推送 `main` 不触发该工作流。如果仓库或组织级已经设置了同名变量，请迁移到该环境，避免旧值覆盖发布配置或填入留空的选项。如果该环境限制发布引用，请放行 `v*` 标签。
+在 **Settings → Environments → release** 按下表配置 **Environment variables** 和 **Environment secrets**。推送 `v*` 标签会构建并发布发行包，向 `main` 提交 Pull Request 会运行 Windows 和 macOS 的测试，直接推送 `main` 不触发该工作流。如果仓库或组织级已经设置了同名变量，请迁移到该环境，避免旧值覆盖发布配置或填入留空的选项。如果该环境限制发布引用，请放行 `v*` 标签。
 
 | 环境变量 / Secret | 填写内容 |
 | --- | --- |
 | `WARDTYPE_UPDATE_REPOSITORY` | WardType 的 GitHub 仓库，例如 `your-org/wardtype-releases`。标签发行必填。 |
-| `WARDTYPE_PRO_PUBLIC_KEY` | 发卡端生成的 Base64 P-256 公钥。标签发行必填。 |
+| `WARDTYPE_PRO_PUBLIC_KEY` *（Environment secret）* | 发卡端生成的 Base64 P-256 公钥。标签发行必填。 |
 | `WARDTYPE_PRO_REQUEST_URL` | 获取激活码的 HTTPS 页面，可选。应用也会用同一站点的 `/locales` 页面提供语言包下载。留空时隐藏两个链接。 |
 | `GEMINI_CHANGELOG_MODELS` | 可选，逗号分隔的 Gemini 更新日志模型降级顺序，默认 `gemini-4-hydrogen,gemini-3.8-flash`。 |
 | `GEMINI_API_KEY` *（Environment secret）* | 可选 Google AI Studio API Key，用于生成中英双语更新日志。标签发行依次尝试 `GEMINI_CHANGELOG_MODELS`，Gemini 不可用时回退到 Conventional Commits 分类日志。 |
