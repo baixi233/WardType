@@ -13,7 +13,7 @@ internal class AppEdition
     internal virtual bool IsProActive => false;
     internal virtual bool HasProActivationPage => false;
     internal virtual string LicenseLabel => I18n.S("仅限个人使用", "Personal Use", "僅限個人使用", "個人利用");
-    internal virtual Control? BuildLicenseCard(AppController controller) => null;
+    internal virtual Expander? BuildLicenseCard(AppController controller) => null;
     internal virtual bool IsOutsideUpdatePeriod(DateOnly? releaseDate) => false;
 
     internal static string ProRequired => I18n.S(

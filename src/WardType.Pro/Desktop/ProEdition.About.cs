@@ -12,10 +12,10 @@ namespace WardType.App.Services;
 
 internal sealed partial class ProEdition
 {
-    private Control CreateLicenseCard(AppController controller)
+    private Expander CreateLicenseCard(AppController controller)
     {
         bool activationAvailable = _licenses.Current.Status != LicenseStatus.Unconfigured;
-        var state = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var state = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false };
         var key = new TextBox
         {
@@ -29,16 +29,24 @@ internal sealed partial class ProEdition
         import.Margin = new Thickness(0, 2, 0, 2);
         var deactivate = UiControls.ActionButton(
             I18n.S("退出本机激活", "Deactivate on This Device", "取消本機啟用", "この端末で無効化"), borderless: true);
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
-        header.Children.Add(new TextBlock
+        var detailsHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
+        detailsHeader.Children.Add(state);
+        Grid.SetColumn(deactivate, 2);
+        detailsHeader.Children.Add(deactivate);
+
+        var headline = new TextBlock
         {
-            Text = "WardType Pro",
             FontSize = 15,
             FontWeight = FontWeight.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
-        });
-        Grid.SetColumn(deactivate, 2);
-        header.Children.Add(deactivate);
+        };
+        var licenseAction = new TextBlock
+        {
+            Foreground = UiPalette.Accent,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        headline.Margin = new Thickness(0, 0, 12, 0);
+        var licenseHeader = new WrapPanel { Children = { headline, licenseAction } };
 
         var licenseRequest = BuildLicenseRequest(message, activationAvailable);
         var activationForm = new Expander
@@ -65,6 +73,12 @@ internal sealed partial class ProEdition
                 activationForm.IsExpanded = !isActive;
                 wasActive = isActive;
             }
+            headline.Text = isActive
+                ? I18n.S("WardType Pro · 已激活", "WardType Pro · Active", "WardType Pro · 已啟用", "WardType Pro · 有効")
+                : "WardType Pro · Free";
+            licenseAction.Text = activationAvailable && !isActive
+                ? I18n.S("激活 Pro", "Activate Pro", "啟用 Pro", "Pro を有効化")
+                : I18n.S("管理授权", "Manage License", "管理授權", "ライセンスを管理");
             state.Text = Describe(current);
             if (current.UpdatesUntil is { } updatesUntil)
             {
@@ -129,17 +143,22 @@ internal sealed partial class ProEdition
         deactivate.Click += async (_, _) => await ChangeAsync(_licenses.Deactivate, LicenseStatus.Inactive);
         Refresh();
 
-        return UiControls.Card(new StackPanel
+        return new Expander
         {
-            Spacing = 10,
-            Children =
+            Header = licenseHeader,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = new StackPanel
             {
-                header,
-                state,
-                activationAvailable ? activationForm : licenseRequest,
-                message
+                Spacing = 10,
+                Children =
+                {
+                    detailsHeader,
+                    activationAvailable ? activationForm : licenseRequest,
+                    message
+                }
             }
-        });
+        };
     }
 
     private static Control BuildLicenseRequest(TextBlock message, bool activationAvailable)

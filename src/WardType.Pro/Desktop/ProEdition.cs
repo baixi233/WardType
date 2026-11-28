@@ -98,5 +98,5 @@ internal sealed partial class ProEdition : AppEdition
         }
     }
 
-    internal override Control BuildLicenseCard(AppController controller) => CreateLicenseCard(controller);
+    internal override Expander BuildLicenseCard(AppController controller) => CreateLicenseCard(controller);
 }

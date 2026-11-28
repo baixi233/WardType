@@ -110,7 +110,7 @@ public sealed class UiHeadlessRenderTests
         Assert.NotNull(frame);
         Assert.True(frame!.PixelSize.Width >= 1000);
 
-        mainWin.SwitchPage(3);
+        mainWin.SwitchPage(1);
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(OperatingSystem.IsWindows(), mainWin.GetVisualDescendants().OfType<TextBlock>()
             .Any(text => text.IsEffectivelyVisible && text.Text == "保管库极速模式"));
@@ -118,6 +118,13 @@ public sealed class UiHeadlessRenderTests
             .OfType<Button>(), button => button.IsEffectivelyVisible &&
                 button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == label));
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        Click(ButtonWithLabel(mainWin, "前往加速设置"));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(mainWin.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.IsEffectivelyVisible && text.Text == "网络与维护");
+        Assert.DoesNotContain(mainWin.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.IsEffectivelyVisible && text.Text == "保管库极速模式");
 
         var addAccount = ButtonWithLabel(mainWin, "添加并行账号…");
         Click(addAccount);
@@ -131,6 +138,13 @@ public sealed class UiHeadlessRenderTests
 
         if (controller.Edition.HasProActivationPage)
         {
+            mainWin.SwitchPage(4);
+            Dispatcher.UIThread.RunJobs();
+            Assert.DoesNotContain(mainWin.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text == "本机机器码");
+            mainWin.SwitchPage(3);
+            Dispatcher.UIThread.RunJobs();
+
             Click(addAccount);
             Dispatcher.UIThread.RunJobs();
             prompt = Assert.Single(mainWin.OwnedWindows.OfType<Window>());

@@ -39,6 +39,7 @@ public sealed partial class MainWindow
     private string? _changelogError;
     private CancellationTokenSource? _appUpdateCts;
     private string? _updateCheckError;
+    private Expander? _aboutLicenseExpander;
 
     private ScrollViewer BuildAboutPage()
     {
@@ -134,25 +135,10 @@ public sealed partial class MainWindow
         issuesBtn.Margin = new Thickness(0, 0, 8, 6);
         issuesBtn.Click += (_, _) => OpenExternalUrl(AppUpdateManager.IssuesPageUrl);
 
-        var openDataDirBtn = UiControls.ActionButton(I18n.S("打开数据目录", "Open Data Folder"));
-        openDataDirBtn.Margin = new Thickness(0, 0, 8, 6);
-        openDataDirBtn.Click += (_, _) => OpenLocalFolder(Preferences.DataDirectory);
-
-        var copyDiagBtn = UiControls.ActionButton(I18n.S("复制脱敏诊断报告", "Copy Diagnostics"), UiIcons.Copy);
-        copyDiagBtn.Margin = new Thickness(0, 0, 8, 6);
-        copyDiagBtn.Click += async (_, _) =>
+        var supportLinks = new WrapPanel
         {
-            if (Clipboard != null)
-            {
-                await Clipboard.SetTextAsync(_controller.BuildRedactedDiagnosticReport());
-                ShowTransientFooterNotice(I18n.S("已复制脱敏诊断报告到剪贴板（不含任何密码、邮箱或网址）。", "Redacted diagnostic report copied to clipboard (no secrets, emails, or URLs)."));
-            }
-        };
-
-        var quickLinksWrap = new WrapPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Children = { _checkUpdateBtn, repoBtn, issuesBtn, openDataDirBtn, copyDiagBtn }
+            IsVisible = AppUpdateManager.RepositoryUrl != null,
+            Children = { repoBtn, issuesBtn }
         };
 
         _autoCheckUpdatesToggle = new ToggleSwitch { IsEnabled = AppUpdateManager.RepositoryUrl != null };
@@ -166,34 +152,7 @@ public sealed partial class MainWindow
                 : I18n.S("已关闭自动检查更新，仅在手动点击时检查。", "Disabled automatic update checks (manual check only)."));
         };
 
-        string displayDataDir = Preferences.DataDirectory.StartsWith(Preferences.AppDirectory, StringComparison.OrdinalIgnoreCase)
-            ? $".{Path.DirectorySeparatorChar}{Preferences.DataFolderName}"
-            : Preferences.DataDirectory;
-        var dataDirText = new TextBlock
-        {
-            Text = I18n.Format("便携数据目录：{0}", "Portable Data Directory: {0}", displayDataDir),
-            FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
-            FontSize = 11.5,
-            Foreground = UiPalette.InkMuted,
-            TextWrapping = TextWrapping.Wrap
-        };
-        ToolTip.SetTip(dataDirText, Preferences.DataDirectory);
-
-        var brandCard = UiControls.Card(new StackPanel
-        {
-            Spacing = 14,
-            Children =
-            {
-                brandHeader,
-                quickLinksWrap,
-                new Border { Height = 1, Background = UiPalette.BorderSubtle },
-                UiControls.SettingToggleRow(
-                    I18n.S("启动时静默检查更新", "Check for Updates Silently on Startup"),
-                    I18n.S("每 24 小时最多直连 GitHub 查询一次公开发行记录，发现新版时在侧栏提示", "Checks official GitHub releases at most once every 24 hours and shows new versions in the sidebar"),
-                    _autoCheckUpdatesToggle),
-                dataDirText
-            }
-        });
+        var brandCard = UiControls.Card(brandHeader);
 
         // 2. Software Update & Safe Download Card
         _aboutUpdateStatusTitle = new TextBlock
@@ -245,7 +204,7 @@ public sealed partial class MainWindow
         var updateActionWrap = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
-            Children = { _downloadUpdateBtn, _openReleasePageBtn }
+            Children = { _checkUpdateBtn, _downloadUpdateBtn, _openReleasePageBtn }
         };
 
         var updateProgressGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
@@ -281,18 +240,16 @@ public sealed partial class MainWindow
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = I18n.S("软件更新（SHA-256 完整性校验）", "Software Update (SHA-256 Verified)"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                new TextBlock
-                {
-                    Text = I18n.S(
-                        "直接从 GitHub 获取发行信息和 SHA-256 摘要。镜像可加速安装包下载，安装前始终核对官方摘要。",
-                        "Release information and SHA-256 checksums come directly from GitHub. Mirrors can speed up package downloads, which are always checked against the official checksum."),
-                    FontSize = 12,
-                    Foreground = UiPalette.InkMuted,
-                    TextWrapping = TextWrapping.Wrap
-                },
-                aboutMirrorStrip,
-                _aboutUpdateBanner
+                new TextBlock { Text = I18n.S("软件更新", "Software Update", "軟體更新", "ソフトウェア更新"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                _aboutUpdateBanner,
+                UiControls.SettingToggleRow(
+                    I18n.S("启动时检查更新", "Check for Updates on Startup", "啟動時檢查更新", "起動時に更新を確認"),
+                    I18n.S("每 24 小时最多检查一次，发现新版时在侧栏提示。",
+                        "Checks at most once every 24 hours and shows new versions in the sidebar.",
+                        "每 24 小時最多檢查一次，發現新版時在側欄提示。",
+                        "24 時間に一度まで確認し、新しいバージョンがある場合はサイドバーに表示します。"),
+                    _autoCheckUpdatesToggle),
+                aboutMirrorStrip
             }
         });
 
@@ -359,6 +316,8 @@ public sealed partial class MainWindow
             }
         });
 
+        var supportCard = BuildSectionCard(I18n.S("支持与许可", "Support & Licenses", "支援與授權", "サポートとライセンス"),
+            supportLinks, BuildThirdPartyLicenseLinks());
         var content = new StackPanel
         {
             MaxWidth = 840,
@@ -367,36 +326,22 @@ public sealed partial class MainWindow
             Spacing = 18,
             Children =
             {
-                new StackPanel
-                {
-                    Spacing = 3,
-                    Children =
-                    {
-                        new TextBlock { Text = I18n.S("关于与更新", "About & Updates"), FontSize = 22, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                        new TextBlock
-                        {
-                            Text = I18n.S(
-                                "查看当前版本信息、检查并安全安装 WardType 新版本，以及浏览各版本更新日志。",
-                                "Inspect build details, verify and install WardType updates securely, and browse release notes."),
-                            FontSize = 13,
-                            Foreground = UiPalette.InkMuted
-                        }
-                    }
-                },
+                new TextBlock { Text = I18n.S("关于与更新", "About & Updates"), FontSize = 22, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 brandCard,
                 updateCard,
-                BuildThirdPartyLicenseCard(),
-                changelogCard
+                changelogCard,
+                supportCard
             }
         };
 
-        if (_controller.Edition.BuildLicenseCard(_controller) is { } licenseCard)
-            content.Children.Insert(2, licenseCard);
+        _aboutLicenseExpander = _controller.Edition.BuildLicenseCard(_controller);
+        if (_aboutLicenseExpander != null)
+            content.Children.Insert(2, UiControls.Card(_aboutLicenseExpander, padding: new Thickness(12)));
         viewer.Content = content;
         RefreshAboutPage();
     }
 
-    private Border BuildThirdPartyLicenseCard()
+    private Expander BuildThirdPartyLicenseLinks()
     {
         (string Name, string Url)[] licenses =
         [
@@ -422,13 +367,13 @@ public sealed partial class MainWindow
             links.Children.Add(link);
         }
 
-        return UiControls.Card(new Expander
+        return new Expander
         {
             Header = I18n.S("第三方许可", "Third-Party Licenses", "第三方授權", "サードパーティライセンス"),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Content = links
-        });
+        };
     }
 
     private void RefreshAboutPage()

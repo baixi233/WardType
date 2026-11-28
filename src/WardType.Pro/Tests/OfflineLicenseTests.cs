@@ -54,6 +54,9 @@ public sealed class OfflineLicenseTests
             window.Show();
             try
             {
+                Assert.False(card.IsExpanded);
+                card.IsExpanded = true;
+                Dispatcher.UIThread.RunJobs();
                 var form = Assert.Single(card.GetLogicalDescendants().OfType<Expander>());
                 var key = Assert.Single(card.GetLogicalDescendants().OfType<TextBox>(), box => box.PasswordChar == '●');
                 Button FindButton(string label) => Assert.Single(card.GetLogicalDescendants().OfType<Button>(),

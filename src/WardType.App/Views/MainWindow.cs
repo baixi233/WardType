@@ -80,7 +80,6 @@ public sealed partial class MainWindow : Window
     private readonly TextBlock _footerStatusText;
     private readonly DispatcherTimer _footerToastTimer;
     private string _steadyFooterStatus = string.Empty;
-    private bool _isSavingServerUrl;
 
     // Vault Master-Detail Controls
     private TextBlock _vaultMasterHeaderTitle = null!;
@@ -152,7 +151,6 @@ public sealed partial class MainWindow : Window
     private StackPanel _settingsAccountsListPanel = null!;
     private Button _addAccountBtn = null!;
     private Button _connectFirstAccountBtn = null!;
-    private StackPanel _singleServerUrlSection = null!;
     private ComboBox _autoLockCombo = null!;
     private ComboBox _autoSyncCombo = null!;
     private NumericUpDown _tabDelayInput = null!;
@@ -164,7 +162,6 @@ public sealed partial class MainWindow : Window
     private ToggleSwitch _autoSubmitCheck = null!;
     private ToggleSwitch _copyTotpAfterFillCheck = null!;
     private ToggleSwitch _privateCliPipeCheck = null!;
-    private TextBox _serverUrlBox = null!;
     private TextBox _mirrorUrlBox = null!;
     private Button _resetAppBtn = null!;
 
@@ -2094,6 +2091,21 @@ public sealed partial class MainWindow : Window
         switchGrid.Children.Add(_installedCoresCombo);
         switchGrid.Children.Add(_switchCoreBtn);
 
+        _privateCliPipeCheck = new ToggleSwitch();
+        _privateCliPipeCheck.IsCheckedChanged += (_, _) =>
+        {
+            if (!_suppressThemeSelectionEvent)
+                _controller.SetPrivateCliMode(_privateCliPipeCheck.IsChecked == true);
+        };
+        var fastModeRow = UiControls.SettingToggleRow(
+            I18n.S("保管库极速模式", "Vault Fast Mode", "保管庫極速模式", "保管庫の高速モード"),
+            I18n.S("用专用管道复用 Bitwarden CLI。不支持时按次调用。",
+                "Reuse Bitwarden CLI over a private pipe. Fall back to individual commands when unavailable.",
+                "使用專用管道重複使用 Bitwarden CLI。不支援時按次呼叫。",
+                "専用パイプで Bitwarden CLI を再利用します。利用できない場合はコマンドごとに実行します。"),
+            _privateCliPipeCheck);
+        fastModeRow.IsVisible = OperatingSystem.IsWindows();
+
         var installedCard = UiControls.Card(new StackPanel
         {
             Spacing = 12,
@@ -2110,12 +2122,12 @@ public sealed partial class MainWindow : Window
                 },
                 _coreSelectionError,
                 UiControls.SectionLabel(I18n.S("本机已下载管理的核心版本", "Managed Local CLI Versions")),
-                switchGrid
+                switchGrid,
+                fastModeRow
             }
         });
         Grid.SetColumn((Control)((Grid)((StackPanel)installedCard.Child!).Children[0]).Children[1], 1);
 
-        // GitHub Download & Mirror Channel Strip (managed globally in Settings or via quick modal)
         var coreMirrorStrip = BuildGitHubMirrorChannelStrip(out _coreMirrorStatusText);
 
         _remoteReleasesCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 36 };
@@ -2882,13 +2894,9 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        var langRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto,8,Auto") };
-        Grid.SetColumn(_languageCombo, 0);
-        Grid.SetColumn(reloadLangBtn, 2);
-        Grid.SetColumn(openLocalesDirBtn, 4);
-        langRow.Children.Add(_languageCombo);
-        langRow.Children.Add(reloadLangBtn);
-        langRow.Children.Add(openLocalesDirBtn);
+        reloadLangBtn.Margin = new Thickness(0, 0, 8, 6);
+        openLocalesDirBtn.Margin = new Thickness(0, 0, 0, 6);
+        var languagePackActions = new WrapPanel { Children = { reloadLangBtn, openLocalesDirBtn } };
 
         var startupRow = UiControls.SettingToggleRow(
             I18n.S("开机自动启动", "Launch at Windows Startup"),
@@ -2896,15 +2904,16 @@ public sealed partial class MainWindow : Window
             _autoStartCheck);
         startupRow.IsVisible = StartupAndElevationService.IsSupported;
 
-        var themeRow = new StackPanel
+        var appearanceRow = new Grid
         {
-            Spacing = 12,
+            ColumnDefinitions = new ColumnDefinitions("*,12,*"),
             Children =
             {
-                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("界面主题 (Dark / Light)", "Appearance Theme (Dark / Light)")), _themeCombo } },
-                startupRow
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("界面语言", "Interface Language", "介面語言", "表示言語")), _languageCombo } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("界面主题", "Theme", "介面主題", "テーマ")), _themeCombo } }
             }
         };
+        Grid.SetColumn(appearanceRow.Children[1], 2);
 
         var guideHeaderGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         guideHeaderGrid.Children.Add(new TextBlock
@@ -2971,30 +2980,19 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        var languageCard = UiControls.Card(new StackPanel
+        var languageCard = BuildSectionCard(
+            I18n.S("常规", "General", "一般", "一般"),
+            appearanceRow,
+            startupRow,
+            new Expander
         {
-            Spacing = 10,
-            Children =
+            Header = I18n.S("自定义语言包", "Custom Language Packs", "自訂語言套件", "カスタム言語パック"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = new StackPanel
             {
-                new TextBlock
-                {
-                    Text = I18n.S("界面语言与单语言包扩展 (i18n)", "Interface Language & Single-Language Packs (i18n)"),
-                    FontSize = 15,
-                    FontWeight = FontWeight.Bold,
-                    Foreground = UiPalette.InkPrimary
-                },
-                new TextBlock
-                {
-                    Text = I18n.S(
-                        "默认自动跟随系统语言。支持将独立的单语言 JSON 包放入 WardTypeData/locales/ 目录扩展更多语言。",
-                        "Defaults to your OS language. Drop standalone single-language JSON files into the WardTypeData/locales/ folder to add or customize languages."),
-                    FontSize = 12,
-                    Foreground = UiPalette.InkMuted,
-                    TextWrapping = TextWrapping.Wrap
-                },
-                langRow,
-                themeRow,
-                languageGuideBox
+                Spacing = 8,
+                Children = { languagePackActions, languageGuideBox }
             }
         });
 
@@ -3111,7 +3109,7 @@ public sealed partial class MainWindow : Window
         var accountsHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
         accountsHeader.Children.Add(new TextBlock
         {
-            Text = I18n.S("账号凭据、快捷解锁与安全防护", "Account Credentials, Quick Unlock & Security"),
+            Text = I18n.S("账号", "Accounts", "帳號", "アカウント"),
             FontSize = 15,
             FontWeight = FontWeight.Bold,
             Foreground = UiPalette.InkPrimary,
@@ -3123,16 +3121,14 @@ public sealed partial class MainWindow : Window
 
         var lockGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("1.35*,12,1*,12,0.7*"),
+            ColumnDefinitions = new ColumnDefinitions("*,12,*"),
             Children =
             {
                 new StackPanel { Children = { UiControls.SectionLabel(I18n.S("自动锁定策略", "Auto-Lock Policy")), _autoLockCombo } },
-                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("后台定时自动同步 · Pro", "Background Auto-Sync · Pro", "背景定時自動同步 · Pro", "バックグラウンド自動同期 · Pro")), _autoSyncCombo } },
                 new StackPanel { Children = { UiControls.SectionLabel(I18n.S("剪贴板密码自动清空（秒）", "Clear Clipboard After (seconds)")), _clipboardTtlInput } }
             }
         };
-        Grid.SetColumn((Control)lockGrid.Children[1], 2);
-        Grid.SetColumn((Control)lockGrid.Children[2], 4);
+        Grid.SetColumn(lockGrid.Children[1], 2);
 
         static Grid BuildSettingActionRow(TextBlock statusLabel, params Control[] actionButtons)
         {
@@ -3161,18 +3157,31 @@ public sealed partial class MainWindow : Window
             return row;
         }
 
-        var securityCard = UiControls.Card(new StackPanel
+        var backgroundSync = new StackPanel
         {
-            Spacing = 12,
+            Spacing = 4,
             Children =
             {
-                accountsHeader,
-                _settingsAccountsListPanel,
-                new Border { Height = 1, Background = UiPalette.BorderSubtle },
-                BuildSettingActionRow(_pinStatusLabel, _setPinBtn, _clearPinBtn),
-                lockGrid
+                UiControls.SectionLabel(I18n.S("后台定时自动同步 · Pro", "Background Auto-Sync · Pro", "背景定時自動同步 · Pro", "バックグラウンド自動同期 · Pro")),
+                _autoSyncCombo,
+                new TextBlock
+                {
+                    Text = I18n.S("应用于所有已解锁的账号。", "Applies to all unlocked accounts.", "套用至所有已解鎖的帳號。", "ロック解除中のすべてのアカウントに適用されます。"),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = UiPalette.InkMuted
+                }
             }
+        };
+        var accountsCard = UiControls.Card(new StackPanel
+        {
+            Spacing = 12,
+            Children = { accountsHeader, _settingsAccountsListPanel, backgroundSync }
         });
+        var securityCard = BuildSectionCard(
+            I18n.S("安全与解锁", "Security & Unlock", "安全與解鎖", "セキュリティとロック解除"),
+            BuildSettingActionRow(_pinStatusLabel, _setPinBtn, _clearPinBtn),
+            lockGrid);
 
         // 3. Auto-Type & Server Card
         _tabDelayInput = new NumericUpDown { Minimum = 50, Maximum = 3000, Increment = 20, Width = 150, HorizontalAlignment = HorizontalAlignment.Left, FormatString = "0" };
@@ -3254,13 +3263,6 @@ public sealed partial class MainWindow : Window
                 ? I18n.S("已开启：自动填充后接力复制 2FA 验证码 (TOTP)。", "Enabled: Copy 2FA TOTP code automatically after autofill.")
                 : I18n.S("已关闭：自动填充后不再自动复制 2FA 验证码。", "Disabled: Do not copy 2FA TOTP code after autofill."));
         };
-        _privateCliPipeCheck = new ToggleSwitch();
-        _privateCliPipeCheck.IsCheckedChanged += (_, _) =>
-        {
-            if (!_suppressThemeSelectionEvent)
-                _controller.SetPrivateCliMode(_privateCliPipeCheck.IsChecked == true);
-        };
-        _serverUrlBox = new TextBox { Watermark = "https://vault.bitwarden.com", Height = 36, CornerRadius = new CornerRadius(8) };
         _mirrorUrlBox = new TextBox
         {
             Watermark = I18n.S(
@@ -3376,77 +3378,15 @@ public sealed partial class MainWindow : Window
 
         elevateSelfBtn.Margin = new Thickness(0, 0, 8, 6);
         macAccessibilityBtn.Margin = new Thickness(0, 0, 8, 6);
+        var permissionActions = new WrapPanel { Children = { elevateSelfBtn, macAccessibilityBtn } };
+        permissionActions.IsVisible = elevateSelfBtn.IsVisible || macAccessibilityBtn.IsVisible;
+
+        var openDataFolderBtn = UiControls.ActionButton(I18n.S("打开数据目录", "Open Data Folder", "開啟資料目錄", "データフォルダーを開く"));
+        openDataFolderBtn.Click += (_, _) => OpenLocalFolder(Preferences.DataDirectory);
+        ToolTip.SetTip(openDataFolderBtn, Preferences.DataDirectory);
+        openDataFolderBtn.Margin = new Thickness(0, 0, 8, 6);
         copyDiagBtn.Margin = new Thickness(0, 0, 8, 6);
-        var utilityRow = new WrapPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Children = { elevateSelfBtn, macAccessibilityBtn, copyDiagBtn }
-        };
-
-        async Task CommitServerUrlAsync()
-        {
-            if (_isSavingServerUrl) return;
-            var primary = _controller.PrimaryAccount;
-            if (primary == null) return;
-            var p = _controller.Preferences;
-            string candidate = (_serverUrlBox.Text ?? string.Empty).Trim().TrimEnd('/');
-            if (string.Equals(primary.Server, candidate, StringComparison.OrdinalIgnoreCase))
-            {
-                _serverUrlBox.Text = primary.Server;
-                return;
-            }
-
-            if (!Uri.TryCreate(candidate, UriKind.Absolute, out var parsedUri) ||
-                parsedUri.Scheme != Uri.UriSchemeHttps ||
-                !string.IsNullOrEmpty(parsedUri.UserInfo) ||
-                !string.IsNullOrEmpty(parsedUri.Query) ||
-                !string.IsNullOrEmpty(parsedUri.Fragment))
-            {
-                _serverUrlBox.Text = primary.Server;
-                ShowTransientFooterNotice(
-                    I18n.S("请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。", "Please enter a valid HTTPS server URL, e.g. https://vault.bitwarden.com."),
-                    isError: true);
-                return;
-            }
-
-            if (primary.Status == VaultStatus.SignedIn)
-            {
-                _serverUrlBox.Text = primary.Server;
-                ShowTransientFooterNotice(
-                    I18n.S("请先在上方点击「退出登录」，再切换服务器地址。", "Please click 'Sign Out' above before changing the server URL."),
-                    isError: true);
-                return;
-            }
-
-            _isSavingServerUrl = true;
-            try
-            {
-                _controller.UpdateAccountProfile(primary.Id, primary.Profile.Label, primary.BadgeColor, candidate);
-                _serverUrlBox.Text = candidate;
-                _controller.RebuildVaultForSettings();
-                if (!string.IsNullOrEmpty(_controller.CliPath))
-                    await _controller.InitializeStatusAsync();
-                ShowTransientFooterNotice(I18n.Format("已生效：Bitwarden 服务器地址已更新为 {0}", "Applied: Bitwarden server URL updated to {0}", candidate));
-            }
-            catch (VaultException ex)
-            {
-                _serverUrlBox.Text = primary.Server;
-                ShowTransientFooterNotice(ex.Message, isError: true);
-            }
-            finally
-            {
-                _isSavingServerUrl = false;
-            }
-        }
-        _serverUrlBox.LostFocus += async (_, _) => await CommitServerUrlAsync();
-        _serverUrlBox.KeyDown += async (_, e) =>
-        {
-            if (e.Key == Key.Enter)
-            {
-                e.Handled = true;
-                await CommitServerUrlAsync();
-            }
-        };
+        var maintenanceActions = new WrapPanel { Children = { openDataFolderBtn, copyDiagBtn } };
 
         void CommitMirrorUrl()
         {
@@ -3532,31 +3472,30 @@ public sealed partial class MainWindow : Window
         defaultSeqRow.Children.Add(_defaultSequenceBox);
         defaultSeqRow.Children.Add(resetDefaultSeqBtn);
 
-        _singleServerUrlSection = new StackPanel
+        var advancedAutoType = new Expander
         {
-            Children =
+            Header = I18n.S("输入节奏与默认序列", "Typing Timing & Default Sequence", "輸入節奏與預設序列", "入力間隔と既定のキーシーケンス"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = new StackPanel
             {
-                UiControls.SectionLabel(I18n.S("Bitwarden 服务器地址（官方云 US / EU 或自建 Vaultwarden HTTPS 地址）", "Bitwarden Server URL (Official US / EU Cloud or self-hosted Vaultwarden HTTPS URL)")),
-                _serverUrlBox
+                Spacing = 12,
+                Children =
+                {
+                    timingGrid,
+                    new StackPanel
+                    {
+                        Children =
+                        {
+                            UiControls.SectionLabel(I18n.S("全局默认按键序列 · Pro（规则未指定专属序列时生效）", "Global Default Keystroke Sequence · Pro (used when a rule has no custom sequence)", "全域預設按鍵序列 · Pro（規則未指定專屬序列時生效）", "既定のキーシーケンス · Pro（ルールにシーケンスがない場合に使用）")),
+                            defaultSeqRow
+                        }
+                    }
+                }
             }
         };
-
-        var behaviorCard = UiControls.Card(new StackPanel
-        {
-            Spacing = 12,
-            Children =
-            {
-                new TextBlock { Text = I18n.S("Auto-Type 行为、服务器与网络", "Auto-Type Behavior, Server & Network"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                timingGrid,
-                new StackPanel
-                {
-                    Children =
-                    {
-                        UiControls.SectionLabel(I18n.S("全局默认按键序列 · Pro（规则未指定专属序列时生效）", "Global Default Keystroke Sequence · Pro (used when a rule has no custom sequence)", "全域預設按鍵序列 · Pro（規則未指定專屬序列時生效）", "既定のキーシーケンス · Pro（ルールにシーケンスがない場合に使用）")),
-                        defaultSeqRow
-                    }
-                },
-                new Border { Height = 1, Background = UiPalette.BorderSubtle },
+        var behaviorCard = BuildSectionCard(
+                I18n.S("自动填充", "Auto-Type", "自動填寫", "自動入力"),
                 UiControls.SettingToggleRow(
                     I18n.S("快捷填充面板失焦时自动隐藏", "Auto-Hide Quick Access on Blur"),
                     I18n.S("点击面板外部或切换到其他窗口时自动关闭悬浮填充面板", "Automatically dismiss the floating Quick Access panel when clicking outside or switching windows"),
@@ -3569,34 +3508,32 @@ public sealed partial class MainWindow : Window
                     I18n.S("自动填充后复制验证码 · Pro", "Copy TOTP After Autofill · Pro", "自動填寫後複製驗證碼 · Pro", "自動入力後に TOTP をコピー · Pro"),
                     I18n.S("若登录条目包含两步验证，填充后自动安全复制动态码", "Automatically copy live TOTP code to clipboard for 2FA entries"),
                     _copyTotpAfterFillCheck),
+                permissionActions,
+                advancedAutoType);
+        var maintenanceCard = BuildSectionCard(
+                I18n.S("网络与维护", "Network & Maintenance", "網路與維護", "ネットワークとメンテナンス"),
+                new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        UiControls.SectionLabel(I18n.S("GitHub 加速前缀", "GitHub Mirror Prefix", "GitHub 加速前綴", "GitHub ミラー接頭辞")),
+                        _mirrorUrlBox,
+                        new TextBlock
+                        {
+                            Text = I18n.S("用于 CLI 下载、软件更新下载和更新日志。",
+                                "Used for CLI downloads, app update downloads, and release notes.",
+                                "用於 CLI 下載、軟體更新下載和更新日誌。",
+                                "CLI とアプリの更新のダウンロード、およびリリースノートに適用されます。"),
+                            FontSize = 12,
+                            TextWrapping = TextWrapping.Wrap,
+                            Foreground = UiPalette.InkMuted
+                        }
+                    }
+                },
+                maintenanceActions,
                 new Border { Height = 1, Background = UiPalette.BorderSubtle },
-                new StackPanel
-                {
-                    IsVisible = OperatingSystem.IsWindows(),
-                    Children =
-                    {
-                        UiControls.SettingToggleRow(
-                            I18n.S("保管库极速模式", "Vault Fast Mode", "保管庫極速模式", "保管庫の高速モード"),
-                            I18n.S("用专用管道复用 Bitwarden CLI。不支持时按次调用。",
-                                "Reuse Bitwarden CLI over a private pipe. Fall back to individual commands when unavailable.",
-                                "使用專用管道重複使用 Bitwarden CLI。不支援時按次呼叫。",
-                                "専用パイプで Bitwarden CLI を再利用します。利用できない場合はコマンドごとに実行します。"),
-                            _privateCliPipeCheck)
-                    }
-                },
-                _singleServerUrlSection,
-                new StackPanel
-                {
-                    Children =
-                    {
-                        UiControls.SectionLabel(I18n.S("GitHub HTTPS 加速前缀（可选，全局应用于核心下载与软件更新）", "GitHub HTTPS Mirror Prefix (Optional, shared by Core CLI & App Updates)")),
-                        _mirrorUrlBox
-                    }
-                },
-                utilityRow,
-                _resetAppBtn
-            }
-        });
+                _resetAppBtn);
 
         viewer.Content = new StackPanel
         {
@@ -3606,28 +3543,22 @@ public sealed partial class MainWindow : Window
             Spacing = 18,
             Children =
             {
-                new StackPanel
-                {
-                    Spacing = 3,
-                    Children =
-                    {
-                        new TextBlock { Text = I18n.S("偏好设置", "Settings"), FontSize = 22, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                        new TextBlock
-                        {
-                            Text = I18n.S(
-                                "修改选项立即生效，输入框失焦或按回车自动保存；支持自定义语言包、快捷 PIN、输入节奏及服务器地址。",
-                                "Selectors and switches apply immediately; text fields save on blur or Enter. Configure languages, Quick PIN, Auto-Type timing, and server URL."),
-                            FontSize = 13,
-                            Foreground = UiPalette.InkMuted,
-                            TextWrapping = TextWrapping.Wrap
-                        }
-                    }
-                },
+                new TextBlock { Text = I18n.S("偏好设置", "Settings"), FontSize = 22, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 languageCard,
+                accountsCard,
                 securityCard,
-                behaviorCard
+                behaviorCard,
+                maintenanceCard
             }
         };
+    }
+
+    private static Border BuildSectionCard(string title, params Control[] controls)
+    {
+        var content = new StackPanel { Spacing = 12 };
+        content.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary });
+        content.Children.AddRange(controls);
+        return UiControls.Card(content);
     }
 
     private void RefreshSettingsControls()
@@ -3662,7 +3593,6 @@ public sealed partial class MainWindow : Window
         _connectFirstAccountBtn.IsVisible = !_controller.IsProActive && _controller.AccountProfiles.Count == 0;
         _addAccountBtn.IsVisible = !_connectFirstAccountBtn.IsVisible;
         _connectFirstAccountBtn.IsEnabled = _addAccountBtn.IsEnabled = !_controller.IsBusy && !_controller.IsInitializing;
-        _singleServerUrlSection.IsVisible = _controller.Accounts.Count == 1;
 
         bool hasPin = _controller.QuickUnlock.HasPinConfigured;
         int enrolledCount = _controller.QuickUnlock.EnrolledAccountCount;
@@ -3731,7 +3661,6 @@ public sealed partial class MainWindow : Window
 
         _defaultSequenceBox.IsReadOnly = !_controller.IsProActive;
         _defaultSequenceBox.Text = _controller.Edition.DefaultSequence(p);
-        _serverUrlBox.Text = p.Server;
         _mirrorUrlBox.Text = p.GitHubMirror;
         _resetAppBtn.IsEnabled = !_controller.IsBusy;
         RefreshGitHubMirrorDisplays();
@@ -4169,9 +4098,17 @@ public sealed partial class MainWindow : Window
         };
 
         var configBtn = UiControls.ActionButton(
-            I18n.S("配置加速…", "Configure Mirror…"),
+            I18n.S("前往加速设置", "Open Mirror Settings", "前往加速設定", "ミラー設定を開く"),
             padding: new Thickness(10, 5));
-        configBtn.Click += async (_, _) => await OpenGitHubMirrorDialogAsync();
+        configBtn.Click += (_, _) =>
+        {
+            SwitchPage(3);
+            Dispatcher.UIThread.Post(() =>
+            {
+                _mirrorUrlBox.Focus();
+                _mirrorUrlBox.BringIntoView();
+            });
+        };
 
         var grid = new Grid
         {
@@ -4197,8 +4134,8 @@ public sealed partial class MainWindow : Window
     {
         string mirror = _controller.Preferences.GitHubMirror ?? string.Empty;
         string display = string.IsNullOrEmpty(mirror)
-            ? I18n.S("GitHub 通道：直连 GitHub（网络受限时可点击右侧配置加速前缀）", "GitHub Route: Direct GitHub (click Configure Mirror if needed)")
-            : I18n.Format("GitHub 通道：{0}（失败自动回退直连）", "GitHub Route: {0} (auto-falls back to direct)", mirror);
+            ? I18n.S("GitHub 下载通道：直连", "GitHub download route: direct", "GitHub 下載通道：直連", "GitHub ダウンロード経路：直接接続")
+            : I18n.Format("GitHub 下载通道：{0}", "GitHub download route: {0}", mirror);
 
         if (_coreMirrorStatusText != null)
             _coreMirrorStatusText.Text = display;
@@ -4206,119 +4143,6 @@ public sealed partial class MainWindow : Window
             _aboutMirrorStatusText.Text = display;
         if (_mirrorUrlBox != null && !string.Equals(_mirrorUrlBox.Text, mirror, StringComparison.Ordinal))
             _mirrorUrlBox.Text = mirror;
-    }
-
-    private async Task OpenGitHubMirrorDialogAsync()
-    {
-        var inputBox = new TextBox
-        {
-            Text = _controller.Preferences.GitHubMirror,
-            Watermark = I18n.S(
-                "例如 https://proxy.example.com/ （留空则直连 GitHub）",
-                "e.g. https://proxy.example.com/ (leave blank for direct GitHub)"),
-            Height = 36,
-            CornerRadius = new CornerRadius(8)
-        };
-        inputBox.Classes.Add("clearButton");
-
-        var errorText = new TextBlock
-        {
-            FontSize = 12,
-            Foreground = UiPalette.DangerText,
-            TextWrapping = TextWrapping.Wrap,
-            IsVisible = false
-        };
-
-        var resetDirectBtn = UiControls.ActionButton(I18n.S("恢复直连", "Use Direct"));
-        UiControls.WithSemiTheme(resetDirectBtn, "BorderlessButton");
-        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
-        var saveBtn = UiControls.ActionButton(I18n.S("保存", "Save"), primary: true);
-
-        var footerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,8,Auto") };
-        Grid.SetColumn(resetDirectBtn, 0);
-        Grid.SetColumn(cancelBtn, 2);
-        Grid.SetColumn(saveBtn, 4);
-        footerGrid.Children.Add(resetDirectBtn);
-        footerGrid.Children.Add(cancelBtn);
-        footerGrid.Children.Add(saveBtn);
-
-        var dlg = new Window
-        {
-            Title = I18n.S("配置 GitHub HTTPS 加速前缀", "Configure GitHub HTTPS Mirror"),
-            Icon = UiPalette.CreateBrandWindowIcon(),
-            Width = 520,
-            SizeToContent = SizeToContent.Height,
-            CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = UiPalette.CanvasBg
-        };
-
-        var mirrorBody = UiControls.Card(new StackPanel
-        {
-            Spacing = 12,
-            Children =
-            {
-                inputBox,
-                errorText
-            }
-        });
-
-        dlg.Content = UiControls.WrapImmersiveDialogChrome(
-            dlg,
-            I18n.S("配置 GitHub HTTPS 加速前缀", "Configure GitHub HTTPS Mirror"),
-            I18n.S(
-                "全局同步应用于「核心管理」与「关于与更新」（等同于偏好设置中的同名配置）。留空则直连 GitHub；若加速节点超时或不可用，系统会自动回退直连。",
-                "Shared globally by both Core CLI and About & Updates (synced with Settings). Leave blank for direct GitHub; failed mirror requests automatically fall back to direct."),
-            body: mirrorBody,
-            footer: footerGrid,
-            onClose: () => dlg.Close());
-
-        void ApplyAndClose(string? rawValue)
-        {
-            try
-            {
-                string norm = CoreManager.NormalizeMirror(rawValue);
-                _controller.Preferences.GitHubMirror = norm;
-                _controller.Preferences.Save();
-                RefreshGitHubMirrorDisplays();
-                if (_activePageIndex == 4)
-                    _ = LoadChangelogAsync();
-                ShowTransientFooterNotice(string.IsNullOrEmpty(norm)
-                    ? I18n.S("已设为直连 GitHub。", "Configured for direct GitHub connection.")
-                    : I18n.Format("已保存全局加速前缀：{0}", "Saved global mirror prefix: {0}", norm));
-                dlg.Close();
-            }
-            catch (CoreException ex)
-            {
-                errorText.Text = ex.Message;
-                errorText.IsVisible = true;
-            }
-        }
-
-        resetDirectBtn.Click += (_, _) => ApplyAndClose(string.Empty);
-        cancelBtn.Click += (_, _) => dlg.Close();
-        saveBtn.Click += (_, _) => ApplyAndClose(inputBox.Text);
-        dlg.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape) { dlg.Close(); e.Handled = true; }
-            else if (e.Key == Key.Enter) { ApplyAndClose(inputBox.Text); e.Handled = true; }
-        };
-        dlg.Opened += (_, _) =>
-        {
-            inputBox.Focus();
-            inputBox.SelectAll();
-        };
-
-        _activeSensitiveDialog = dlg;
-        try
-        {
-            await dlg.ShowDialog(this);
-        }
-        finally
-        {
-            if (ReferenceEquals(_activeSensitiveDialog, dlg))
-                _activeSensitiveDialog = null;
-        }
     }
 
     private void OnLanguageChanged()
@@ -4594,7 +4418,14 @@ public sealed partial class MainWindow : Window
         if (createNewAccount && _controller.AccountProfiles.Count > 0 && !_controller.IsProActive)
         {
             if (await ShowParallelAccountsProPromptAsync())
+            {
                 SwitchPage(4);
+                if (_aboutLicenseExpander is { } license)
+                {
+                    license.IsExpanded = true;
+                    Dispatcher.UIThread.Post(() => license.BringIntoView());
+                }
+            }
             return;
         }
         if (targetAccountId != null && _controller.FindAccount(targetAccountId) == null) return;
