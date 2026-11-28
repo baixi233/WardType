@@ -1,4 +1,6 @@
+using Avalonia.Input;
 using WardType.App.Platform.MacOS;
+using WardType.App.UI;
 using WardType.Core.Configuration;
 using Xunit;
 
@@ -86,7 +88,57 @@ public sealed class MacOsPlatformTests
     {
         var mods = HotkeyModifiers.Control | HotkeyModifiers.Alt | HotkeyModifiers.Win;
         Assert.Equal("Ctrl + Alt + Win + Space", Preferences.FormatHotkey(mods, 0x20, macStyle: false));
-        Assert.Equal("Ctrl + Option + Cmd + Space", Preferences.FormatHotkey(mods, 0x20, macStyle: true));
+        Assert.Equal("⌃⌥⌘Space", Preferences.FormatHotkey(mods, 0x20, macStyle: true));
+        Assert.Equal("⌘↩", Preferences.FormatHotkey(HotkeyModifiers.Win, 0x0D, macStyle: true));
+    }
+
+    [Fact]
+    public void ShortcutDefaultsUseMacKeysAndMatchTheirDisplayedModifiers()
+    {
+        var global = ShortcutCatalog.GlobalQuickAccess;
+        var macGlobal = global.GetDefaultBinding(macOS: true);
+        Assert.Equal("⌃⌘K", macGlobal.FormatLabel(macStyle: true));
+        Assert.Equal("Ctrl + Alt + Space", global.GetDefaultBinding(macOS: false).FormatLabel(macStyle: false));
+        Assert.True(MacKeyCodeMapper.TryMapHotkey(macGlobal.Modifiers, macGlobal.VirtualKey, out uint mods, out _));
+        Assert.Equal(MacKeyCodeMapper.ControlKey | MacKeyCodeMapper.CmdKey, mods);
+
+        var copy = ShortcutCatalog.Find(ShortcutIds.QuickCopyPassword)!.GetDefaultBinding(macOS: true);
+        Assert.Equal("⇧⌘C", copy.FormatLabel(macStyle: true));
+        Assert.True(AvaloniaShortcutHelper.Matches(copy, new KeyEventArgs { Key = Key.C, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Shift }));
+        Assert.False(AvaloniaShortcutHelper.Matches(copy, new KeyEventArgs { Key = Key.C, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift }));
+        Assert.Equal("⌘F", ShortcutCatalog.Find(ShortcutIds.MainSearch)!.GetDefaultBinding(macOS: true).FormatLabel(macStyle: true));
+    }
+
+    [Fact]
+    public void ShortcutPreferencesMigrateOriginalDefaultAndKeepCustomBindings()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-shortcut-defaults-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "settings.json");
+            var original = ShortcutCatalog.GlobalQuickAccess.GetDefaultBinding(macOS: false);
+            var systemDefault = ShortcutCatalog.GlobalQuickAccess.DefaultBinding;
+            File.WriteAllText(path, """
+                { "HotkeyModifiersRaw": 3, "HotkeyVirtualKey": 32, "HotkeyLabel": "Stale label" }
+                """);
+            var preferences = Preferences.Load(path);
+            Assert.Equal(systemDefault.FormatLabel(), preferences.HotkeyLabel);
+            Assert.False(preferences.IsShortcutCustomized(ShortcutIds.GlobalQuickAccess));
+
+            File.WriteAllText(path, """
+                { "HotkeyModifiersRaw": 9, "HotkeyVirtualKey": 74 }
+                """);
+            preferences = Preferences.Load(path);
+            Assert.True(preferences.GetShortcut(ShortcutIds.GlobalQuickAccess).Matches(HotkeyModifiers.Alt | HotkeyModifiers.Win, 0x4A));
+            Assert.True(preferences.IsShortcutCustomized(ShortcutIds.GlobalQuickAccess));
+
+            preferences.SetGlobalHotkey(original.Modifiers, original.VirtualKey);
+            preferences.Save(path);
+            Assert.Equal(original.FormatLabel(), Preferences.Load(path).HotkeyLabel);
+            preferences.ResetToDefaults(clearCliPath: false);
+            Assert.Equal(systemDefault.FormatLabel(), preferences.HotkeyLabel);
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     [Fact]

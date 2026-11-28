@@ -8,7 +8,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
-using WardType.App.Platform.MacOS;
 using WardType.App.Platform.Windows;
 using WardType.App.Services;
 using WardType.App.UI;
@@ -172,6 +171,11 @@ public sealed partial class MainWindow : Window
     private ToggleSwitch _privateCliPipeCheck = null!;
     private TextBox _mirrorUrlBox = null!;
     private Button _resetAppBtn = null!;
+    private Button _macAccessibilitySettingsBtn = null!;
+    private TextBlock _macAccessibilityStatus = null!;
+    private bool? _macAccessibilityTrusted;
+    private readonly DispatcherTimer? _macAccessibilityRefreshTimer;
+    private long _macAccessibilityRefreshDeadline;
 
     public MainWindow(AppController controller)
     {
@@ -490,14 +494,28 @@ public sealed partial class MainWindow : Window
 
         AddHandler(KeyDownEvent, OnWindowPreviewKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
-        Opened += async (_, _) =>
+        if (_controller.Platform.CheckAccessibilityTrust != null)
         {
+            Activated += (_, _) => RefreshPrivilegeIndicator();
+            _macAccessibilityRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _macAccessibilityRefreshTimer.Tick += (_, _) =>
+            {
+                RefreshPrivilegeIndicator();
+                if (Environment.TickCount64 >= _macAccessibilityRefreshDeadline)
+                    _macAccessibilityRefreshTimer.Stop();
+            };
+        }
+
+        Opened += InitializeOnFirstOpen;
+        async void InitializeOnFirstOpen(object? sender, EventArgs e)
+        {
+            Opened -= InitializeOnFirstOpen;
             if (TryGetPlatformHandle()?.Handle is { } hwnd && hwnd != nint.Zero)
             {
                 _controller.AttachMainWindowHandle(hwnd);
             }
             RefreshPrivilegeIndicator();
-        SwitchPage(0);
+            SwitchPage(0);
             RefreshCoreLists();
             RefreshShortcutsPage();
             RefreshSettingsControls();
@@ -505,7 +523,7 @@ public sealed partial class MainWindow : Window
             if (_controller.LanguagePackWarning is { } warning)
                 ShowTransientFooterNotice(warning, isError: true);
             _ = _controller.TrySilentStartupUpdateCheckAsync();
-        };
+        }
 
         Closing += (_, e) =>
         {
@@ -577,6 +595,7 @@ public sealed partial class MainWindow : Window
         I18n.LanguageChanged -= OnLanguageChanged;
         _totpTimer.Stop();
         _footerToastTimer.Stop();
+        _macAccessibilityRefreshTimer?.Stop();
     }
 
     public void ShowFromTray()
@@ -729,6 +748,7 @@ public sealed partial class MainWindow : Window
             CornerRadius = new CornerRadius(6),
             BorderThickness = new Thickness(1),
             IsVisible = false,
+            Cursor = new Cursor(StandardCursorType.Hand),
             Content = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -740,16 +760,7 @@ public sealed partial class MainWindow : Window
                 }
             }
         };
-        privilegeBadgeBtn.Click += (_, _) =>
-        {
-            if (OperatingSystem.IsMacOS() && !MacOsWindowPlatform.IsAccessibilityTrusted())
-            {
-                if (MacOsWindowPlatform.OpenAccessibilitySettings())
-                {
-                    _footerStatusText.Text = I18n.Get("macos.accessibility_settings_opened");
-                }
-            }
-        };
+        privilegeBadgeBtn.Click += (_, _) => RequestMacAccessibility();
 
         railAccountsList = new StackPanel
         {
@@ -2591,7 +2602,9 @@ public sealed partial class MainWindow : Window
             {
                 _recordingShortcutActionId = def.Id;
                 SetShortcutsFeedback(
-                    I18n.Get("shortcuts.recording_hint"),
+                    I18n.Format("shortcuts.recording_hint", OperatingSystem.IsMacOS()
+                        ? "⌃ / ⌥ / ⇧ / ⌘"
+                        : "Ctrl / Alt / Shift / Win"),
                     isError: false,
                     isRecording: true,
                     actionId: def.Id);
@@ -3367,20 +3380,19 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        var macAccessibilityBtn = UiControls.ActionButton(
-            OperatingSystem.IsMacOS() && MacOsWindowPlatform.IsAccessibilityTrusted()
-                ? I18n.Get("macos.macos_accessibility_permission_granted")
-                : I18n.Get("macos.grant_macos_accessibility_permission"),
-            UiIcons.Shield);
-        macAccessibilityBtn.IsVisible = OperatingSystem.IsMacOS();
-        macAccessibilityBtn.IsEnabled = OperatingSystem.IsMacOS() && !MacOsWindowPlatform.IsAccessibilityTrusted();
-        macAccessibilityBtn.Click += (_, _) =>
+        bool supportsMacAccessibility = _controller.Platform.CheckAccessibilityTrust != null;
+        _macAccessibilitySettingsBtn = UiControls.ActionButton(
+            I18n.Get("macos.grant_macos_accessibility_permission"), UiIcons.Shield);
+        _macAccessibilitySettingsBtn.IsVisible = false;
+        _macAccessibilitySettingsBtn.Click += (_, _) => RequestMacAccessibility();
+        _macAccessibilityStatus = new TextBlock
         {
-            if (MacOsWindowPlatform.OpenAccessibilitySettings())
-            {
-                ShowTransientFooterNotice(I18n.Get("macos.accessibility_settings_opened"));
-            }
+            Text = I18n.Get("macos.macos_accessibility_permission_granted"),
+            Foreground = UiPalette.InkMuted,
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = false
         };
+        ToolTip.SetTip(_macAccessibilityStatus, I18n.Get("macos.accessibility_granted_hint"));
 
         var copyDiagBtn = UiControls.ActionButton(I18n.Get("security.copy_redacted_diagnostics"), UiIcons.Copy);
         copyDiagBtn.Click += async (_, _) =>
@@ -3409,9 +3421,9 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn((Control)timingGrid.Children[1], 2);
 
         elevateSelfBtn.Margin = new Thickness(0, 0, 8, 6);
-        macAccessibilityBtn.Margin = new Thickness(0, 0, 8, 6);
-        var permissionActions = new WrapPanel { Children = { elevateSelfBtn, macAccessibilityBtn } };
-        permissionActions.IsVisible = elevateSelfBtn.IsVisible || macAccessibilityBtn.IsVisible;
+        _macAccessibilitySettingsBtn.Margin = new Thickness(0, 0, 8, 6);
+        var permissionActions = new WrapPanel { Children = { elevateSelfBtn, _macAccessibilitySettingsBtn, _macAccessibilityStatus } };
+        permissionActions.IsVisible = elevateSelfBtn.IsVisible || supportsMacAccessibility;
 
         var openDataFolderBtn = UiControls.ActionButton(I18n.Get("settings.open_data_folder"));
         openDataFolderBtn.Click += (_, _) => OpenLocalFolder(Preferences.DataDirectory);
@@ -4855,6 +4867,12 @@ public sealed partial class MainWindow : Window
 
     private void RefreshPrivilegeIndicator()
     {
+        if (_controller.Platform.CheckAccessibilityTrust is { } checkTrust)
+        {
+            UpdateMacAccessibility(checkTrust());
+            return;
+        }
+
         if (StartupAndElevationService.IsRunningAsAdministrator)
         {
             _railPrivilegeBadgeLabel.Text = I18n.Get("permissions.administrator");
@@ -4867,24 +4885,44 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (OperatingSystem.IsMacOS())
+        _railPrivilegeBadgeBtn.IsVisible = false;
+    }
+
+    private void RequestMacAccessibility()
+    {
+        if (_controller.Platform.CheckAccessibilityTrust is not { } checkTrust) return;
+
+        bool trusted = checkTrust();
+        UpdateMacAccessibility(trusted);
+        if (!trusted && _controller.Platform.OpenAccessibilitySettings?.Invoke() == true)
         {
-            bool trusted = MacOsWindowPlatform.IsAccessibilityTrusted();
-            _railPrivilegeBadgeLabel.Text = trusted
-                ? I18n.Get("permissions.accessibility_ready")
-                : I18n.Get("permissions.grant_accessibility");
-            _railPrivilegeBadgeLabel.Foreground = trusted ? UiPalette.EmeraldText : UiPalette.DangerText;
-            _railPrivilegeBadgeBtn.Background = trusted ? UiPalette.EmeraldBg : UiPalette.DangerBg;
-            _railPrivilegeBadgeBtn.BorderBrush = trusted ? UiPalette.EmeraldBorder : UiPalette.DangerBorder;
-            _railPrivilegeBadgeBtn.Cursor = trusted ? Cursor.Default : new Cursor(StandardCursorType.Hand);
-            _railPrivilegeBadgeBtn.IsVisible = true;
-            ToolTip.SetTip(_railPrivilegeBadgeBtn, trusted
-                ? I18n.Get("macos.accessibility_granted_hint")
-                : I18n.Get("macos.open_accessibility_hint"));
+            ShowTransientFooterNotice(I18n.Get("macos.accessibility_settings_opened"));
+            _macAccessibilityRefreshDeadline = Environment.TickCount64 + 120_000;
+            _macAccessibilityRefreshTimer?.Start();
+        }
+    }
+
+    private void UpdateMacAccessibility(bool trusted)
+    {
+        bool justGranted = trusted && _macAccessibilityTrusted == false;
+        _macAccessibilityTrusted = trusted;
+        _railPrivilegeBadgeBtn.IsVisible = !trusted;
+        _macAccessibilitySettingsBtn.IsVisible = !trusted;
+        _macAccessibilityStatus.IsVisible = trusted;
+
+        if (trusted)
+        {
+            _macAccessibilityRefreshTimer?.Stop();
+            if (justGranted)
+                ShowTransientFooterNotice(I18n.Get("permissions.accessibility_ready"));
             return;
         }
 
-        _railPrivilegeBadgeBtn.IsVisible = false;
+        _railPrivilegeBadgeLabel.Text = I18n.Get("permissions.grant_accessibility");
+        _railPrivilegeBadgeLabel.Foreground = UiPalette.DangerText;
+        _railPrivilegeBadgeBtn.Background = UiPalette.DangerBg;
+        _railPrivilegeBadgeBtn.BorderBrush = UiPalette.DangerBorder;
+        ToolTip.SetTip(_railPrivilegeBadgeBtn, I18n.Get("macos.open_accessibility_hint"));
     }
 
     private void OnControllerStateChanged()

@@ -123,9 +123,12 @@ public sealed class Preferences
     public bool AutoCheckUpdates { get; set; } = true;
     public DateTimeOffset? LastUpdateCheckUtc { get; set; }
 
-    public uint HotkeyModifiersRaw { get; set; } = (uint)(HotkeyModifiers.Control | HotkeyModifiers.Alt);
-    public uint HotkeyVirtualKey { get; set; } = 0x20; // VK_SPACE
-    public string HotkeyLabel { get; set; } = "Ctrl + Alt + Space";
+    public uint HotkeyModifiersRaw { get; set; } = ShortcutCatalog.GlobalQuickAccess.DefaultBinding.ModifiersRaw;
+    public uint HotkeyVirtualKey { get; set; } = ShortcutCatalog.GlobalQuickAccess.DefaultBinding.VirtualKey;
+    public bool? UseDefaultGlobalHotkey { get; set; }
+
+    [JsonIgnore]
+    public string HotkeyLabel => FormatHotkey(Modifiers, HotkeyVirtualKey);
 
     public Dictionary<string, string> Bindings { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -411,16 +414,12 @@ public sealed class Preferences
         AutoSyncMinutes = Math.Clamp(AutoSyncMinutes, 0, 240);
         ClipboardClearSeconds = Math.Clamp(ClipboardClearSeconds, 5, 300);
 
-        if (HotkeyModifiersRaw == 0 || HotkeyVirtualKey == 0)
-        {
-            HotkeyModifiersRaw = (uint)(HotkeyModifiers.Control | HotkeyModifiers.Alt);
-            HotkeyVirtualKey = 0x20;
-            HotkeyLabel = "Ctrl + Alt + Space";
-        }
-        else if (string.IsNullOrWhiteSpace(HotkeyLabel))
-        {
-            HotkeyLabel = FormatHotkey(Modifiers, HotkeyVirtualKey);
-        }
+        var globalDefault = ShortcutCatalog.GlobalQuickAccess.DefaultBinding;
+        // Older settings did not distinguish the original default from a custom binding.
+        UseDefaultGlobalHotkey ??= globalDefault.Matches(Modifiers, HotkeyVirtualKey) ||
+            ShortcutCatalog.GlobalQuickAccess.GetDefaultBinding(macOS: false).Matches(Modifiers, HotkeyVirtualKey);
+        if (UseDefaultGlobalHotkey == true || HotkeyModifiersRaw == 0 || HotkeyVirtualKey == 0)
+            SetGlobalHotkey(globalDefault.Modifiers, globalDefault.VirtualKey);
 
         Bindings = new Dictionary<string, string>(
             Bindings ?? new Dictionary<string, string>(),
@@ -465,7 +464,7 @@ public sealed class Preferences
         var def = ShortcutCatalog.Find(actionId);
         if (def == null) return false;
         var active = GetShortcut(actionId);
-        return active.Modifiers != def.DefaultModifiers || active.VirtualKey != def.DefaultVirtualKey;
+        return !def.DefaultBinding.Matches(active.Modifiers, active.VirtualKey);
     }
 
     public bool HasAnyCustomizedShortcut() =>
@@ -493,7 +492,7 @@ public sealed class Preferences
         var def = ShortcutCatalog.Find(actionId);
         if (def == null || def.Scope == ShortcutScope.Global) return;
 
-        if (modifiers == def.DefaultModifiers && virtualKey == def.DefaultVirtualKey)
+        if (def.DefaultBinding.Matches(modifiers, virtualKey))
             Shortcuts.Remove(actionId);
         else
             Shortcuts[actionId] = new ShortcutBinding(modifiers, virtualKey);
@@ -502,6 +501,13 @@ public sealed class Preferences
     public void ResetAppShortcut(string actionId) => Shortcuts.Remove(actionId);
 
     public void ResetAllAppShortcuts() => Shortcuts.Clear();
+
+    public void SetGlobalHotkey(HotkeyModifiers modifiers, uint virtualKey)
+    {
+        Modifiers = modifiers;
+        HotkeyVirtualKey = virtualKey;
+        UseDefaultGlobalHotkey = ShortcutCatalog.GlobalQuickAccess.DefaultBinding.Matches(modifiers, virtualKey);
+    }
 
     public string GetEffectiveDefaultAutoTypeSequence() =>
         string.IsNullOrWhiteSpace(DefaultAutoTypeSequence)
@@ -533,21 +539,28 @@ public sealed class Preferences
         AlwaysRunAsAdmin = false;
         AutoCheckUpdates = true;
         LastUpdateCheckUtc = null;
-        HotkeyModifiersRaw = (uint)(HotkeyModifiers.Control | HotkeyModifiers.Alt);
-        HotkeyVirtualKey = 0x20;
-        HotkeyLabel = FormatHotkey(Modifiers, HotkeyVirtualKey);
+        var globalDefault = ShortcutCatalog.GlobalQuickAccess.DefaultBinding;
+        SetGlobalHotkey(globalDefault.Modifiers, globalDefault.VirtualKey);
         Bindings.Clear();
         Shortcuts.Clear();
     }
 
     public static string FormatHotkey(HotkeyModifiers modifiers, uint virtualKey, bool? macStyle = null)
     {
-        bool useMacNames = macStyle ?? OperatingSystem.IsMacOS();
+        if (macStyle ?? OperatingSystem.IsMacOS())
+        {
+            string control = modifiers.HasFlag(HotkeyModifiers.Control) ? "⌃" : "";
+            string option = modifiers.HasFlag(HotkeyModifiers.Alt) ? "⌥" : "";
+            string shift = modifiers.HasFlag(HotkeyModifiers.Shift) ? "⇧" : "";
+            string command = modifiers.HasFlag(HotkeyModifiers.Win) ? "⌘" : "";
+            return control + option + shift + command + (virtualKey == 0x0D ? "↩" : VirtualKeyName(virtualKey));
+        }
+
         var parts = new List<string>(5);
         if (modifiers.HasFlag(HotkeyModifiers.Control)) parts.Add("Ctrl");
-        if (modifiers.HasFlag(HotkeyModifiers.Alt)) parts.Add(useMacNames ? "Option" : "Alt");
+        if (modifiers.HasFlag(HotkeyModifiers.Alt)) parts.Add("Alt");
         if (modifiers.HasFlag(HotkeyModifiers.Shift)) parts.Add("Shift");
-        if (modifiers.HasFlag(HotkeyModifiers.Win)) parts.Add(useMacNames ? "Cmd" : "Win");
+        if (modifiers.HasFlag(HotkeyModifiers.Win)) parts.Add("Win");
         parts.Add(VirtualKeyName(virtualKey));
         return string.Join(" + ", parts);
     }

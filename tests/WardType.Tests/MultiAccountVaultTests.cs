@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -9,6 +10,7 @@ using WardType.App.Services;
 using WardType.App.Views;
 using WardType.Core.AutoType;
 using WardType.Core.Configuration;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Platform;
 using WardType.Core.Rules;
@@ -19,6 +21,117 @@ namespace WardType.Tests;
 
 public sealed class MultiAccountVaultTests
 {
+    [AvaloniaFact]
+    public async Task QuickAccessEnterShowsFocusFailureAndCanRetry()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-fill-retry-");
+        try
+        {
+            var restoreFocus = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var windowPlatform = new DummyWindowPlatform { PendingFocus = restoreFocus.Task };
+            var injector = new DummyAutoTypeInjector();
+            var vault = new InMemoryTestVault("synthetic", "session", new()
+            {
+                new() { Id = "item", Name = "Example", Username = "demo" }
+            });
+            var preferences = new Preferences { DefaultFillPreset = FillPreset.UsernameOnly };
+            using var controller = new AppController(CreateTestPlatform(injector, windowPlatform), vault, preferences,
+                customDataDirectory: directory.FullName);
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
+
+            var picker = new QuickAccessWindow(controller, new CapturedWindowTarget
+            {
+                Context = new WindowContext { Platform = DesktopPlatform.MacOS, AppName = "Test Target" }
+            });
+            picker.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var search = Assert.Single(picker.GetVisualDescendants().OfType<TextBox>(), box => box.IsEffectivelyVisible);
+                void PressEnter()
+                {
+                    var enter = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+                    search.RaiseEvent(enter);
+                    Assert.True(enter.Handled);
+                }
+
+                PressEnter();
+                Assert.Equal(0, picker.Opacity);
+                Assert.Empty(injector.Steps);
+                restoreFocus.SetResult(false);
+                for (int i = 0; i < 100 && picker.Opacity == 0; i++)
+                    await Task.Delay(20);
+                Assert.True(picker.IsVisible);
+                Assert.Equal(1, picker.Opacity);
+                Assert.Empty(injector.Steps);
+                Assert.Contains(picker.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible &&
+                    text.Text == I18n.Get("vault.could_not_restore_focus_target_window_click_input"));
+
+                windowPlatform.PendingFocus = null;
+                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                picker.Closed += (_, _) => closed.TrySetResult();
+                PressEnter();
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                Assert.Equal("demo", Assert.IsType<TextAutoTypeStep>(Assert.Single(injector.Steps)).Value);
+            }
+            finally
+            {
+                if (picker.IsVisible) picker.Close();
+            }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MacAccessibilityRefreshesAndHidesAuthorizationButton(bool checkOnClick)
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-accessibility-");
+        try
+        {
+            bool trusted = false;
+            int settingsOpened = 0;
+            using var controller = new AppController(CreateTestPlatform(
+                checkAccessibility: () => trusted,
+                openAccessibility: () => { settingsOpened++; return true; }),
+                customPreferences: new Preferences { Language = "en-US" }, customDataDirectory: directory.FullName);
+            var window = new MainWindow(controller);
+            window.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var authorization = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                    button => button.IsEffectivelyVisible && button.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(text => text.Text == I18n.Get("permissions.grant_accessibility")));
+
+                authorization.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(1, settingsOpened);
+                trusted = true;
+                if (checkOnClick)
+                    authorization.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else
+                    for (int i = 0; i < 40 && authorization.IsVisible; i++)
+                        await Task.Delay(100);
+
+                Assert.False(authorization.IsVisible);
+                Assert.Equal(1, settingsOpened);
+                Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.IsEffectivelyVisible && text.Text == I18n.Get("permissions.accessibility_ready"));
+
+                window.SwitchPage(3);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.IsEffectivelyVisible && text.Text == I18n.Get("macos.macos_accessibility_permission_granted"));
+                Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(),
+                    button => button.IsEffectivelyVisible && button.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(text => text.Text == I18n.Get("macos.grant_macos_accessibility_permission")));
+            }
+            finally { window.RequestRealExit(); }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     [Fact]
     public void Preferences_MigrateLegacySingleAccount_MovesVaultAndCredentialsIntoDefaultAccount()
     {
@@ -774,13 +887,19 @@ public sealed class MultiAccountVaultTests
         finally { directory.Delete(recursive: true); }
     }
 
-    private static PlatformServices CreateTestPlatform(DummyAutoTypeInjector? injector = null, DummyWindowPlatform? windowPlatform = null) => new()
+    private static PlatformServices CreateTestPlatform(
+        DummyAutoTypeInjector? injector = null,
+        DummyWindowPlatform? windowPlatform = null,
+        Func<bool>? checkAccessibility = null,
+        Func<bool>? openAccessibility = null) => new()
     {
         WindowPlatform = windowPlatform ?? new DummyWindowPlatform(),
         AutoTypeInjector = injector ?? new DummyAutoTypeInjector(),
         HotkeyService = new DummyHotkeyService(),
         SessionMonitor = new DummySessionMonitor(),
-        SignatureVerifier = null
+        SignatureVerifier = null,
+        CheckAccessibilityTrust = checkAccessibility,
+        OpenAccessibilitySettings = openAccessibility
     };
 
     private sealed class ParallelTestEdition : AppEdition

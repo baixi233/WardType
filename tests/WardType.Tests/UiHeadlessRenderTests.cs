@@ -477,10 +477,16 @@ public sealed class UiHeadlessRenderTests
         Assert.DoesNotContain("product@company.com", diag);
         UiPalette.ApplyTheme("light");
 
+        mainWin.SwitchPage(3);
+        controller.ReportStatus("status before reopening");
         mainWin.Close();
         Assert.False(mainWin.IsVisible);
         mainWin.ShowFromTray();
+        Dispatcher.UIThread.RunJobs();
         Assert.True(mainWin.IsVisible);
+        Assert.Equal("status before reopening", controller.LastStatusMessage);
+        Assert.Contains(mainWin.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.IsEffectivelyVisible && text.Text == "网络与维护");
 
         mainWin.RequestRealExit();
         dataDirectory.Delete(recursive: true);

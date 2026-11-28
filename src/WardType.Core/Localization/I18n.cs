@@ -693,9 +693,10 @@ public static class I18n
             "Could not export language pack templates. {0}",
             "言語パックのテンプレートを出力できませんでした。{0}",
             "無法匯出語言套件範本。{0}");
-        Seed("shortcuts.modifier_required", "请至少按住一个修饰键（Ctrl / Alt / Shift / Win）并搭配普通按键。",
-            "Please hold at least one modifier key (Ctrl / Alt / Shift / Win) with a regular key.",
-            "少なくとも 1 つの修飾キー (Ctrl / Alt / Shift / Win) と通常キーを同時に押してください。");
+        Seed("shortcuts.modifier_required", "请至少按住一个修饰键，再按一个普通按键。",
+            "Hold at least one modifier and press another key.",
+            "修飾キーを少なくとも 1 つ押しながら、別のキーを押してください。",
+            "請至少按住一個修飾鍵，再按一個一般按鍵。");
         Seed("shortcuts.global.previous_shortcut_retained", "组合键 {0} 已被其他程序占用，已自动保留原快捷键 {1}。",
             "Shortcut {0} is in use by another app; kept previous shortcut {1}.",
             "{0} は他のプログラムで使用中のため、元のショートカット {1} を維持しました。");
@@ -753,9 +754,10 @@ public static class I18n
 
         // Elevated App Restart in Quick Access
         Seed("quick_access.restart_as_admin_to_autofill", "以管理员身份重启以支持填充", "Restart as Admin to Autofill", "管理者として再起動して入力対応");
-        Seed("quick_access.elevated_app_press_ctrl_shift_c_copy_or", "管理员窗口 · 建议按 Ctrl+Shift+C 安全复制，或提权后自动填充",
-            "Elevated App · Press Ctrl+Shift+C to Copy, or Restart as Admin",
-            "管理者権限ウィンドウ · Ctrl+Shift+C でコピー、または管理者として再起動してください");
+        Seed("quick_access.elevated_app_press_ctrl_shift_c_copy_or", "管理员窗口 · 可按 {0} 安全复制，或以管理员身份启动后自动填充",
+            "Elevated app · Press {0} to copy securely or restart as administrator to use Auto-Type",
+            "管理者権限ウィンドウ · {0} で安全にコピーするか、管理者として再起動してください",
+            "系統管理員視窗 · 可按 {0} 安全複製，或以系統管理員身分啟動後自動填充");
 
         // Tray Header Alignment
 
@@ -782,14 +784,16 @@ public static class I18n
 
         // macOS Accessibility & CodeSign
         Seed("macos.open_accessibility_settings", "前往辅助功能授权", "Grant Accessibility", "アクセシビリティを許可");
-        Seed("macos.quick_access_permission_required", "未授予 macOS「辅助功能」权限 · 授权后即可读取窗口标题并自动填充，或按 Ctrl+Shift+C 安全复制",
-            "macOS Accessibility Permission Required · Grant access for Auto-Type & window titles, or press Ctrl+Shift+C to copy",
-            "macOS アクセシビリティ権限が必要です · 許可すると自動入力とウィンドウタイトル取得が有効になります（Ctrl+Shift+C で安全コピー可）");
+        Seed("macos.quick_access_permission_required", "未授予 macOS「辅助功能」权限 · 授权后可读取窗口标题并自动填充，也可按 {0} 安全复制",
+            "macOS Accessibility permission is required for Auto-Type and reading window titles. Press {0} to copy securely.",
+            "自動入力とウィンドウタイトルの取得には macOS のアクセシビリティ権限が必要です。{0} で安全にコピーできます。",
+            "未授予 macOS「輔助使用」權限 · 授權後可讀取視窗標題並自動填充，也可按 {0} 安全複製");
         Seed("macos.macos_accessibility_permission_granted", "已授予 macOS 辅助功能权限", "macOS Accessibility Permission Granted", "macOS アクセシビリティ権限は許可済み");
         Seed("macos.grant_macos_accessibility_permission", "授权 macOS 辅助功能（启用自动填充）", "Grant macOS Accessibility Permission", "macOS アクセシビリティを許可（自動入力を有効化）");
-        Seed("macos.accessibility_settings_opened", "已打开「系统设置 → 隐私与安全性 → 辅助功能」，勾选 WardType 后立即生效。",
-            "Opened System Settings → Privacy & Security → Accessibility; enable WardType to activate Auto-Type.",
-            "「システム設定 → プライバシーとセキュリティ → アクセシビリティ」を開きました。WardType をオンにすると即時有効になります。");
+        Seed("macos.accessibility_settings_opened", "请在「系统设置 → 隐私与安全性 → 辅助功能」中启用 WardType，应用会重新检查权限。",
+            "Enable WardType in System Settings → Privacy & Security → Accessibility. WardType will check the permission again.",
+            "「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で WardType を許可すると、権限が再確認されます。",
+            "請在「系統設定 → 隱私權與安全性 → 輔助使用」中啟用 WardType，應用程式會重新檢查權限。");
         Seed("macos.auto_type.permission_required", "macOS 尚未授予 WardType「辅助功能」权限，无法模拟按键。请前往「系统设置 → 隐私与安全性 → 辅助功能」勾选 WardType，或暂时使用安全复制密码。",
             "macOS Accessibility permission is required to simulate keystrokes. Enable WardType in System Settings → Privacy & Security → Accessibility, or use ephemeral Copy Password.",
             "キー入力を送信するには macOS のアクセシビリティ権限が必要です。「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で WardType を許可するか、安全コピーをご利用ください。");
@@ -1078,7 +1082,7 @@ public static class I18n
         Seed("rules.press_hold_here_drag_cursor_onto_target_app", "按住此处不放，拖动鼠标到目标应用窗口上松开", "Press & hold here, drag cursor onto target app window, and release", "ここを押したまま対象アプリウィンドウ上へドラッグして離します");
         Seed("entry.regenerate", "换一个", "Regenerate", "再生成");
         Seed("generator.avoid_ambiguous_characters_o_0_l_1", "排除易混淆字符 (O/0/l/1)", "Avoid ambiguous characters (O/0/l/1)", "紛らわしい文字を除外 (O/0/l/1)");
-        Seed("quick_access.note_target_runs_as_administrator_use_ctrl_shift", "提示：目标窗口为管理员权限，建议使用 Ctrl+Shift+C 安全复制密码。", "Note: Target runs as Administrator. Use Ctrl+Shift+C to copy password.", "注意: 対象ウィンドウは管理者権限です。Ctrl+Shift+C の安全コピーをご利用ください。");
+        Seed("quick_access.note_target_runs_as_administrator_use_ctrl_shift", "目标窗口以管理员身份运行。可按 {0} 安全复制密码。", "The target window runs as administrator. Press {0} to copy the password securely.", "対象ウィンドウは管理者権限で実行されています。{0} でパスワードを安全にコピーできます。", "目標視窗以系統管理員身分執行。可按 {0} 安全複製密碼。");
         Seed("quick_access.search_name_username_or_website_domain", "搜索名称、用户名或网站域名…", "Search name, username, or website domain…", "項目名・ユーザー名・ドメインを検索…");
         Seed("accounts.operation_canceled_or_timed_out", "操作已取消或超时。", "Operation canceled or timed out.", "操作がキャンセルまたはタイムアウトしました。");
         Seed("accounts.operation_failed", "操作未能完成：{0}", "Operation failed: {0}", "操作を完了できませんでした: {0}");
@@ -1536,7 +1540,7 @@ public static class I18n
         Seed("shortcuts.record_hint", "点击右侧的组合键即可重新录制。", "Click a key combination to record a new one.", "右側のキーの組み合わせをクリックすると、新しく設定できます。", "點擊右側的組合鍵即可重新錄製。");
         Seed("shortcuts.run_selected_fill_mode", "执行所选填充模式", "Run Selected Fill Mode", "選択した入力モードを実行", "執行所選填寫模式");
         Seed("shortcuts.click_to_record_shortcut", "点击录制快捷键", "Click to Record Shortcut", "クリックしてショートカットを設定", "點擊錄製快速鍵");
-        Seed("shortcuts.recording_hint", "按住 Ctrl、Alt、Shift 或系统键，再按一个普通键；Esc 取消。", "Hold Ctrl, Alt, Shift, or the system key and press another key. Esc cancels.", "Ctrl、Alt、Shift、またはシステムキーを押しながら別のキーを押してください。Esc でキャンセルします。", "按住 Ctrl、Alt、Shift 或系統鍵，再按另一個鍵；Esc 取消。");
+        Seed("shortcuts.recording_hint", "按住至少一个修饰键（{0}），再按一个普通键。按 Esc 取消。", "Hold at least one modifier ({0}) and press another key. Press Esc to cancel.", "修飾キー（{0}）を少なくとも 1 つ押しながら、別のキーを押してください。Esc でキャンセルします。", "按住至少一個修飾鍵（{0}），再按一個一般按鍵。按 Esc 取消。");
         Seed("settings.interface_language", "界面语言", "Interface Language", "表示言語", "介面語言");
         Seed("settings.theme", "界面主题", "Theme", "テーマ", "介面主題");
         Seed("settings.general", "常规", "General", "一般", "一般");
@@ -1572,10 +1576,10 @@ public static class I18n
         Seed("pro.manage_license", "管理授权", "Manage License", "ライセンスを管理", "管理授權");
         Seed("cli.github_download_route", "GitHub 下载通道：{0}", "GitHub download route: {0}", "GitHub ダウンロード経路：{0}", "GitHub 下載通道：{0}");
         Seed("generator.copied_securely_clipboard_clears_s", "已安全复制（{0} 秒后自动清空剪贴板）。", "Copied securely (clipboard clears in {0}s).", "安全にコピーしました（{0} 秒後にクリップボードを自動消去します）。", "已安全複製（{0} 秒後自動清空剪貼簿）。");
-        Seed("quick_access.keyboard_hint", "Enter 执行所选模式  ·  ↑↓ 切换条目  ·  {0} 填充并提交",
-            "Enter runs the selected mode  ·  ↑↓ selects an item  ·  {0} fills and submits",
-            "Enter 選んだモードで入力  ·  ↑↓ 項目を選択  ·  {0} 入力して送信",
-            "Enter 執行所選模式  ·  ↑↓ 切換項目  ·  {0} 填寫並送出");
+        Seed("quick_access.keyboard_hint", "{1} 执行所选模式  ·  ↑↓ 切换条目  ·  {0} 填充并提交",
+            "{1} runs the selected mode  ·  ↑↓ selects an item  ·  {0} fills and submits",
+            "{1} 選んだモードで入力  ·  ↑↓ 項目を選択  ·  {0} 入力して送信",
+            "{1} 執行所選模式  ·  ↑↓ 切換項目  ·  {0} 填寫並送出");
     }
 
     private static readonly (string Cn, string Tw)[] TermReplacements =

@@ -32,23 +32,7 @@ public static class AvaloniaShortcutHelper
         if (!binding.IsValid || !TryExtractShortcut(e, out var pressedMods, out uint pressedVk))
             return false;
 
-        if (pressedVk != binding.VirtualKey)
-            return false;
-
-        if (pressedMods == binding.Modifiers)
-            return true;
-
-        // Ergonomic macOS support: when a binding uses Ctrl (without Cmd), also accept Cmd with the same key.
-        if (OperatingSystem.IsMacOS() &&
-            binding.Modifiers.HasFlag(HotkeyModifiers.Control) &&
-            !binding.Modifiers.HasFlag(HotkeyModifiers.Win))
-        {
-            var macAliasMods = (binding.Modifiers & ~HotkeyModifiers.Control) | HotkeyModifiers.Win;
-            if (pressedMods == macAliasMods)
-                return true;
-        }
-
-        return false;
+        return binding.Matches(pressedMods, pressedVk);
     }
 
     public static uint MapKeyToPortableVk(Key key) => key switch

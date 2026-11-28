@@ -5,7 +5,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Controls.ApplicationLifetimes;
-using WardType.App.Platform.MacOS;
 using WardType.App.Platform.Windows;
 using WardType.App.Services;
 using WardType.App.UI;
@@ -22,7 +21,7 @@ namespace WardType.App.Views;
 /// - Shows native target app icon, app name, window title, and UIPI / Browser smart hints.
 /// - Unlocks inline with a Quick PIN or master password while retaining the captured target.
 /// - Ranked candidates with localized source pills: 「本机记忆」「应用匹配」「标题匹配」「正则」「2FA」.
-/// - Full keyboard-first operation: Enter, Ctrl+Enter, Ctrl+U, Ctrl+P, Ctrl+T, Ctrl+Shift+C, Ctrl+B, Esc.
+/// - Keyboard-first operation with configurable platform shortcuts and Enter/Escape.
 /// </summary>
 public sealed class QuickAccessWindow : Window
 {
@@ -68,6 +67,8 @@ public sealed class QuickAccessWindow : Window
         _controller = controller;
         _target = target;
         _unlockUsingPin = controller.QuickUnlock.HasPinConfigured;
+        var prefs = controller.Preferences;
+        string copyKey = prefs.GetShortcutLabel(ShortcutIds.QuickCopyPassword);
 
         Title = I18n.Get("quick_access.wardtype_quick_access");
         Icon = UiPalette.CreateBrandWindowIcon();
@@ -140,13 +141,7 @@ public sealed class QuickAccessWindow : Window
             UiIcons.Shield,
             danger: true,
             padding: new Thickness(10, 4));
-        macAccessibilityBtn.Click += (_, _) =>
-        {
-            MacOsWindowPlatform.OpenAccessibilitySettings();
-            Close();
-        };
-
-        bool macNeedsAccessibility = OperatingSystem.IsMacOS() && !MacOsWindowPlatform.IsAccessibilityTrusted();
+        bool macNeedsAccessibility = controller.Platform.CheckAccessibilityTrust?.Invoke() == false;
         var elevatedAlertBanner = new Border
         {
             Background = UiPalette.DangerBg,
@@ -163,8 +158,8 @@ public sealed class QuickAccessWindow : Window
                     new TextBlock
                     {
                         Text = macNeedsAccessibility
-                            ? I18n.Get("macos.quick_access_permission_required")
-                            : I18n.Get("quick_access.elevated_app_press_ctrl_shift_c_copy_or"),
+                            ? I18n.Format("macos.quick_access_permission_required", copyKey)
+                            : I18n.Format("quick_access.elevated_app_press_ctrl_shift_c_copy_or", copyKey),
                         Foreground = UiPalette.DangerText,
                         FontSize = 12,
                         FontWeight = FontWeight.Medium,
@@ -178,6 +173,18 @@ public sealed class QuickAccessWindow : Window
                         VerticalAlignment = VerticalAlignment.Center
                     }
                 }
+            }
+        };
+        macAccessibilityBtn.Click += (_, _) =>
+        {
+            if (controller.Platform.CheckAccessibilityTrust?.Invoke() == true)
+            {
+                elevatedAlertBanner.IsVisible = false;
+                controller.ReportStatus(I18n.Get("permissions.accessibility_ready"));
+            }
+            else if (controller.Platform.OpenAccessibilitySettings?.Invoke() == true)
+            {
+                Close();
             }
         };
 
@@ -360,9 +367,7 @@ public sealed class QuickAccessWindow : Window
             Child = new Grid { Children = { _candidatesList, _emptyResultsText } }
         };
 
-        var prefs = controller.Preferences;
         string fillSubmitKey = prefs.GetShortcutLabel(ShortcutIds.QuickFillSubmit);
-        string copyKey = prefs.GetShortcutLabel(ShortcutIds.QuickCopyPassword);
         string bindKey = prefs.GetShortcutLabel(ShortcutIds.QuickBindRule);
 
         _presetCombo = UiControls.CreateFillPresetCombo(prefs);
@@ -430,7 +435,7 @@ public sealed class QuickAccessWindow : Window
         var shortcutHintBar = new TextBlock
         {
             Text = I18n.Format(
-                "quick_access.keyboard_hint", fillSubmitKey),
+                "quick_access.keyboard_hint", fillSubmitKey, Preferences.FormatHotkey(HotkeyModifiers.None, 0x0D)),
             FontSize = 11,
             Foreground = UiPalette.InkMuted,
             TextTrimming = TextTrimming.CharacterEllipsis
@@ -590,7 +595,8 @@ public sealed class QuickAccessWindow : Window
 
             RefreshCandidateList();
             _statusText.Text = _target.Context.IsElevated
-                ? I18n.Get("quick_access.note_target_runs_as_administrator_use_ctrl_shift")
+                ? I18n.Format("quick_access.note_target_runs_as_administrator_use_ctrl_shift",
+                    _controller.Preferences.GetShortcutLabel(ShortcutIds.QuickCopyPassword))
                 : I18n.Get("quick_access.focus_target_hint");
         }
     }

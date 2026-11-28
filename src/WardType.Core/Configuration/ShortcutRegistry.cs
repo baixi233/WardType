@@ -70,11 +70,24 @@ public sealed record ShortcutDefinition(
     HotkeyModifiers DefaultModifiers,
     uint DefaultVirtualKey,
     string TitleKey,
-    string DescriptionKey)
+    string DescriptionKey,
+    HotkeyModifiers? MacModifiers = null,
+    uint? MacVirtualKey = null)
 {
     public string DisplayTitle => I18n.Get(TitleKey);
     public string DisplayDescription => I18n.Get(DescriptionKey);
-    public ShortcutBinding DefaultBinding => new(DefaultModifiers, DefaultVirtualKey);
+    public ShortcutBinding DefaultBinding => GetDefaultBinding();
+
+    public ShortcutBinding GetDefaultBinding(bool? macOS = null)
+    {
+        if (!(macOS ?? OperatingSystem.IsMacOS()))
+            return new(DefaultModifiers, DefaultVirtualKey);
+
+        var modifiers = DefaultModifiers.HasFlag(HotkeyModifiers.Control)
+            ? (DefaultModifiers & ~HotkeyModifiers.Control) | HotkeyModifiers.Win
+            : DefaultModifiers;
+        return new(MacModifiers ?? modifiers, MacVirtualKey ?? DefaultVirtualKey);
+    }
 }
 
 /// <summary>
@@ -82,16 +95,19 @@ public sealed record ShortcutDefinition(
 /// </summary>
 public static class ShortcutCatalog
 {
+    public static readonly ShortcutDefinition GlobalQuickAccess = new(
+        ShortcutIds.GlobalQuickAccess,
+        ShortcutScope.Global,
+        HotkeyModifiers.Control | HotkeyModifiers.Alt,
+        0x20, // Space
+        "shortcuts.global.quick_access.title",
+        "shortcuts.global.quick_access.description",
+        HotkeyModifiers.Control | HotkeyModifiers.Win,
+        0x4B); // K
+
     public static readonly IReadOnlyList<ShortcutDefinition> All = new[]
     {
-        // Global
-        new ShortcutDefinition(
-            ShortcutIds.GlobalQuickAccess,
-            ShortcutScope.Global,
-            HotkeyModifiers.Control | HotkeyModifiers.Alt,
-            0x20, // Space
-            "shortcuts.global.quick_access.title",
-            "shortcuts.global.quick_access.description"),
+        GlobalQuickAccess,
 
         // Quick Access Panel
         new ShortcutDefinition(

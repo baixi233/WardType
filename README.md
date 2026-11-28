@@ -28,13 +28,13 @@
 **Free** supports one active vault, exact window rules, standard and single-field Auto-Type, manual sync, and all safety protections. **Pro** adds parallel vaults, regex rules, custom Auto-Type sequences, automatic TOTP handoff, and background sync. When WardType returns to Free, all saved account profiles stay visible and the first is marked **In Use**. You can sign out of or remove any saved account. Signing out keeps its position, and removing the first enables the next account. Connecting an additional account requires Pro. Existing Pro rules remain available after reactivation.
 
 - **⚡ Spotlight-Grade Global Quick Access Panel & Centralized Shortcut Manager**
-  - Press the global hotkey (default `Ctrl + Alt + Space`) to capture the foreground window and input focus. On the **Shortcuts** page, click a key combination to record a replacement. The page shows conflicts in the affected row and offers a reset to defaults.
+  - Press the global hotkey to capture the foreground window and input focus. The default is `Ctrl + Alt + Space` on Windows and `⌃⌘K` (Control + Command + K) on macOS. On the **Shortcuts** page, click a key combination to record a replacement. The page shows conflicts in the affected row and offers a reset to defaults.
   - Quick Access recommends entries based on the target app and window title. Use the following keys on the selected entry:
     - `Enter`: Run the selected fill mode
-    - `Ctrl + Enter`: Run **Fill & Submit**, adding `Enter` if the sequence does not end with it already
-    - `Ctrl + U` / `Ctrl + P` / `Ctrl + T`: Type Username / Password / live 2FA TOTP code individually
-    - `Ctrl + Shift + C`: Securely copy a password (verifies and clears the clipboard after 30 seconds by default and excludes the copy from Windows clipboard history and cloud sync).
-    - `Ctrl + B`: Bind the captured window as a synced desktop rule for the selected entry
+    - `Ctrl + Enter` / `⌘↩`: Run **Fill & Submit**, adding `Enter` if the sequence does not end with it already
+    - `Ctrl + U` / `⌘U`, `Ctrl + P` / `⌘P`, `Ctrl + T` / `⌘T`: Type Username, Password, or live 2FA TOTP code individually
+    - `Ctrl + Shift + C` / `⇧⌘C`: Securely copy a password (verifies and clears the clipboard after 30 seconds by default and excludes the copy from Windows clipboard history and cloud sync).
+    - `Ctrl + B` / `⌘B`: Bind the captured window as a synced desktop rule for the selected entry
   - Set **Settings → Auto-Type → Default Fill Mode** to choose the initial mode each time Quick Access opens. WardType saves the setting locally and keeps it across restarts. Switching modes inside Quick Access applies only until it closes.
   - **Smart Fill (Rule Sequence)** runs the matched rule's custom keystrokes when available, otherwise the global default sequence. Pro supports customizing both. **Standard Fill** always types `Username → Tab → Password`. The single-field modes type only the selected field. All modes use the same entry recommendations.
   - **2FA Handoff**: Optionally copies the live TOTP verification code to clipboard automatically after autofilling a 2FA login.
@@ -177,7 +177,7 @@ flowchart LR
 3. **Connect & Unlock**: Click **Connect Account** to open the native login form (supports Official US / EU Cloud and self-hosted Vaultwarden, **API Key + Master Password** and **Email + Master Password + 2FA**, running silently with no console pop-ups). You can encrypt and save the server and account details locally, including the Client Secret for API Key sign-in. Unlocking still requires your Master Password or Quick PIN.
 4. **Bind & Auto-Type**:
    - Select a login in the main window, drag **Drag to Target Window** onto a desktop app, and confirm the rule in the editor to sync it.
-   - Focus a login field and press **`Ctrl + Alt + Space`**. Confirm the entry and fill mode in Quick Access, then press **`Enter`** to type.
+   - Focus a login field and press **`Ctrl + Alt + Space`** on Windows or **`⌃⌘K`** on macOS. Confirm the entry and fill mode in Quick Access, then press **`Enter`** to type.
 
 ---
 

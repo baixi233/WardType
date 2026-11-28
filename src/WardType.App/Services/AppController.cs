@@ -482,9 +482,7 @@ public sealed class AppController : IDisposable
             return false;
         }
 
-        Preferences.Modifiers = modifiers;
-        Preferences.HotkeyVirtualKey = virtualKey;
-        Preferences.HotkeyLabel = Preferences.FormatHotkey(modifiers, virtualKey);
+        Preferences.SetGlobalHotkey(modifiers, virtualKey);
         Preferences.Save();
         _hotkeyAvailable = true;
         ReportStatus(I18n.Format("vault.global_shortcut_updated_to", Preferences.HotkeyLabel));
@@ -545,7 +543,8 @@ public sealed class AppController : IDisposable
         var def = ShortcutCatalog.Find(actionId);
         if (def == null) return false;
 
-        return TryChangeShortcut(actionId, def.DefaultModifiers, def.DefaultVirtualKey, out errorMessage);
+        var binding = def.DefaultBinding;
+        return TryChangeShortcut(actionId, binding.Modifiers, binding.VirtualKey, out errorMessage);
     }
 
     public bool ResetAllShortcuts(out string? warningMessage)
@@ -553,15 +552,15 @@ public sealed class AppController : IDisposable
         warningMessage = null;
         Preferences.ResetAllAppShortcuts();
 
-        var globalDef = ShortcutCatalog.Find(ShortcutIds.GlobalQuickAccess)!;
-        bool globalOk = TryChangeGlobalHotkey(globalDef.DefaultModifiers, globalDef.DefaultVirtualKey);
+        var globalDefault = ShortcutCatalog.GlobalQuickAccess.DefaultBinding;
+        bool globalOk = TryChangeGlobalHotkey(globalDefault.Modifiers, globalDefault.VirtualKey);
         Preferences.Save();
 
         if (!globalOk)
         {
             warningMessage = I18n.Format(
                 "shortcuts.reset_global_conflict",
-                globalDef.DefaultBinding.FormatLabel());
+                globalDefault.FormatLabel());
             ReportStatus(warningMessage);
             StateChanged?.Invoke();
             return false;

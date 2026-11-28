@@ -327,19 +327,19 @@ public sealed class CandidateRankerAndSecurityTests
             Assert.Null(fresh.FindConflictingShortcut(def.Id, binding.Modifiers, binding.VirtualKey));
         }
 
-        // Same-scope conflict detection: QuickTypePassword defaults to Ctrl+P, so binding QuickTypeUsername to Ctrl+P conflicts!
+        var passwordShortcut = fresh.GetShortcut(WardType.Core.Configuration.ShortcutIds.QuickTypePassword);
+        // The same combination conflicts within Quick Access but is available in the main window.
         var conflict = fresh.FindConflictingShortcut(
             WardType.Core.Configuration.ShortcutIds.QuickTypeUsername,
-            WardType.Core.Configuration.HotkeyModifiers.Control,
-            0x50); // P
+            passwordShortcut.Modifiers,
+            passwordShortcut.VirtualKey);
         Assert.NotNull(conflict);
         Assert.Equal(WardType.Core.Configuration.ShortcutIds.QuickTypePassword, conflict!.Id);
 
-        // Different scope (MainWindow vs QuickAccess) should NOT conflict
         var crossScope = fresh.FindConflictingShortcut(
             WardType.Core.Configuration.ShortcutIds.MainSearch,
-            WardType.Core.Configuration.HotkeyModifiers.Control,
-            0x50); // Ctrl+P is in QuickAccess, not MainWindow
+            passwordShortcut.Modifiers,
+            passwordShortcut.VirtualKey);
         Assert.Null(crossScope);
 
         // Save & reload customized shortcut

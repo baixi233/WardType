@@ -19,6 +19,8 @@ public sealed class PlatformServices : IDisposable
     public required ISessionLockMonitor SessionMonitor { get; init; }
     public required ICoreSignatureVerifier? SignatureVerifier { get; init; }
     public Action<nint>? BindMainWindowHandle { get; init; }
+    internal Func<bool>? CheckAccessibilityTrust { get; init; }
+    internal Func<bool>? OpenAccessibilitySettings { get; init; }
 
     public static PlatformServices CreateDefault()
     {
@@ -50,7 +52,9 @@ public sealed class PlatformServices : IDisposable
                 HotkeyService = macHook,
                 SessionMonitor = macHook,
                 SignatureVerifier = new MacOsCodeSignVerifier(),
-                BindMainWindowHandle = _ => macHook.Start()
+                BindMainWindowHandle = _ => macHook.Start(),
+                CheckAccessibilityTrust = () => MacOsWindowPlatform.IsAccessibilityTrusted(),
+                OpenAccessibilitySettings = MacOsWindowPlatform.OpenAccessibilitySettings
             };
         }
 
