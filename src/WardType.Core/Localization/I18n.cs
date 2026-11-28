@@ -738,6 +738,7 @@ public static class I18n
         Seed("刷新语言包", "Reload Packs", "言語パックを再読込");
         Seed("导出参考模板", "Export Templates", "テンプレート出力");
         Seed("打开语言包目录", "Open Locales Folder", "フォルダを開く");
+        Seed("下载其他语言", "Download More Languages", "他の言語をダウンロード", "下載其他語言");
         Seed("语言包目录：{0}", "Locales folder: {0}", "言語パックフォルダ：{0}");
         Seed("已打开语言包目录：{0}", "Opened locales folder: {0}", "言語パックフォルダを開きました：{0}");
         Seed("无法打开目录：{0}", "Unable to open folder: {0}", "フォルダを開けませんでした：{0}");

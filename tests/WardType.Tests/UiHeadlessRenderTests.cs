@@ -147,6 +147,23 @@ public sealed class UiHeadlessRenderTests
         defaultFillMode.SelectedValue = FillPreset.PasswordOnly;
         Assert.Equal(FillPreset.PasswordOnly, Preferences.Load(tempSettings).EffectiveDefaultFillPreset);
 
+        var languagePacks = Assert.Single(mainWin.GetVisualDescendants().OfType<Expander>(),
+            expander => expander.IsEffectivelyVisible && Equals(expander.Header, "自定义语言包"));
+        languagePacks.IsExpanded = true;
+        Dispatcher.UIThread.RunJobs();
+        if (WardTypeSite.LocalesPage is { } localesPage)
+        {
+            var downloadLanguages = ButtonWithLabel(mainWin, "下载其他语言");
+            Assert.True(downloadLanguages.IsEnabled);
+            Assert.Equal(localesPage.AbsoluteUri, ToolTip.GetTip(downloadLanguages));
+        }
+        else
+        {
+            Assert.DoesNotContain(mainWin.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text == "下载其他语言");
+        }
+        languagePacks.IsExpanded = false;
+
         var addAccount = ButtonWithLabel(mainWin, "添加并行账号…");
         Click(addAccount);
         Dispatcher.UIThread.RunJobs();

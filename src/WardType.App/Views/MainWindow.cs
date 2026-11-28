@@ -2928,8 +2928,17 @@ public sealed partial class MainWindow : Window
         };
 
         reloadLangBtn.Margin = new Thickness(0, 0, 8, 6);
-        openLocalesDirBtn.Margin = new Thickness(0, 0, 0, 6);
+        openLocalesDirBtn.Margin = new Thickness(0, 0, 8, 6);
         var languagePackActions = new WrapPanel { Children = { reloadLangBtn, openLocalesDirBtn } };
+        if (WardTypeSite.LocalesPage is { } localesPage)
+        {
+            var downloadLanguagesBtn = UiControls.ActionButton(
+                I18n.S("下载其他语言", "Download More Languages"), UiIcons.ExternalLink);
+            downloadLanguagesBtn.Margin = new Thickness(0, 0, 0, 6);
+            ToolTip.SetTip(downloadLanguagesBtn, localesPage.AbsoluteUri);
+            downloadLanguagesBtn.Click += (_, _) => OpenExternalUrl(localesPage.AbsoluteUri);
+            languagePackActions.Children.Add(downloadLanguagesBtn);
+        }
 
         var startupRow = UiControls.SettingToggleRow(
             I18n.S("开机自动启动", "Launch at Windows Startup"),

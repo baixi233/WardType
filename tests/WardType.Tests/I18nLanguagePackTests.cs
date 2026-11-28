@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using WardType.App.Services;
 using WardType.Core.Localization;
 using Xunit;
 
@@ -10,6 +11,19 @@ namespace WardType.Tests;
 
 public sealed class I18nLanguagePackTests
 {
+    [Theory]
+    [InlineData("https://example.com", "https://example.com/locales")]
+    [InlineData("https://example.com:443/pro/activate/", "https://example.com/locales")]
+    [InlineData("https://example.com:8443/pro/request?campaign=test#form", "https://example.com:8443/locales")]
+    [InlineData("", null)]
+    [InlineData("http://example.com/request", null)]
+    [InlineData("https://user@example.com/request", null)]
+    public void LanguageDownloadPageUsesTheConfiguredHttpsSite(string configuredUrl, string? expected)
+    {
+        var requestPage = WardTypeSite.ParseRequestUrl(configuredUrl);
+        Assert.Equal(expected, WardTypeSite.GetLocalesPage(requestPage)?.AbsoluteUri);
+    }
+
     [Fact]
     public void Auto_Mode_Detects_Common_System_Languages_And_Switches_Live()
     {
@@ -61,6 +75,7 @@ public sealed class I18nLanguagePackTests
                 Assert.Contains("默认填充模式", pack.Translations.Keys);
                 Assert.Contains("获取可下载版本", pack.Translations.Keys);
                 Assert.Contains("高级选项", pack.Translations.Keys);
+                Assert.Contains("下载其他语言", pack.Translations.Keys);
                 Assert.DoesNotContain("填充密码后自动发送 Enter 提交登录", pack.Translations.Keys);
             }
             var traditional = JsonSerializer.Deserialize<LocalePack>(File.ReadAllText(Path.Combine(tempLocalesDir, "zh-TW.json")))!;

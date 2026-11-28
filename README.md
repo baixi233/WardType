@@ -64,6 +64,7 @@
 - **🌐 Extensible Single-Language Pack i18n (`WardTypeData/locales/*.json`)**
   - Defaults to your system language (`auto`) and includes **Simplified Chinese (`zh-CN`)**, **Traditional Chinese (`zh-TW`)**, **English (`en-US`)**, and **Japanese (`ja-JP`)**. Changing the language refreshes the main window and tray menu immediately. Reopen any existing dialogs to see the new language.
   - Built-in languages stay cleanly embedded inside `WardType.exe` with zero `WardTypeData/locales/` files created on startup; drop standalone JSON packs (e.g. `de-DE.json`, `fr-FR.json`, `ko-KR.json`, or partial overrides for built-in languages) into `WardTypeData/locales/` on demand and click **Reload Packs**.
+  - In **Settings → Custom Language Packs**, click **Download More Languages** to open the language pack catalog in your browser when the build has a configured site.
 
 ---
 
@@ -246,7 +247,7 @@ Configure the following under **Settings → Environments → release → Enviro
 | --- | --- |
 | `WARDTYPE_UPDATE_REPOSITORY` | WardType GitHub repository, for example `your-org/wardtype-releases`. Required for tag releases. |
 | `WARDTYPE_PRO_PUBLIC_KEY` | Base64 P-256 public key from the issuer. Required for tag releases. |
-| `WARDTYPE_PRO_REQUEST_URL` | Optional HTTPS page for obtaining an activation key. Leaving it blank hides the button. |
+| `WARDTYPE_PRO_REQUEST_URL` | Optional HTTPS activation request page. The app also uses the same site's `/locales` page for language pack downloads. Leaving it blank hides both links. |
 | `WARDTYPE_GEMINI_MODELS` | Optional comma-separated Gemini model fallback order for release notes. Defaults to `gemini-4-hydrogen,gemini-3.8-flash`. |
 | `GEMINI_API_KEY` *(Environment secret)* | Optional Google AI Studio API key for bilingual (English + Simplified Chinese) release notes (falls back across `WARDTYPE_GEMINI_MODELS`, then Conventional Commits when unset or unavailable). |
 

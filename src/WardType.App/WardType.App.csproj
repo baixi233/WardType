@@ -14,6 +14,7 @@
   <ItemGroup>
     <None Include="../../LICENSE" Pack="true" PackagePath="" />
     <EmbeddedResource Include="Assets\WardType.ico" LogicalName="WardType.Assets.WardType.ico" />
+    <AssemblyMetadata Include="ProRequestUrl" Value="$(WardTypeProRequestUrl)" />
   </ItemGroup>
 
   <ItemGroup>

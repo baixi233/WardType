@@ -137,7 +137,7 @@ public sealed class OfflineLicenseTests
     [InlineData("https://example.test/activate", "https://example.test/activate")]
     public void ActivationLinkRequiresAConfiguredHttpsPage(string? configuredUrl, string? expected)
     {
-        Assert.Equal(expected, ProEdition.ResolveLicenseRequestUrl(configuredUrl)?.AbsoluteUri);
+        Assert.Equal(expected, WardTypeSite.ParseRequestUrl(configuredUrl)?.AbsoluteUri);
     }
 
     [Fact]

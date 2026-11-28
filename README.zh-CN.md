@@ -64,6 +64,7 @@
 - **🌐 可扩展单语言包国际化 (`WardTypeData/locales/*.json`)**
   - 默认跟随系统语言（`auto`），内置 **简体中文（`zh-CN`）**、**繁體中文（`zh-TW`）**、**English（`en-US`）** 和 **日本語（`ja-JP`）**。切换语言后，主窗口和托盘菜单立即刷新，已打开的弹窗在重新打开时使用新语言。
   - 默认 4 套语言纯内嵌于 `WardType.exe`，启动时不自动创建 `WardTypeData/locales/` 目录；有需要时可按需放入外部 `.json` 语言包（如 `de-DE.json`、`fr-FR.json`、`ko-KR.json`，也支持局部或完整覆写内置 4 种语言）到 `WardTypeData/locales/` 并点击「刷新语言包」即刻生效。
+  - 如果构建时配置了站点，在「偏好设置 → 自定义语言包」点击「下载其他语言」即可在浏览器打开语言包目录。
 
 ---
 
@@ -246,7 +247,7 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 | --- | --- |
 | `WARDTYPE_UPDATE_REPOSITORY` | WardType 的 GitHub 仓库，例如 `your-org/wardtype-releases`。标签发行必填。 |
 | `WARDTYPE_PRO_PUBLIC_KEY` | 发卡端生成的 Base64 P-256 公钥。标签发行必填。 |
-| `WARDTYPE_PRO_REQUEST_URL` | 获取激活码的 HTTPS 页面，可选。留空时隐藏按钮。 |
+| `WARDTYPE_PRO_REQUEST_URL` | 获取激活码的 HTTPS 页面，可选。应用也会用同一站点的 `/locales` 页面提供语言包下载。留空时隐藏两个链接。 |
 | `WARDTYPE_GEMINI_MODELS` | 可选，逗号分隔的 Gemini 更新日志模型降级顺序，默认 `gemini-4-hydrogen,gemini-3.8-flash`。 |
 | `GEMINI_API_KEY` *（Environment secret）* | 可选 Google AI Studio API Key，用于生成中英双语更新日志（按 `WARDTYPE_GEMINI_MODELS` 依次降级，未配置或不可用时无缝回退至 Conventional Commits 分类日志）。 |
 

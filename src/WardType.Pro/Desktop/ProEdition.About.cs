@@ -1,4 +1,3 @@
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -204,11 +203,7 @@ internal sealed partial class ProEdition
         }
         panel.Children.Add(row);
 
-        var request = activationAvailable
-            ? typeof(MachineCode).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-                .FirstOrDefault(metadata => metadata.Key == "ProRequestUrl")?.Value
-            : null;
-        if (ResolveLicenseRequestUrl(request) is { } requestUrl)
+        if (activationAvailable && WardTypeSite.ActivationRequestPage is { } requestUrl)
         {
             copy.Margin = new Thickness(0, 2, 8, 2);
             var open = UiControls.ActionButton(
@@ -230,12 +225,6 @@ internal sealed partial class ProEdition
 
         return panel;
     }
-
-    internal static Uri? ResolveLicenseRequestUrl(string? configuredUrl) =>
-        Uri.TryCreate(configuredUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps &&
-        url.Host.Length > 0 && url.UserInfo.Length == 0
-            ? url
-            : null;
 
     private static string Describe(LicenseResult license) => license.Status switch
     {

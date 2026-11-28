@@ -11,7 +11,6 @@
     <InternalsVisibleTo Include="WardType.Pro.Issuer" />
     <AssemblyMetadata Include="ProPublicKey" Value="$(WardTypeProPublicKey)" />
     <AssemblyMetadata Include="ReleaseDateUtc" Value="$(WardTypeReleaseDateUtc)" />
-    <AssemblyMetadata Include="ProRequestUrl" Value="$(WardTypeProRequestUrl)" />
   </ItemGroup>
   <Target Name="ValidateProReleaseDate" BeforeTargets="GenerateAssemblyInfo"
           Condition="'$(WardTypeProPublicKey)' != '' and '$(WardTypeReleaseDateUtc)' == ''">
