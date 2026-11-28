@@ -352,11 +352,18 @@ public sealed class UiHeadlessRenderTests
         WardType.Core.Localization.I18n.Configure(WardType.Core.Localization.I18n.JaJpCode);
         var japaneseQuick = new QuickAccessWindow(controller, new CapturedWindowTarget { Context = sampleCtx });
         japaneseQuick.Show();
-        Dispatcher.UIThread.RunJobs();
-        Assert.Contains(japaneseQuick.GetVisualDescendants().OfType<TextBlock>(),
-            text => text.IsEffectivelyVisible && text.Text?.StartsWith("Enter 選んだモードで入力", StringComparison.Ordinal) == true);
-        japaneseQuick.Close();
-        WardType.Core.Localization.I18n.Configure(WardType.Core.Localization.I18n.ZhCnCode);
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            string confirmKey = OperatingSystem.IsMacOS() ? "↩" : "Enter";
+            Assert.Contains(japaneseQuick.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text?.StartsWith($"{confirmKey} 選んだモードで入力", StringComparison.Ordinal) == true);
+        }
+        finally
+        {
+            japaneseQuick.Close();
+            WardType.Core.Localization.I18n.Configure(WardType.Core.Localization.I18n.ZhCnCode);
+        }
 
         // Render pure English (en-US) screenshot suite for English README.md
         if (!string.IsNullOrEmpty(previewDir))
