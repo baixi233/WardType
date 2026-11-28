@@ -28,17 +28,19 @@
 **Free** supports one active vault, exact window rules, standard and single-field Auto-Type, manual sync, and all safety protections. **Pro** adds parallel vaults, regex rules, custom Auto-Type sequences, automatic TOTP handoff, and background sync. When WardType returns to Free, all saved account profiles stay visible and the first is marked **In Use**. You can sign out of or remove any saved account. Signing out keeps its position, and removing the first enables the next account. Connecting an additional account requires Pro. Existing Pro rules remain available after reactivation.
 
 - **⚡ Spotlight-Grade Global Quick Access Panel & Centralized Shortcut Manager**
-  - Press the global hotkey (default `Ctrl + Alt + Space`) to immediately capture the foreground target window and input focus, or manage **every Global, Quick Access, and Main Window shortcut** from the dedicated **Shortcuts** page with interactive key recording, automatic conflict detection/rollback, and one-click reset.
-  - Automatically extracts the target process icon, executable name, and window title, prioritizing matched entries with a pure keyboard workflow:
-    - `Enter`: Smart Fill (default `Username → Tab → Password`, or the rule's custom keystroke sequence)
-    - `Ctrl + Enter`: Fill and automatically press `Enter` to submit login
+  - Press the global hotkey (default `Ctrl + Alt + Space`) to capture the foreground window and input focus. On the **Shortcuts** page, click a key combination to record a replacement. The page shows conflicts in the affected row and offers a reset to defaults.
+  - Quick Access recommends entries based on the target app and window title. Use the following keys on the selected entry:
+    - `Enter`: Run the selected fill mode
+    - `Ctrl + Enter`: Run **Fill & Submit**, adding `Enter` if the sequence does not end with it already
     - `Ctrl + U` / `Ctrl + P` / `Ctrl + T`: Type Username / Password / live 2FA TOTP code individually
     - `Ctrl + Shift + C`: Securely copy a password (verifies and clears the clipboard after 30 seconds by default and excludes the copy from Windows clipboard history and cloud sync).
-    - `Ctrl + B`: Bind the current captured window as an encrypted synced desktop rule for the selected item
+    - `Ctrl + B`: Bind the captured window as a synced desktop rule for the selected entry
+  - Set **Settings → Auto-Type → Default Fill Mode** to choose the initial mode each time Quick Access opens. WardType saves the setting locally and keeps it across restarts. Switching modes inside Quick Access applies only until it closes.
+  - **Smart Fill (Rule Sequence)** runs the matched rule's custom keystrokes when available, otherwise the global default sequence. Pro supports customizing both. **Standard Fill** always types `Username → Tab → Password`. The single-field modes type only the selected field. All modes use the same entry recommendations.
   - **2FA Handoff**: Optionally copies the live TOTP verification code to clipboard automatically after autofilling a 2FA login.
 - **🎯 Drag-to-Detect Window Crosshair & Live Regex Preview**
   - Press and drag the "Drag to Target Window" crosshair from the item inspector or rule editor onto any desktop application window to capture its attributes automatically.
-  - Supports **Exact Match** and **Regular Expressions** (protected by a 50ms timeout fuse), complete with editable test samples, live match status, and URI preview.
+  - Test **Exact Match** or **Regular Expression** (Pro, with a 50 ms timeout) against a sample. **Advanced Options** shows the generated URI and optional custom keystroke sequence.
 - **🔄 Zero-Intrusion Cross-Device Rule Sync (`wardtype://`)**
   - Stores desktop rules in Bitwarden's native `login.uris` with **`Never match` (`Never = 5`)**, syncing end-to-end across devices without polluting official browser extensions or mobile autofill.
   - **Dual-Device Concurrency Merge**: Automatically syncs the latest cloud revision before adding or removing desktop rules, preserving concurrent password, website URI match mode, TOTP secret, and custom field changes from other devices; aborts full-item overwrites when a revision conflict is detected.
@@ -46,7 +48,7 @@
   - Inspect, reveal, securely copy, and edit Bitwarden custom fields directly; reference them inside custom Auto-Type sequences via `{FIELD:FieldName}` (ideal for enterprise ERP/VPN tenant codes or secondary PINs).
   - Filter logins by **All / ★ Favorites / With Rules** or Bitwarden **Folders**, with optional silent background auto-sync every 15/30/60 minutes while unlocked.
 - **Vault Fast Mode on Windows**
-  - Enabled by default on Windows. Each unlocked account reuses its own process over a preconnected private pipe, with no TCP listener. Locking, suspend, and exit end the worker. Settings can disable the mode. Connection failures use individual CLI commands.
+  - Enabled by default on Windows. Each unlocked account reuses its own process over a preconnected private pipe, with no TCP listener. Locking, suspend, and exit end the worker. Turn it off under **Core CLI → Local Versions & Performance**. Connection failures use individual CLI commands.
   - Bitwarden CLI manages its own local vault files. An older CLI may require a fresh profile and a new sign-in after a downgrade.
 - **🔐 Built-in Cross-Platform Quick PIN & Strict Unlock Policy**
   - Supports built-in Quick PIN (`PBKDF2-SHA256` 210,000 iterations + `AES-256-GCM`, ASCII alphanumeric only, automatically wiped after 3 failed attempts) alongside Master Password unlock—consistent across platforms without OS biometric lock-in, supporting inline unlock inside Quick Access without losing target window focus. The optional encrypted credential store saves your server and account details, including the Client ID and Client Secret if you sign in with an API Key. WardType never saves your Master Password.
@@ -60,7 +62,7 @@
   - Checks official GitHub Releases directly, with an optional silent startup check at most once per 24 hours. A configured mirror can accelerate package downloads.
   - Enforces file size and mandatory SHA-256 verification (`SHA256SUMS.txt` / GitHub digest) before atomic Windows `WardType.exe` replacement with `.bak` rollback and automatic relaunch, or opening verified `.dmg`/`.zip` packages on macOS. The changelog loads Markdown notes from GitHub Releases, tries the configured HTTPS mirror first, and offers a retry when loading fails.
 - **🌐 Extensible Single-Language Pack i18n (`WardTypeData/locales/*.json`)**
-  - Defaults to current OS language (`auto`) with 4 built-in languages (**Simplified Chinese `zh-CN`**, **Traditional Chinese `zh-TW`**, **English `en-US`**, **Japanese `ja-JP`**) and live hot-reload across all windows and tray menus.
+  - Defaults to your system language (`auto`) and includes **Simplified Chinese (`zh-CN`)**, **Traditional Chinese (`zh-TW`)**, **English (`en-US`)**, and **Japanese (`ja-JP`)**. Changing the language refreshes the main window and tray menu immediately. Reopen any existing dialogs to see the new language.
   - Built-in languages stay cleanly embedded inside `WardType.exe` with zero `WardTypeData/locales/` files created on startup; drop standalone JSON packs (e.g. `de-DE.json`, `fr-FR.json`, `ko-KR.json`, or partial overrides for built-in languages) into `WardTypeData/locales/` on demand and click **Reload Packs**.
 
 ---
@@ -169,11 +171,11 @@ flowchart LR
 ## 🚀 Quick Start
 
 1. **Launch**: On Windows, extract the release archive for your architecture and run `WardType.exe`. The portable build requires the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), and the standalone build includes it. Use `WardType.exe --tray` to start in the system tray. On macOS, open the DMG or extract the ZIP for your Mac and move `WardType.app` to Applications.
-2. **Prepare Core CLI**: WardType requires the official **Bitwarden CLI OSS 2025.9.0 or newer**. In **Core CLI**, click **Fetch Releases** to see up to 20 supported stable versions as pages load. Select **Download & Activate** or browse to a local OSS executable. WardType checks the version and build before activation. You can configure an HTTPS mirror prefix such as `https://proxy.example.com/` with automatic fallback to GitHub.
+2. **Prepare Core CLI**: WardType requires the official **Bitwarden CLI OSS 2025.9.0 or newer**. Open **Core CLI** and click **Find Available Versions** to list up to 20 supported stable versions as they load. Choose a version to **Download & Activate**, or use **Browse local** to select an existing OSS executable. WardType checks the version and build before activation. An HTTPS mirror prefix such as `https://proxy.example.com/` can accelerate downloads, with automatic fallback to GitHub.
 3. **Connect & Unlock**: Click **Connect Account** to open the native login form (supports Official US / EU Cloud and self-hosted Vaultwarden, **API Key + Master Password** and **Email + Master Password + 2FA**, running silently with no console pop-ups). You can encrypt and save the server and account details locally, including the Client Secret for API Key sign-in. Unlocking still requires your Master Password or Quick PIN.
 4. **Bind & Auto-Type**:
-   - Select any login in the main window and drag **Drag to Target Window** onto a desktop application window to bind a synced rule;
-   - Focus any login input field in a desktop app, press **`Ctrl + Alt + Space`**, and hit **`Enter`** to Auto-Type.
+   - Select a login in the main window, drag **Drag to Target Window** onto a desktop app, and confirm the rule in the editor to sync it.
+   - Focus a login field and press **`Ctrl + Alt + Space`**. Confirm the entry and fill mode in Quick Access, then press **`Enter`** to type.
 
 ---
 

@@ -366,7 +366,7 @@ public sealed class QuickAccessWindow : Window
         string bindKey = prefs.GetShortcutLabel(ShortcutIds.QuickBindRule);
 
         _presetCombo = UiControls.CreateFillPresetCombo(prefs);
-        _presetCombo.Width = 192;
+        _presetCombo.Width = 232;
         _presetCombo.Height = 34;
         _presetCombo.SelectedValue = prefs.EffectiveDefaultFillPreset;
 
@@ -1010,7 +1010,7 @@ public sealed class QuickAccessWindow : Window
             return;
 
         _statusText.Text = copyPassword
-            ? I18n.Format("已复制密码（{0} 秒后自动清空剪贴板）。", "Password copied (auto-clears in {0}s).", _controller.Preferences.ClipboardClearSeconds)
+            ? I18n.Format("已复制密码（{0} 秒后自动清空剪贴板）。", "Password copied (clipboard clears in {0}s).", _controller.Preferences.ClipboardClearSeconds)
             : I18n.Format("已复制用户名（{0} 秒后自动清空剪贴板）。", "Username copied (auto-clears in {0}s).", _controller.Preferences.ClipboardClearSeconds);
     }
 

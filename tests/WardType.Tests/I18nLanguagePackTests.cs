@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using WardType.Core.Localization;
 using Xunit;
 
@@ -54,6 +55,20 @@ public sealed class I18nLanguagePackTests
             Assert.True(File.Exists(Path.Combine(tempLocalesDir, "zh-TW.json")));
             Assert.True(File.Exists(Path.Combine(tempLocalesDir, "en-US.json")));
             Assert.True(File.Exists(Path.Combine(tempLocalesDir, "ja-JP.json")));
+            foreach (string path in exported)
+            {
+                var pack = JsonSerializer.Deserialize<LocalePack>(File.ReadAllText(path))!;
+                Assert.Contains("默认填充模式", pack.Translations.Keys);
+                Assert.Contains("获取可下载版本", pack.Translations.Keys);
+                Assert.Contains("高级选项", pack.Translations.Keys);
+                Assert.DoesNotContain("填充密码后自动发送 Enter 提交登录", pack.Translations.Keys);
+            }
+            var traditional = JsonSerializer.Deserialize<LocalePack>(File.ReadAllText(Path.Combine(tempLocalesDir, "zh-TW.json")))!;
+            Assert.Equal("儲存", traditional.Translations["保存"]);
+            I18n.Configure(I18n.JaJpCode);
+            Assert.Equal("GitHub ダウンロード経路：mirror", I18n.Format("GitHub 下载通道：{0}", "GitHub download route: {0}", "mirror"));
+            Assert.Equal("安全にコピーしました（30 秒後にクリップボードを自動消去します）。",
+                I18n.Format("已安全复制（{0} 秒后自动清空剪贴板）。", "Copied securely (clipboard clears in {0}s).", 30));
 
             // 2. Drop a standalone custom single-language pack (German: de-DE.json) into locales/
             string dePackPath = Path.Combine(tempLocalesDir, "de-DE.json");

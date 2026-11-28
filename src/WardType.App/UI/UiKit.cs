@@ -322,7 +322,7 @@ public static class UiControls
         {
             ItemsSource = new FillPresetChoice[]
             {
-                new(FillPreset.SmartSequence, I18n.S("智能填充（按匹配规则）", "Smart Fill (Matched Rule)", "智慧填寫（依比對規則）", "スマート入力（一致したルール）")),
+                new(FillPreset.SmartSequence, I18n.S("智能填充（使用规则序列）", "Smart Fill (Rule Sequence)", "智慧填寫（使用規則序列）", "スマート入力（ルールのキーシーケンス）")),
                 new(FillPreset.FillAndSubmit, I18n.S("填充并登录（附 Enter）", "Fill & Submit (Enter)", "填寫並登入（附 Enter）", "入力して送信（Enter）")),
                 new(FillPreset.UsernameOnly, WithShortcut(I18n.S("只填用户名", "Username Only", "只填使用者名稱", "ユーザー名のみ"), ShortcutIds.QuickTypeUsername)),
                 new(FillPreset.PasswordOnly, WithShortcut(I18n.S("只填密码", "Password Only", "只填密碼", "パスワードのみ"), ShortcutIds.QuickTypePassword)),

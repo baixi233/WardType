@@ -451,14 +451,14 @@ public sealed class AccountLoginDialog : Window
         {
             if (string.IsNullOrEmpty(email))
             {
-                ShowError(I18n.S("请输入 Bitwarden 账号邮箱。", "Please enter your Bitwarden email address."));
+                ShowError(I18n.S("请输入 Bitwarden 账号邮箱。", "Please enter your Bitwarden account email."));
                 return;
             }
         }
 
         if (string.IsNullOrEmpty(masterPassword))
         {
-            ShowError(I18n.S("请输入 Bitwarden 主密码。", "Please enter your Bitwarden Master Password."));
+            ShowError(I18n.S("请输入 Bitwarden 主密码。", "Please enter your Bitwarden master password."));
             return;
         }
 

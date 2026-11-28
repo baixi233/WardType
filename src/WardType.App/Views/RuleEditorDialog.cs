@@ -209,7 +209,10 @@ public sealed class RuleEditorDialog : Window
 
         _customSequenceBox = new TextBox
         {
-            Watermark = "{USERNAME}{TAB}{FIELD:企业编码}{TAB}{PASSWORD}{ENTER}",
+            Watermark = I18n.S("{USERNAME}{TAB}{FIELD:企业编码}{TAB}{PASSWORD}{ENTER}",
+                "{USERNAME}{TAB}{FIELD:TenantCode}{TAB}{PASSWORD}{ENTER}",
+                "{USERNAME}{TAB}{FIELD:企業代碼}{TAB}{PASSWORD}{ENTER}",
+                "{USERNAME}{TAB}{FIELD:企業コード}{TAB}{PASSWORD}{ENTER}"),
             FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
             Height = 34,
             CornerRadius = new CornerRadius(8),
@@ -717,7 +720,7 @@ public sealed class RuleEditorDialog : Window
         },
         _ => new[]
         {
-            new FieldOption(DesktopRuleField.Exe, I18n.S("应用 EXE 文件名（推荐）", "App EXE Filename (Recommended)")),
+            new FieldOption(DesktopRuleField.Exe, I18n.S("应用 EXE 文件名（推荐）", "EXE Filename (Preferred)")),
             new FieldOption(DesktopRuleField.Title, I18n.S("窗口标题", "Window Title"))
         }
     };

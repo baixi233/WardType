@@ -84,7 +84,7 @@ public static class I18n
     }
 
     /// <summary>
-    /// Raised whenever the effective language or loaded language packs change so open windows and tray menus hot-reload immediately.
+    /// Raised when the effective language or loaded language packs change so subscribers can refresh their text.
     /// </summary>
     public static event Action? LanguageChanged;
 
@@ -719,7 +719,6 @@ public static class I18n
             "例: https://proxy.example.com/ （空欄で GitHub 直接接続、失敗時は自動的に直接接続へフォールバック）");
         Seed("已设为直连 GitHub。", "Configured for direct GitHub connection.", "GitHub 直接接続に設定しました。");
         Seed("可下载的官方 OSS 稳定版", "Available Official OSS Releases", "ダウンロード可能な公式 OSS 安定版");
-        Seed("获取版本列表", "Fetch Releases", "一覧を取得");
         Seed("下载并启用", "Download & Activate", "ダウンロードして有効化");
         Seed("取消", "Cancel", "キャンセル");
         Seed("加速通道", "Mirror", "ミラー経由");
@@ -818,9 +817,6 @@ public static class I18n
         Seed("分隔符", "Separator", "区切り文字");
         Seed("首字母大写", "Capitalize", "先頭を大文字");
         Seed("附加数字", "Include Number", "数字を含める");
-        Seed("生成并安全复制", "Generate & Copy", "生成してコピー");
-        Seed("复制结果", "Copy Result", "結果をコピー");
-        Seed("已生成并安全复制（{0} 秒后自动清空剪贴板）。", "Copied generated secret (clipboard clears in {0}s).", "生成したパスワードをコピーしました（{0} 秒後に消去）。");
 
         // Elevated App Restart in Quick Access
         Seed("以管理员身份重启以支持填充", "Restart as Admin to Autofill", "管理者として再起動して入力対応");
@@ -951,8 +947,6 @@ public static class I18n
         Seed("已关闭：快捷填充面板失焦后保持显示（按 Esc 关闭）。", "Disabled: Quick Access stays visible until dismissed with Esc.", "無効化: Esc で閉じるまでクイック入力パネルを表示し続けます。");
         Seed("开机自动启动", "Launch at Windows Startup", "Windows 起動時に自動起動");
         Seed("登录系统后静默最小化到系统托盘，不打扰桌面", "Start minimized to the system tray automatically", "サインイン後にタスクトレイへ静かに最小化して起動します");
-        Seed("填充密码后自动发送 Enter 提交登录", "Auto-Submit with Enter", "パスワード入力後に自動で Enter を送信");
-        Seed("默认在自动输入密码完毕后紧接按下回车键", "Automatically press Enter after typing password by default", "デフォルトでパスワード入力完了後に自動で Enter キーを押します");
         Seed("若登录条目包含两步验证，填充后自动安全复制动态码", "Automatically copy live TOTP code to clipboard for 2FA entries", "2FA 付きの項目では自動入力後にワンタイムコードを自動で安全コピーします");
         Seed("检测到保管库已同步，该条目内容在远端已有更新。", "Vault sync detected newer remote changes for this item.", "保管庫の同期により、この項目の最新データが検出されました。");
         Seed("载入最新数据", "Load Latest", "最新データを読み込む");
@@ -1093,9 +1087,6 @@ public static class I18n
         Seed("匹配方式", "Match Mode", "一致モード");
         Seed("压缩包内未找到有效的 {0} 可执行文件。", "Valid {0} executable was not found in the archive.", "アーカイブ内に有効な {0} 実行ファイルが見つかりませんでした。");
         Seed("发现 WardType 新版本 v{0}（当前 v{1}）。", "New WardType update available: v{0} (current v{1}).", "WardType の新バージョン v{0} が利用可能です（現在 v{1}）。");
-        Seed("只填密码 ({0})", "Password Only ({0})", "パスワードのみ ({0})");
-        Seed("只填用户名 ({0})", "Username Only ({0})", "ユーザー名のみ ({0})");
-        Seed("只填验证码 ({0})", "TOTP Only ({0})", "2FA コードのみ ({0})");
         Seed("可执行文件名", "Executable Name", "実行ファイル名");
         Seed("命令行交互登录…", "CLI Terminal Login…", "CLI ターミナルログイン…");
         Seed("在后台通过本地官方 CLI 静默认证并直接解锁保管库，全程无需打开命令行窗口。", "Authenticates and unlocks silently via the official local CLI without opening a terminal window.", "ターミナル画面を開かず、バックグラウンドの公式 CLI で安全に認証・ロック解除します。");
@@ -1137,7 +1128,7 @@ public static class I18n
         Seed("序列字面量不能包含控制字符。", "Auto-Type literals cannot contain control characters.", "入力シーケンスのリテラルに制御文字は使用できません。");
         Seed("序列语法有误", "Invalid Sequence", "シーケンス構文エラー");
         Seed("应用 EXE", "App EXE", "アプリ EXE");
-        Seed("应用 EXE 文件名（推荐）", "App EXE Filename (Recommended)", "アプリ EXE ファイル名（推奨）");
+        Seed("应用 EXE 文件名（推荐）", "EXE Filename (Preferred)", "アプリ EXE ファイル名（推奨）");
         Seed("应用内快捷键已全部恢复默认，但默认全局快捷键 {0} 当前被其他程序占用。", "In-app shortcuts restored to defaults, but default global shortcut {0} is currently occupied by another app.", "アプリ内ショートカットを既定値に戻しましたが、グローバルショートカット {0} は他アプリに使用されています。");
         Seed("应用名称", "App Name", "アプリ名");
         Seed("应用显示名称", "App Display Name", "アプリ表示名");
@@ -1148,7 +1139,6 @@ public static class I18n
         Seed("快捷 PIN 长度至少为 4 位。", "Quick PIN must be at least 4 characters.", "クイック PIN は 4 文字以上にしてください。");
         Seed("快捷解锁会话已失效，请使用主密码重新解锁。", "Quick unlock session expired. Please unlock with your master password.", "クイック解除セッションの有効期限が切れました。マスターパスワードでロック解除してください。");
         Seed("快捷键 {0} 与同一作用域下的「{1}」冲突，请更换其他组合键。", "Shortcut {0} conflicts with '{1}' in the same scope. Choose another combination.", "ショートカット {0} は同じスコープの「{1}」と競合しています。別のキーを選択してください。");
-        Seed("快捷键：↵ 智能填充  ·  {0} 提交  ·  {1} 用户名  ·  {2} 密码  ·  {3} 验证码  ·  {4} 绑定窗口", "Shortcuts: ↵ Fill  ·  {0} Submit  ·  {1} User  ·  {2} Pass  ·  {3} TOTP  ·  {4} Bind", "操作: ↵ 入力 · {0} 送信 · {1} ユーザー · {2} パスワード · {3} TOTP · {4} 関連付け");
         Seed("所有快捷键已恢复为默认组合。", "All shortcuts restored to defaults.", "すべてのショートカットを既定値に戻しました。");
         Seed("执行 Windows 数字签名检查失败，核心未安装。", "Windows Authenticode signature check failed; CLI was not installed.", "Windows デジタル署名の検証に失敗したため、CLI をインストールしませんでした。");
         Seed("把当前捕获的窗口添加为该条目的同步桌面规则 ({0})", "Bind current window as a synced desktop rule for this item ({0})", "現在のウィンドウをこの項目の同期ルールとして関連付け ({0})");
@@ -1174,7 +1164,6 @@ public static class I18n
         Seed("无法识别保管库的登录状态。", "Unable to determine vault authentication status.", "保管庫のログイン状態を判別できませんでした。");
         Seed("无法读取 GitHub 版本列表。", "Could not read GitHub release list.", "GitHub リリース一覧を読み取れませんでした。");
         Seed("无法读取目标应用标识，请使用窗口标题或手动填写。", "Could not read target app identity; use Window Title or enter manually.", "対象アプリの識別子を取得できませんでした。ウィンドウタイトルを使用するか手動入力してください。");
-        Seed("智能填充（用户 → 密码）", "Smart Fill (User → Pass)", "スマート入力（ユーザー → パスワード）");
         Seed("暂无网站 URI。", "No website URIs.", "Web サイト URI はありません。");
         Seed("暂未绑定桌面应用规则。", "No desktop application rules bound yet.", "デスクトップアプリルールはまだ設定されていません。");
         Seed("更新包 SHA-256 摘要校验失败，文件可能已损坏或被篡改，已拒绝安装。", "SHA-256 digest verification failed. Installation aborted.", "更新パッケージの SHA-256 検証に失敗したためインストールを中止しました。");
@@ -1198,7 +1187,6 @@ public static class I18n
         Seed("未知的快捷键操作项。", "Unknown shortcut action.", "不明なショートカット操作です。");
         Seed("未知进程", "Unknown", "不明なプロセス");
         Seed("本地快捷 PIN 已启用。", "Local Quick PIN enabled.", "ローカル クイック PIN を有効にしました。");
-        Seed("本机优先", "Pin Local", "ローカル固定");
         Seed("条目名称 *", "Item Name *", "項目名 *");
         Seed("条目已保存到保管库。", "Item saved to vault.", "項目を保管庫に保存しました。");
         Seed("校验通过并已打开安装包，请将新版 WardType.app 拖入应用程序目录。", "Verified and opened update package. Drag WardType.app into Applications.", "検証に成功しパッケージを開きました。新しい WardType.app をアプリケーションフォルダへドラッグしてください。");
@@ -1252,7 +1240,6 @@ public static class I18n
         Seed("目标窗口未公开窗口标题，建议使用应用 EXE 名称匹配。", "Target window has no visible title; matching by App EXE Name is recommended.", "対象ウィンドウにタイトルがありません。アプリ EXE 名での一致をおすすめします。");
         Seed("目标窗口权限较高或受系统保护，无法读取其 EXE 名称（可手动输入或改用窗口标题）。", "Target window is elevated or protected by the OS; EXE name cannot be read (enter manually or match by window title).", "対象ウィンドウが保護されているため EXE 名を読み取れません（手動入力するかタイトル一致を使用してください）。");
         Seed("目标窗口焦点已切换，已立即中止自动输入以保护密码。", "Target window lost focus; auto-type aborted immediately to protect credentials.", "対象ウィンドウからフォーカスが外れたため、保護のため自動入力を中止しました。");
-        Seed("立即填充 ↵", "Autofill ↵", "今すぐ入力 ↵");
         Seed("等待输入规则值", "Enter Pattern", "パターンを入力");
         Seed("粘贴 Personal API Key 的 client_secret", "Paste Personal API Key client_secret", "Personal API Key の client_secret を貼り付け");
         Seed("精确匹配", "Exact Match", "完全一致");
@@ -1376,8 +1363,6 @@ public static class I18n
         Seed("已生效：剪贴板密码自动清空已设为 {0} 秒。", "Applied: Clipboard auto-clear set to {0}s.", "反映済み: クリップボード自動消去を {0} 秒に設定しました。");
         Seed("已生效：Tab 切换输入框后等待已设为 {0} 毫秒。", "Applied: Delay after Tab set to {0} ms.", "反映済み: Tab 移動後の待機時間を {0} ミリ秒に設定しました。");
         Seed("已生效：单字符输入间隔已设为 {0} 毫秒。", "Applied: Per-character interval set to {0} ms.", "反映済み: 文字入力間隔を {0} ミリ秒に設定しました。");
-        Seed("已开启：填充密码后自动发送 Enter 提交登录。", "Enabled: Auto-submit with Enter after typing password.", "有効化: パスワード入力後に自動で Enter を送信します。");
-        Seed("已关闭：填充密码后不再自动发送 Enter。", "Disabled: Do not press Enter automatically after typing password.", "無効化: パスワード入力後に自動で Enter を送信しません。");
         Seed("已开启：自动填充后接力复制 2FA 验证码 (TOTP)。", "Enabled: Copy 2FA TOTP code automatically after autofill.", "有効化: 自動入力後に 2FA コード (TOTP) を自動コピーします。");
         Seed("已关闭：自动填充后不再自动复制 2FA 验证码。", "Disabled: Do not copy 2FA TOTP code after autofill.", "無効化: 自動入力後に 2FA コードを自動コピーしません。");
         Seed("已生效：Bitwarden 服务器地址已更新为 {0}", "Applied: Bitwarden server URL updated to {0}", "反映済み: Bitwarden サーバー URL を {0} に更新しました");
@@ -1599,6 +1584,65 @@ public static class I18n
         Seed("这个账号已不可用。请关闭登录窗口，再从账号列表选择。", "This account is no longer available. Close this window and select an account from the list.", "このアカウントは現在使用できません。ウィンドウを閉じて、一覧からアカウントを選択してください。", "這個帳號已無法使用。請關閉登入視窗，再從帳號清單選擇。");
         Seed("连接账号…", "Connect Account…", "アカウントに接続…", "連線帳號…");
         Seed("退出本机激活", "Deactivate on This Device", "この端末で無効化", "取消本機啟用");
+
+        // Quick Access, desktop rules, and the current desktop pages.
+        Seed("智能填充（使用规则序列）", "Smart Fill (Rule Sequence)", "スマート入力（ルールのキーシーケンス）", "智慧填寫（使用規則序列）");
+        Seed("只填用户名", "Username Only", "ユーザー名のみ", "只填使用者名稱");
+        Seed("只填密码", "Password Only", "パスワードのみ", "只填密碼");
+        Seed("只填验证码", "TOTP Only", "認証コードのみ", "只填驗證碼");
+        Seed("软件更新", "Software Update", "ソフトウェア更新", "軟體更新");
+        Seed("启动时检查更新", "Check for Updates on Startup", "起動時に更新を確認", "啟動時檢查更新");
+        Seed("每 24 小时最多检查一次，发现新版时在侧栏提示。", "Checks at most once every 24 hours and shows new versions in the sidebar.", "24 時間に一度まで確認し、新しいバージョンがある場合はサイドバーに表示します。", "每 24 小時最多檢查一次，發現新版時在側欄提示。");
+        Seed("支持与许可", "Support & Licenses", "サポートとライセンス", "支援與授權");
+        Seed("移到回收站", "Move to Trash", "ごみ箱に移動", "移到資源回收筒");
+        Seed("专属序列", "Custom Sequence", "カスタムシーケンス", "專屬序列");
+        Seed("已下载版本", "Downloaded Versions", "ダウンロード済みバージョン", "已下載版本");
+        Seed("本机版本与性能", "Local Versions & Performance", "ローカルバージョンとパフォーマンス", "本機版本與效能");
+        Seed("获取可下载版本", "Find Available Versions", "ダウンロード可能なバージョンを取得", "取得可下載版本");
+        Seed("配置 Bitwarden CLI", "Set Up Bitwarden CLI", "Bitwarden CLI の設定", "設定 Bitwarden CLI");
+        Seed("点击右侧的组合键即可重新录制。", "Click a key combination to record a new one.", "右側のキーの組み合わせをクリックすると、新しく設定できます。", "點擊右側的組合鍵即可重新錄製。");
+        Seed("执行所选填充模式", "Run Selected Fill Mode", "選択した入力モードを実行", "執行所選填寫模式");
+        Seed("点击录制快捷键", "Click to Record Shortcut", "クリックしてショートカットを設定", "點擊錄製快速鍵");
+        Seed("按住 Ctrl、Alt、Shift 或系统键，再按一个普通键；Esc 取消。", "Hold Ctrl, Alt, Shift, or the system key and press another key. Esc cancels.", "Ctrl、Alt、Shift、またはシステムキーを押しながら別のキーを押してください。Esc でキャンセルします。", "按住 Ctrl、Alt、Shift 或系統鍵，再按另一個鍵；Esc 取消。");
+        Seed("界面语言", "Interface Language", "表示言語", "介面語言");
+        Seed("界面主题", "Theme", "テーマ", "介面主題");
+        Seed("常规", "General", "一般", "一般");
+        Seed("自定义语言包", "Custom Language Packs", "カスタム言語パック", "自訂語言套件");
+        Seed("账号", "Accounts", "アカウント", "帳號");
+        Seed("应用于所有已解锁的账号。", "Applies to all unlocked accounts.", "ロック解除中のすべてのアカウントに適用されます。", "套用至所有已解鎖的帳號。");
+        Seed("安全与解锁", "Security & Unlock", "セキュリティとロック解除", "安全與解鎖");
+        Seed("已保存默认填充模式。", "Default fill mode saved.", "既定の入力モードを保存しました。", "已儲存預設填寫模式。");
+        Seed("无法保存默认填充模式，请检查数据目录的写入权限。", "Could not save the default fill mode. Check that the data folder is writable.", "既定の入力モードを保存できませんでした。データフォルダーへの書き込み権限を確認してください。", "無法儲存預設填寫模式，請檢查資料目錄的寫入權限。");
+        Seed("输入节奏与默认序列", "Typing Timing & Default Sequence", "入力間隔と既定のキーシーケンス", "輸入節奏與預設序列");
+        Seed("自动填充", "Auto-Type", "自動入力", "自動填寫");
+        Seed("默认填充模式", "Default Fill Mode", "既定の入力モード", "預設填寫模式");
+        Seed("每次打开快捷填充面板时使用。面板里切换的模式仅在本次打开时有效。", "Used each time Quick Access opens. Switching modes in the panel applies only until it closes.", "クイックアクセスを開くたびに使用します。パネル内での切り替えは閉じるまで有効です。", "每次開啟快捷填寫面板時使用。面板內切換的模式僅在本次開啟時有效。");
+        Seed("网络与维护", "Network & Maintenance", "ネットワークとメンテナンス", "網路與維護");
+        Seed("GitHub 加速前缀", "GitHub Mirror Prefix", "GitHub ミラー接頭辞", "GitHub 加速前綴");
+        Seed("用于 CLI 下载、软件更新下载和更新日志。", "Used for CLI downloads, app update downloads, and release notes.", "CLI とアプリの更新のダウンロード、およびリリースノートに適用されます。", "用於 CLI 下載、軟體更新下載和更新日誌。");
+        Seed("前往加速设置", "Open Mirror Settings", "ミラー設定を開く", "前往加速設定");
+        Seed("GitHub 下载通道：直连", "GitHub download route: direct", "GitHub ダウンロード経路：直接接続", "GitHub 下載通道：直連");
+        Seed("无法写入系统剪贴板，请重试。", "Could not write to the clipboard. Please try again.", "クリップボードに書き込めませんでした。もう一度お試しください。", "無法寫入系統剪貼簿，請再試。");
+        Seed("记住此条目（仅本机）", "Remember This Item (This Device Only)", "この項目を記憶（この端末のみ）", "記住此項目（僅本機）");
+        Seed("关联窗口（同步规则）", "Bind Window (Sync Rule)", "ウィンドウに関連付け（同期）", "關聯視窗（同步規則）");
+        Seed("更多", "More", "その他", "更多");
+        Seed("填充并登录 ↵", "Fill & Submit ↵", "入力して送信 ↵", "填寫並登入 ↵");
+        Seed("只填用户名 ↵", "Fill Username ↵", "ユーザー名のみ入力 ↵", "只填使用者名稱 ↵");
+        Seed("只填密码 ↵", "Fill Password ↵", "パスワードのみ入力 ↵", "只填密碼 ↵");
+        Seed("只填验证码 ↵", "Fill Code ↵", "認証コードのみ入力 ↵", "只填驗證碼 ↵");
+        Seed("基础填充 ↵", "Standard Fill ↵", "標準入力 ↵", "基本填寫 ↵");
+        Seed("智能填充 ↵", "Smart Fill ↵", "スマート入力 ↵", "智慧填寫 ↵");
+        Seed("{USERNAME}{TAB}{FIELD:企业编码}{TAB}{PASSWORD}{ENTER}", "{USERNAME}{TAB}{FIELD:TenantCode}{TAB}{PASSWORD}{ENTER}", "{USERNAME}{TAB}{FIELD:企業コード}{TAB}{PASSWORD}{ENTER}", "{USERNAME}{TAB}{FIELD:企業代碼}{TAB}{PASSWORD}{ENTER}");
+        Seed("高级选项", "Advanced Options", "詳細オプション", "進階選項");
+        Seed("WardType Pro · 已激活", "WardType Pro · Active", "WardType Pro · 有効", "WardType Pro · 已啟用");
+        Seed("激活 Pro", "Activate Pro", "Pro を有効化", "啟用 Pro");
+        Seed("管理授权", "Manage License", "ライセンスを管理", "管理授權");
+        Seed("GitHub 下载通道：{0}", "GitHub download route: {0}", "GitHub ダウンロード経路：{0}", "GitHub 下載通道：{0}");
+        Seed("已安全复制（{0} 秒后自动清空剪贴板）。", "Copied securely (clipboard clears in {0}s).", "安全にコピーしました（{0} 秒後にクリップボードを自動消去します）。", "已安全複製（{0} 秒後自動清空剪貼簿）。");
+        Seed("Enter 执行所选模式  ·  ↑↓ 切换条目  ·  {0} 填充并提交",
+            "Enter runs the selected mode  ·  ↑↓ selects an item  ·  {0} fills and submits",
+            "Enter 選んだモードで入力  ·  ↑↓ 項目を選択  ·  {0} 入力して送信",
+            "Enter 執行所選模式  ·  ↑↓ 切換項目  ·  {0} 填寫並送出");
     }
 
     private static string TranslateToJapaneseFallback(string zhCn, string enUs) =>
@@ -1613,7 +1657,7 @@ public static class I18n
         ("验证码", "驗證碼"), ("两步验证", "兩步驗證"), ("动态", "動態"), ("密码", "密碼"),
         ("用户名", "使用者名稱"), ("用户", "使用者"), ("账号", "帳號"), ("账户", "帳戶"),
         ("窗口", "視窗"), ("标题", "標題"), ("应用", "應用程式"), ("程序", "程式"),
-        ("文件", "檔案"), ("目录", "目錄"), ("文件夹", "資料夾"), ("路径", "路徑"),
+        ("文件夹", "資料夾"), ("文件", "檔案"), ("目录", "目錄"), ("路径", "路徑"),
         ("核心管理", "核心管理"), ("下载", "下載"), ("启用", "啟用"), ("切换", "切換"),
         ("获取", "取得"), ("版本", "版本"), ("校验", "校驗"), ("验证", "驗證"),
         ("数字签名", "數位簽章"), ("证书", "憑證"), ("凭据", "憑證"), ("加密", "加密"),
@@ -1637,15 +1681,16 @@ public static class I18n
         ("处理中", "處理中"), ("系统", "系統"), ("锁屏", "鎖定畫面"), ("睡眠", "睡眠"),
         ("闲置", "閒置"), ("分钟", "分鐘"), ("毫秒", "毫秒"), ("字符", "字元"),
         ("长度", "長度"), ("生成", "產生"), ("随机", "隨機"), ("开源", "開源"),
-        ("标准", "標準"), ("语言", "語言"), ("界面", "介面"), ("自动", "自動"),
-        ("手动", "手動"), ("立即", "立即"), ("扩展", "擴充"), ("单语言包", "單語言包"),
-        ("语言包", "語言包"), ("导出", "匯出"), ("刷新", "重新整理"), ("加载", "載入"),
+        ("标准", "標準"), ("单语言包", "單語言包"), ("语言", "語言"), ("界面", "介面"),
+        ("自动", "自動"), ("手动", "手動"), ("立即", "立即"), ("导出", "匯出"),
+        ("刷新", "重新整理"), ("加载", "載入"), ("设备", "裝置"), ("缓存", "快取"),
+        ("检查", "檢查"), ("暂存", "暫存"), ("磁盘", "磁碟"), ("硬盘", "硬碟"),
         ("请", "請"), ("未", "未"), ("已", "已"), ("无", "無"), ("与", "與"),
         ("或", "或"), ("从", "從"), ("到", "到"), ("后", "後"), ("前", "前"),
         ("为", "為"), ("个", "個"), ("条", "條"), ("项", "項"), ("次", "次"),
         ("位", "位"), ("秒", "秒"), ("没", "沒"), ("还", "還"), ("这", "這"),
         ("里", "裡"), ("选", "選"), ("点", "點"), ("击", "擊"), ("栏", "欄"),
-        ("页", "頁"), ("盘", "碟"), ("缓", "快"), ("存", "取"), ("更", "更"),
+        ("页", "頁"), ("更", "更"),
         ("改", "改"), ("换", "換"), ("试", "試"), ("重", "重"), ("突", "突"),
         ("冲", "衝"), ("占", "佔")
     };

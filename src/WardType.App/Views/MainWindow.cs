@@ -3925,7 +3925,7 @@ public sealed partial class MainWindow : Window
     private async Task ConfirmLogoutAsync(AccountProfile profile)
     {
         var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
-        var confirmBtn = UiControls.ActionButton(I18n.S("确认退出登录", "Sign Out"), danger: true);
+        var confirmBtn = UiControls.ActionButton(I18n.S("退出登录", "Sign Out"), danger: true);
 
         var footer = new StackPanel
         {
@@ -4074,7 +4074,7 @@ public sealed partial class MainWindow : Window
         };
 
         var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
-        var confirmBtn = UiControls.ActionButton(I18n.S("确认重置应用", "Reset App"), danger: true);
+        var confirmBtn = UiControls.ActionButton(I18n.S("重置应用", "Reset App"), danger: true);
 
         var footer = new StackPanel
         {
@@ -5011,7 +5011,7 @@ public sealed partial class MainWindow : Window
             finally { _suppressMasterSelectionEvent = false; }
 
             _listEmptyHint.Text = _controller.IsInitializing
-                ? I18n.S("正在加载保管库数据…", "Loading vault data…")
+                ? I18n.S("正在加载保管库数据…", "Loading Vault Data…")
                 : (string.IsNullOrEmpty(_controller.CliPath)
                     ? I18n.S("请先配置 Bitwarden CLI 核心。", "Please configure the Bitwarden CLI core first.")
                     : (_controller.AccountStatus == VaultStatus.SignedIn

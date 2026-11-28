@@ -157,7 +157,8 @@ public sealed class UiHeadlessRenderTests
         Assert.Empty(mainWin.OwnedWindows);
         Assert.True(addAccount.IsEffectivelyVisible);
 
-        if (controller.Edition.HasProActivationPage)
+        string? previewDir = Environment.GetEnvironmentVariable("WARDTYPE_PREVIEW_DIR");
+        if (controller.Edition.HasProActivationPage && string.IsNullOrEmpty(previewDir))
         {
             mainWin.SwitchPage(4);
             Dispatcher.UIThread.RunJobs();
@@ -178,7 +179,6 @@ public sealed class UiHeadlessRenderTests
         mainWin.SwitchPage(0);
         Dispatcher.UIThread.RunJobs();
 
-        string? previewDir = Environment.GetEnvironmentVariable("WARDTYPE_PREVIEW_DIR");
         if (!string.IsNullOrEmpty(previewDir))
         {
             Directory.CreateDirectory(previewDir);
@@ -189,10 +189,7 @@ public sealed class UiHeadlessRenderTests
 
             // Render About & Updates page (zh-CN)
             mainWin.SwitchPage(4);
-            Dispatcher.UIThread.RunJobs();
-            var aboutZh = mainWin.CaptureRenderedFrame();
-            Assert.NotNull(aboutZh);
-            aboutZh!.Save(Path.Combine(zhDir, "about-updates.png"));
+            SaveAboutPreview(mainWin, Path.Combine(zhDir, "about-updates.png"));
 
             // Also render Settings page (scrolled to bottom in zh-CN + top in ja-JP)
             mainWin.SwitchPage(3);
@@ -294,12 +291,26 @@ public sealed class UiHeadlessRenderTests
         Assert.NotNull(quickFrame);
         if (!string.IsNullOrEmpty(previewDir))
         {
-            quickFrame!.Save(Path.Combine(previewDir, "preview-quick-access.png"));
-            quickFrame.Save(Path.Combine(previewDir, "zh", "quick-access.png"));
+            // Headless frame export needs an opaque surface behind the floating panel's shadow.
+            quickWin.Background = UiPalette.CanvasBg;
+            Dispatcher.UIThread.RunJobs();
+            var quickPreview = quickWin.CaptureRenderedFrame();
+            Assert.NotNull(quickPreview);
+            quickPreview!.Save(Path.Combine(previewDir, "preview-quick-access.png"));
+            quickPreview.Save(Path.Combine(previewDir, "zh", "quick-access.png"));
         }
         quickWin.Close();
         Assert.Equal(FillPreset.PasswordOnly, prefs.EffectiveDefaultFillPreset);
         Assert.Equal(FillPreset.PasswordOnly, Preferences.Load(tempSettings).EffectiveDefaultFillPreset);
+
+        WardType.Core.Localization.I18n.Configure(WardType.Core.Localization.I18n.JaJpCode);
+        var japaneseQuick = new QuickAccessWindow(controller, new CapturedWindowTarget { Context = sampleCtx });
+        japaneseQuick.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(japaneseQuick.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.IsEffectivelyVisible && text.Text?.StartsWith("Enter 選んだモードで入力", StringComparison.Ordinal) == true);
+        japaneseQuick.Close();
+        WardType.Core.Localization.I18n.Configure(WardType.Core.Localization.I18n.ZhCnCode);
 
         // Render pure English (en-US) screenshot suite for English README.md
         if (!string.IsNullOrEmpty(previewDir))
@@ -324,8 +335,7 @@ public sealed class UiHeadlessRenderTests
             enMain.CaptureRenderedFrame()?.Save(Path.Combine(enDir, "main-vault.png"));
 
             enMain.SwitchPage(4);
-            Dispatcher.UIThread.RunJobs();
-            enMain.CaptureRenderedFrame()?.Save(Path.Combine(enDir, "about-updates.png"));
+            SaveAboutPreview(enMain, Path.Combine(enDir, "about-updates.png"));
 
             var enCtx = new WindowContext
             {
@@ -346,6 +356,7 @@ public sealed class UiHeadlessRenderTests
                 FocusHandle = 2002,
                 Context = enCtx
             });
+            enQuick.Background = UiPalette.CanvasBg;
             enQuick.Show();
             Dispatcher.UIThread.RunJobs();
             enQuick.CaptureRenderedFrame()?.Save(Path.Combine(enDir, "quick-access.png"));
@@ -422,6 +433,21 @@ public sealed class UiHeadlessRenderTests
 
         mainWin.RequestRealExit();
         dataDirectory.Delete(recursive: true);
+    }
+
+    private static void SaveAboutPreview(MainWindow window, string path)
+    {
+        Dispatcher.UIThread.RunJobs();
+        foreach (var expander in window.GetVisualDescendants().OfType<Expander>().Where(control => control.IsEffectivelyVisible).ToArray())
+            expander.IsExpanded = false;
+        foreach (var viewer in window.GetVisualDescendants().OfType<ScrollViewer>().Where(control => control.IsEffectivelyVisible))
+            viewer.ScrollToHome();
+        Dispatcher.UIThread.RunJobs();
+        Assert.DoesNotContain(true, window.GetVisualDescendants().OfType<TextBox>()
+            .Select(box => box.IsEffectivelyVisible && box.Text?.StartsWith("WTM1-", StringComparison.Ordinal) == true));
+        var frame = window.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        frame!.Save(path);
     }
 
     private sealed class InMemoryVault : IVault
