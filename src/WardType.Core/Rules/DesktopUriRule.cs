@@ -91,16 +91,16 @@ public sealed record DesktopUriRule
 
     public string FieldDisplayName => Field switch
     {
-        DesktopRuleField.Exe => I18n.S("应用 EXE", "App EXE"),
+        DesktopRuleField.Exe => I18n.Get("common.app_exe"),
         DesktopRuleField.Bundle => "Bundle ID",
-        DesktopRuleField.App => I18n.S("应用名称", "App Name"),
-        DesktopRuleField.Title => I18n.S("窗口标题", "Window Title"),
-        _ => I18n.S("自动（应用/标题）", "Auto (App / Title)")
+        DesktopRuleField.App => I18n.Get("common.app_name"),
+        DesktopRuleField.Title => I18n.Get("rules.window_title"),
+        _ => I18n.Get("common.auto_app_title")
     };
 
     public string MatchDisplayName => MatchKind == RuleMatchKind.Regex
-        ? I18n.S("正则匹配", "Regex Match")
-        : I18n.S("精确匹配", "Exact Match");
+        ? I18n.Get("common.regex_match")
+        : I18n.Get("rules.exact_match");
 
     public static bool IsWardTypeUri(string? rawUri) =>
         !string.IsNullOrWhiteSpace(rawUri) &&

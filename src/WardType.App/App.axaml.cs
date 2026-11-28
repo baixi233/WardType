@@ -101,7 +101,7 @@ public partial class App : Application
         lockItem.Click += (_, _) =>
         {
             if (_controller?.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn && _controller.IsUnlocked)
-                _controller.LockVault(I18n.S("已从系统托盘手动锁定保管库。", "Vault locked from system tray."));
+                _controller.LockVault(I18n.Get("tray.vault_locked_from_system_tray"));
         };
 
         void SyncTrayLockAvailability()
@@ -127,10 +127,10 @@ public partial class App : Application
         void SyncTrayHeaders()
         {
             SyncSemiLocale();
-            openItem.Header = I18n.S("打开主界面", "Open WardType");
-            quickItem.Header = I18n.S("快捷填充 (Quick Auto-Type)", "Quick Auto-Type");
-            lockItem.Header = I18n.S("立即锁定保管库", "Lock Vault Now");
-            exitItem.Header = I18n.S("退出 WardType", "Quit WardType");
+            openItem.Header = I18n.Get("tray.open_wardtype");
+            quickItem.Header = I18n.Get("tray.quick_auto_type");
+            lockItem.Header = I18n.Get("shortcuts.vault.lock.title");
+            exitItem.Header = I18n.Get("tray.quit_wardtype");
         }
 
         SyncTrayHeaders();

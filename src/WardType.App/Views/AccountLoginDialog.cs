@@ -62,8 +62,8 @@ public sealed class AccountLoginDialog : Window
         var saved = existingSession?.SavedCredentials.TryLoad();
 
         Title = createNewAccount
-            ? I18n.S("添加并行 Bitwarden 账号", "Add Parallel Bitwarden Account")
-            : I18n.S("连接 Bitwarden 账号", "Connect Bitwarden Account");
+            ? I18n.Get("accounts.add_parallel_bitwarden_account")
+            : I18n.Get("accounts.connect_bitwarden");
         Icon = UiPalette.CreateBrandWindowIcon();
         Width = 560;
         SizeToContent = SizeToContent.Height;
@@ -74,7 +74,7 @@ public sealed class AccountLoginDialog : Window
         _labelBox = new TextBox
         {
             Text = existingSession?.Profile.Label ?? string.Empty,
-            Watermark = I18n.S("选填，如：个人云库 / 公司自建库", "Optional, e.g. Personal / Work Vault"),
+            Watermark = I18n.Get("accounts.optional_e_g_personal_work_vault"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
@@ -96,8 +96,8 @@ public sealed class AccountLoginDialog : Window
             ColumnDefinitions = new ColumnDefinitions("*,10,130"),
             Children =
             {
-                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("保管库别名（多库同屏标识）", "Vault Alias (Multi-Vault Badge)")), _labelBox } },
-                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("徽标颜色", "Badge Color")), _colorCombo } }
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("accounts.vault_alias_multi_vault_badge")), _labelBox } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("accounts.badge_color")), _colorCombo } }
             }
         };
         Grid.SetColumn((Control)identityGrid.Children[1], 2);
@@ -111,20 +111,20 @@ public sealed class AccountLoginDialog : Window
         };
         _serverBox.Classes.Add("clearButton");
 
-        var usBtn = UiControls.ActionButton(I18n.S("官方美国云 (US)", "Official US"), padding: new Thickness(10, 4));
-        var euBtn = UiControls.ActionButton(I18n.S("官方欧洲云 (EU)", "Official EU"), padding: new Thickness(10, 4));
-        var selfBtn = UiControls.ActionButton(I18n.S("自建 Vaultwarden", "Self-Hosted"), padding: new Thickness(10, 4));
+        var usBtn = UiControls.ActionButton(I18n.Get("accounts.official_us"), padding: new Thickness(10, 4));
+        var euBtn = UiControls.ActionButton(I18n.Get("accounts.official_eu"), padding: new Thickness(10, 4));
+        var selfBtn = UiControls.ActionButton(I18n.Get("accounts.self_hosted"), padding: new Thickness(10, 4));
 
         bool startInApiKey = saved == null || saved.Mode == AccountLoginMode.ApiKey;
         _apiKeyModeRadio = new RadioButton
         {
-            Content = I18n.S("API Key + 主密码（官方云推荐，免邮件设备验证）", "API Key + Master Password (Recommended for Cloud)"),
+            Content = I18n.Get("accounts.api_key_master_password_recommended_cloud"),
             IsChecked = startInApiKey,
             GroupName = "LoginMode"
         };
         _passwordModeRadio = new RadioButton
         {
-            Content = I18n.S("邮箱 + 主密码（适合自建 Vaultwarden）", "Email + Master Password (Self-Hosted / 2FA)"),
+            Content = I18n.Get("accounts.email_master_password_self_hosted_2fa"),
             IsChecked = !startInApiKey,
             GroupName = "LoginMode"
         };
@@ -132,13 +132,13 @@ public sealed class AccountLoginDialog : Window
         _clientIdBox = new TextBox
         {
             Text = saved?.ClientId ?? string.Empty,
-            Watermark = I18n.S("例如：user.xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", "e.g. user.xxxxxxxx-xxxx-..."),
+            Watermark = I18n.Get("accounts.e_g_user_xxxxxxxx_xxxx"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
         _clientIdBox.Classes.Add("clearButton");
         _clientSecretBox = UiControls.PasswordBox(
-            I18n.S("粘贴 Personal API Key 的 client_secret", "Paste Personal API Key client_secret"),
+            I18n.Get("accounts.paste_personal_api_key_client_secret"),
             height: 36,
             initialText: saved?.ClientSecret);
 
@@ -151,9 +151,7 @@ public sealed class AccountLoginDialog : Window
             Padding = new Thickness(12, 8),
             Child = new TextBlock
             {
-                Text = I18n.S(
-                    "获取位置：登录网页保管库 → 设置 (Settings) → 安全 (Security) → 密钥 (Keys) → 查看 API Key。",
-                    "Where to find: Web Vault → Settings → Security → Keys → View API Key."),
+                Text = I18n.Get("accounts.where_find_web_vault_settings_security_keys_view"),
                 FontSize = 11.5,
                 Foreground = UiPalette.Accent,
                 TextWrapping = TextWrapping.Wrap
@@ -181,7 +179,7 @@ public sealed class AccountLoginDialog : Window
         };
         _totpCodeBox = UiControls.DisableImeAndBlockNonAscii(new TextBox
         {
-            Watermark = I18n.S("选填：若开启了两步验证 (2FA)，输入当前 6 位验证码", "Optional: 6-digit TOTP code if 2FA is enabled"),
+            Watermark = I18n.Get("accounts.optional_6_digit_totp_code_if_2fa_enabled"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         });
@@ -192,7 +190,7 @@ public sealed class AccountLoginDialog : Window
             IsVisible = !startInApiKey,
             Children =
             {
-                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("账号邮箱 *", "Email Address *")), _emailBox } }
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("accounts.email_address")), _emailBox } }
             }
         };
 
@@ -202,23 +200,19 @@ public sealed class AccountLoginDialog : Window
             IsVisible = !startInApiKey,
             Children =
             {
-                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("两步验证码 (TOTP，未开启请留空)", "2FA TOTP Code (Optional)")), _totpCodeBox } }
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("accounts.2fa_totp_code_optional")), _totpCodeBox } }
             }
         };
 
         _masterPasswordBox = UiControls.PasswordBox(
-            I18n.S("输入 Bitwarden 主密码（用于本地解密保管库）", "Enter Bitwarden Master Password"),
+            I18n.Get("accounts.master_password_for_local_decryption"),
             height: 36);
 
         _saveEncryptedCheck = new CheckBox
         {
             Content = new TextBlock
             {
-                Text = I18n.S(
-                    "加密保存服务器和账号信息（API Key 登录时也保存 Client Secret）。解锁仍需主密码或快捷 PIN。",
-                    "Save encrypted server and account details (including the Client Secret for API Key sign-in). Unlocking requires the Master Password or Quick PIN.",
-                    "加密儲存伺服器和帳號資訊（使用 API Key 登入時也會儲存 Client Secret）。解鎖仍需主密碼或快捷 PIN。",
-                    "サーバーとアカウント情報を暗号化して保存します（API キーでのログイン時は Client Secret も保存）。ロック解除にはマスターパスワードまたはクイック PIN が必要です。"),
+                Text = I18n.Get("accounts.login.save_credentials_description"),
                 TextWrapping = TextWrapping.Wrap
             },
             IsChecked = true,
@@ -233,10 +227,8 @@ public sealed class AccountLoginDialog : Window
             IsVisible = false
         };
 
-        _terminalFallbackBtn = UiControls.ActionButton(I18n.S("命令行交互登录…", "CLI Terminal Login…"), padding: new Thickness(10, 6));
-        ToolTip.SetTip(_terminalFallbackBtn, I18n.S(
-            "遇到硬件密钥或特殊两步验证时，可打开官方 CLI 交互终端登录",
-            "Fallback interactive terminal login for hardware keys or custom SSO"));
+        _terminalFallbackBtn = UiControls.ActionButton(I18n.Get("accounts.cli_terminal_login"), padding: new Thickness(10, 6));
+        ToolTip.SetTip(_terminalFallbackBtn, I18n.Get("accounts.login.interactive_fallback"));
         _terminalFallbackBtn.Click += async (_, _) =>
         {
             string server = (_serverBox.Text ?? string.Empty).Trim().TrimEnd('/');
@@ -265,10 +257,10 @@ public sealed class AccountLoginDialog : Window
             Close(signedIn);
         };
 
-        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
+        var cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
         cancelBtn.Click += (_, _) => Close(false);
 
-        _connectBtn = UiControls.ActionButton(I18n.S("连接并解锁", "Connect & Unlock"), UiIcons.Unlock, primary: true);
+        _connectBtn = UiControls.ActionButton(I18n.Get("accounts.connect_and_unlock"), UiIcons.Unlock, primary: true);
         _connectBtn.Click += async (_, _) => await SubmitConnectAsync();
 
         void ApplyAuthMode(bool apiKeyMode)
@@ -335,7 +327,7 @@ public sealed class AccountLoginDialog : Window
                     Spacing = 6,
                     Children =
                     {
-                        UiControls.SectionLabel(I18n.S("服务器地址 (HTTPS)", "Server URL (HTTPS)")),
+                        UiControls.SectionLabel(I18n.Get("accounts.server_url_https")),
                         new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { usBtn, euBtn, selfBtn } },
                         _serverBox
                     }
@@ -345,7 +337,7 @@ public sealed class AccountLoginDialog : Window
                     Spacing = 5,
                     Children =
                     {
-                        UiControls.SectionLabel(I18n.S("认证方式", "Authentication Method")),
+                        UiControls.SectionLabel(I18n.Get("accounts.authentication_method")),
                         _apiKeyModeRadio,
                         _passwordModeRadio
                     }
@@ -356,7 +348,7 @@ public sealed class AccountLoginDialog : Window
                 {
                     Children =
                     {
-                        UiControls.SectionLabel(I18n.S("主密码 (Master Password) *", "Master Password *")),
+                        UiControls.SectionLabel(I18n.Get("accounts.master_password")),
                         _masterPasswordBox
                     }
                 },
@@ -369,11 +361,9 @@ public sealed class AccountLoginDialog : Window
         Content = UiControls.WrapImmersiveDialogChrome(
             this,
             createNewAccount
-                ? I18n.S("添加并行 Bitwarden / Vaultwarden 账号", "Add Parallel Bitwarden / Vaultwarden Account")
-                : I18n.S("连接 Bitwarden / Vaultwarden 账号", "Connect Bitwarden / Vaultwarden"),
-            I18n.S(
-                "在后台通过本地官方 CLI 静默认证并直接解锁保管库，全程无需打开命令行窗口。",
-                "Authenticates and unlocks silently via the official local CLI without opening a terminal window."),
+                ? I18n.Get("accounts.add_parallel_bitwarden_vaultwarden_account")
+                : I18n.Get("accounts.connect_bitwarden_vaultwarden"),
+            I18n.Get("accounts.login.uses_local_cli"),
             body: formCard,
             footer: footerGrid,
             onClose: () => Close(false));
@@ -407,12 +397,12 @@ public sealed class AccountLoginDialog : Window
 
     private static List<ColorChoice> BuildColorChoices() => new()
     {
-        new("Blue", I18n.S("蓝色 (Blue)", "Blue")),
-        new("Green", I18n.S("绿色 (Green)", "Green")),
-        new("Purple", I18n.S("紫色 (Purple)", "Purple")),
-        new("Amber", I18n.S("琥珀 (Amber)", "Amber")),
-        new("Cyan", I18n.S("青色 (Cyan)", "Cyan")),
-        new("Orange", I18n.S("橙色 (Orange)", "Orange"))
+        new("Blue", I18n.Get("accounts.blue")),
+        new("Green", I18n.Get("accounts.green")),
+        new("Purple", I18n.Get("accounts.purple")),
+        new("Amber", I18n.Get("accounts.amber")),
+        new("Cyan", I18n.Get("accounts.cyan")),
+        new("Orange", I18n.Get("accounts.orange"))
     };
 
     private async Task SubmitConnectAsync()
@@ -424,9 +414,7 @@ public sealed class AccountLoginDialog : Window
             !string.IsNullOrEmpty(serverUri.Query) ||
             !string.IsNullOrEmpty(serverUri.Fragment))
         {
-            ShowError(I18n.S(
-                "请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。",
-                "Please enter a valid HTTPS server URL, e.g. https://vault.bitwarden.com."));
+            ShowError(I18n.Get("settings.auto_type.enter_valid_https_server_url_e_g_https"));
             return;
         }
 
@@ -443,7 +431,7 @@ public sealed class AccountLoginDialog : Window
         {
             if (string.IsNullOrEmpty(clientId) || string.IsNullOrEmpty(clientSecret))
             {
-                ShowError(I18n.S("请完整填写 Client ID 和 Client Secret。", "Please enter both Client ID and Client Secret."));
+                ShowError(I18n.Get("cli.api_credentials_required"));
                 return;
             }
         }
@@ -451,14 +439,14 @@ public sealed class AccountLoginDialog : Window
         {
             if (string.IsNullOrEmpty(email))
             {
-                ShowError(I18n.S("请输入 Bitwarden 账号邮箱。", "Please enter your Bitwarden account email."));
+                ShowError(I18n.Get("accounts.enter_bitwarden_account_email"));
                 return;
             }
         }
 
         if (string.IsNullOrEmpty(masterPassword))
         {
-            ShowError(I18n.S("请输入 Bitwarden 主密码。", "Please enter your Bitwarden master password."));
+            ShowError(I18n.Get("accounts.master_password_required"));
             return;
         }
 
@@ -498,9 +486,7 @@ public sealed class AccountLoginDialog : Window
                 return;
             }
 
-            ShowError(latestMsg ?? I18n.S(
-                "连接未能完成，请核对服务器地址、凭据与网络连接。",
-                "Connection failed. Please verify your server URL, credentials, and network."));
+            ShowError(latestMsg ?? I18n.Get("accounts.login.connection_failed"));
         }
         catch (VaultException ex)
         {
@@ -522,11 +508,7 @@ public sealed class AccountLoginDialog : Window
             return added;
         }
 
-        var target = _controller.FindAccount(_targetAccountId) ?? throw new VaultException(I18n.S(
-            "这个账号已不可用。请关闭登录窗口，再从账号列表选择。",
-            "This account is no longer available. Close this window and select an account from the list.",
-            "這個帳號已無法使用。請關閉登入視窗，再從帳號清單選擇。",
-            "このアカウントは現在使用できません。ウィンドウを閉じて、一覧からアカウントを選択してください。"));
+        var target = _controller.FindAccount(_targetAccountId) ?? throw new VaultException(I18n.Get("pro.account_no_longer_available_close_window_select_account"));
         _controller.UpdateAccountProfile(target.Id, label, color, updateServer ? server : null);
         return target;
     }
@@ -566,7 +548,7 @@ public sealed class AccountProfileEditDialog : Window
 
     public AccountProfileEditDialog(AppController controller, AccountSession session)
     {
-        Title = I18n.S("编辑保管库信息", "Edit Vault Profile");
+        Title = I18n.Get("accounts.edit_vault_profile");
         Icon = UiPalette.CreateBrandWindowIcon();
         Width = 460;
         SizeToContent = SizeToContent.Height;
@@ -577,7 +559,7 @@ public sealed class AccountProfileEditDialog : Window
         var labelBox = new TextBox
         {
             Text = session.Profile.Label,
-            Watermark = I18n.S("如：个人云库 / 公司自建库", "e.g. Personal / Work Vault"),
+            Watermark = I18n.Get("accounts.e_g_personal_work_vault"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
@@ -585,12 +567,12 @@ public sealed class AccountProfileEditDialog : Window
 
         var colorChoices = new List<ColorChoice>
         {
-            new("Blue", I18n.S("蓝色 (Blue)", "Blue")),
-            new("Green", I18n.S("绿色 (Green)", "Green")),
-            new("Purple", I18n.S("紫色 (Purple)", "Purple")),
-            new("Amber", I18n.S("琥珀 (Amber)", "Amber")),
-            new("Cyan", I18n.S("青色 (Cyan)", "Cyan")),
-            new("Orange", I18n.S("橙色 (Orange)", "Orange"))
+            new("Blue", I18n.Get("accounts.blue")),
+            new("Green", I18n.Get("accounts.green")),
+            new("Purple", I18n.Get("accounts.purple")),
+            new("Amber", I18n.Get("accounts.amber")),
+            new("Cyan", I18n.Get("accounts.cyan")),
+            new("Orange", I18n.Get("accounts.orange"))
         };
         var colorCombo = new ComboBox
         {
@@ -619,10 +601,10 @@ public sealed class AccountProfileEditDialog : Window
             IsVisible = false
         };
 
-        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
+        var cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
         cancelBtn.Click += (_, _) => Close(false);
 
-        var saveBtn = UiControls.ActionButton(I18n.S("保存", "Save"), primary: true);
+        var saveBtn = UiControls.ActionButton(I18n.Get("common.save"), primary: true);
         void Submit()
         {
             string? nextServer = null;
@@ -635,7 +617,7 @@ public sealed class AccountProfileEditDialog : Window
                     !string.IsNullOrEmpty(uri.Query) ||
                     !string.IsNullOrEmpty(uri.Fragment))
                 {
-                    errorText.Text = I18n.S("请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。", "Please enter a valid HTTPS server URL, e.g. https://vault.bitwarden.com.");
+                    errorText.Text = I18n.Get("settings.auto_type.enter_valid_https_server_url_e_g_https");
                     errorText.IsVisible = true;
                     return;
                 }
@@ -671,15 +653,15 @@ public sealed class AccountProfileEditDialog : Window
             Spacing = 12,
             Children =
             {
-                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("保管库别名", "Vault Alias")), labelBox } },
-                new StackPanel { Children = { UiControls.SectionLabel(I18n.S("徽标颜色", "Badge Color")), colorCombo } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("accounts.vault_alias")), labelBox } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("accounts.badge_color")), colorCombo } },
                 new StackPanel
                 {
                     Children =
                     {
                         UiControls.SectionLabel(signedIn
-                            ? I18n.S("服务器地址（如需修改请先退出该账号登录）", "Server URL (sign out of this account first to change)")
-                            : I18n.S("服务器地址 (HTTPS)", "Server URL (HTTPS)")),
+                            ? I18n.Get("accounts.server_url_sign_out_account_first_change")
+                            : I18n.Get("accounts.server_url_https")),
                         serverBox
                     }
                 },
@@ -689,7 +671,7 @@ public sealed class AccountProfileEditDialog : Window
 
         Content = UiControls.WrapImmersiveDialogChrome(
             this,
-            I18n.S("编辑保管库信息", "Edit Vault Profile"),
+            I18n.Get("accounts.edit_vault_profile"),
             subtitle: null,
             body: body,
             footer: footer,

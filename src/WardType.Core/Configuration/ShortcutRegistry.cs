@@ -69,13 +69,11 @@ public sealed record ShortcutDefinition(
     ShortcutScope Scope,
     HotkeyModifiers DefaultModifiers,
     uint DefaultVirtualKey,
-    string TitleZh,
-    string TitleEn,
-    string DescriptionZh,
-    string DescriptionEn)
+    string TitleKey,
+    string DescriptionKey)
 {
-    public string DisplayTitle => I18n.S(TitleZh, TitleEn);
-    public string DisplayDescription => I18n.S(DescriptionZh, DescriptionEn);
+    public string DisplayTitle => I18n.Get(TitleKey);
+    public string DisplayDescription => I18n.Get(DescriptionKey);
     public ShortcutBinding DefaultBinding => new(DefaultModifiers, DefaultVirtualKey);
 }
 
@@ -92,10 +90,8 @@ public static class ShortcutCatalog
             ShortcutScope.Global,
             HotkeyModifiers.Control | HotkeyModifiers.Alt,
             0x20, // Space
-            "唤起全局快捷填充面板",
-            "Open Global Quick Access Panel",
-            "在任意桌面应用中全局捕获当前窗口焦点并弹出快捷搜索填充面板。",
-            "Capture foreground window focus from any desktop app and open Spotlight Quick Access."),
+            "shortcuts.global.quick_access.title",
+            "shortcuts.global.quick_access.description"),
 
         // Quick Access Panel
         new ShortcutDefinition(
@@ -103,60 +99,48 @@ public static class ShortcutCatalog
             ShortcutScope.QuickAccess,
             HotkeyModifiers.Control,
             0x0D, // Enter
-            "填充并自动回车提交",
-            "Fill & Submit (Append Enter)",
-            "自动输入用户名与密码后，追加按下 Enter 键提交登录。",
-            "Type username and password, then automatically press Enter to submit."),
+            "shortcuts.quick_access.fill_and_submit.title",
+            "shortcuts.quick_access.fill_and_submit.description"),
 
         new ShortcutDefinition(
             ShortcutIds.QuickTypeUsername,
             ShortcutScope.QuickAccess,
             HotkeyModifiers.Control,
             0x55, // U
-            "仅填充用户名",
-            "Type Username Only",
-            "仅向当前目标输入框键入所选条目的用户名。",
-            "Type only the selected item's username into the focused field."),
+            "shortcuts.quick_access.type_username.title",
+            "shortcuts.quick_access.type_username.description"),
 
         new ShortcutDefinition(
             ShortcutIds.QuickTypePassword,
             ShortcutScope.QuickAccess,
             HotkeyModifiers.Control,
             0x50, // P
-            "仅填充密码",
-            "Type Password Only",
-            "仅向当前目标输入框键入所选条目的密码。",
-            "Type only the selected item's password into the focused field."),
+            "shortcuts.quick_access.type_password.title",
+            "shortcuts.quick_access.type_password.description"),
 
         new ShortcutDefinition(
             ShortcutIds.QuickTypeTotp,
             ShortcutScope.QuickAccess,
             HotkeyModifiers.Control,
             0x54, // T
-            "仅填充动态验证码 (TOTP)",
-            "Type 2FA TOTP Code Only",
-            "即时生成并键入所选条目的 2FA 动态验证码。",
-            "Generate and type the selected item's live 2FA TOTP code."),
+            "shortcuts.quick_access.type_totp.title",
+            "shortcuts.quick_access.type_totp.description"),
 
         new ShortcutDefinition(
             ShortcutIds.QuickCopyPassword,
             ShortcutScope.QuickAccess,
             HotkeyModifiers.Control | HotkeyModifiers.Shift,
             0x43, // C
-            "安全复制密码（限时清空）",
-            "Ephemeral Secure Copy Password",
-            "复制所选条目密码到剪贴板，并在设定秒数后自动校验清空。",
-            "Copy the selected password to clipboard and auto-clear after the configured TTL."),
+            "shortcuts.quick_access.copy_password.title",
+            "shortcuts.quick_access.copy_password.description"),
 
         new ShortcutDefinition(
             ShortcutIds.QuickBindRule,
             ShortcutScope.QuickAccess,
             HotkeyModifiers.Control,
             0x42, // B
-            "关联当前窗口为桌面规则",
-            "Bind Current Window as Desktop Rule",
-            "将捕获到的目标窗口快速绑定为当前选中条目的加密同步桌面规则。",
-            "Bind the captured target window as an encrypted synced rule for the selected item."),
+            "shortcuts.quick_access.bind_rule.title",
+            "shortcuts.quick_access.bind_rule.description"),
 
         // Main Window
         new ShortcutDefinition(
@@ -164,50 +148,40 @@ public static class ShortcutCatalog
             ShortcutScope.MainWindow,
             HotkeyModifiers.Control,
             0x46, // F
-            "聚焦保管库搜索框",
-            "Focus Vault Search",
-            "快速切换到保管库页面并定位光标到搜索框。",
-            "Switch to Vault and focus the search input immediately."),
+            "shortcuts.vault.focus_search.title",
+            "shortcuts.vault.focus_search.description"),
 
         new ShortcutDefinition(
             ShortcutIds.MainNewEntry,
             ShortcutScope.MainWindow,
             HotkeyModifiers.Control,
             0x4E, // N
-            "新建登录条目",
-            "New Login Item",
-            "在保管库已解锁状态下打开新建登录条目窗口。",
-            "Open the New Login Item dialog while the vault is unlocked."),
+            "shortcuts.vault.new_entry.title",
+            "shortcuts.vault.new_entry.description"),
 
         new ShortcutDefinition(
             ShortcutIds.MainSyncVault,
             ShortcutScope.MainWindow,
             HotkeyModifiers.Control,
             0x52, // R
-            "立即同步保管库",
-            "Sync Vault Now",
-            "向 Bitwarden / Vaultwarden 服务器拉取最新条目与文件夹。",
-            "Sync latest logins and folders from your Bitwarden / Vaultwarden server."),
+            "shortcuts.vault.sync.title",
+            "shortcuts.vault.sync.description"),
 
         new ShortcutDefinition(
             ShortcutIds.MainLockVault,
             ShortcutScope.MainWindow,
             HotkeyModifiers.Control,
             0x4C, // L
-            "立即锁定保管库",
-            "Lock Vault Now",
-            "清除内存会话、取消保管库操作并清理已复制的敏感内容。",
-            "Clear in-memory sessions, cancel vault operations, and scrub the tracked clipboard."),
+            "shortcuts.vault.lock.title",
+            "shortcuts.vault.lock.description"),
 
         new ShortcutDefinition(
             ShortcutIds.MainPasswordGenerator,
             ShortcutScope.MainWindow,
             HotkeyModifiers.Control,
             0x47, // G
-            "打开密码生成器",
-            "Open Password Generator",
-            "打开独立强密码与随机短语 (Passphrase) 生成器弹窗。",
-            "Open the standalone cryptographic Password & Passphrase Generator.")
+            "shortcuts.vault.open_password_generator.title",
+            "shortcuts.vault.open_password_generator.description")
     };
 
     private static readonly Dictionary<string, ShortcutDefinition> Lookup =

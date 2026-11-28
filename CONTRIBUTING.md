@@ -41,10 +41,28 @@ dotnet test WardType.sln -c Release
 2. **输入注入安全防线**：任何平台输入注入实现必须保留「修饰键释放等待」「目标窗口与焦点二次复核」以及「物理键鼠干预实时中止」三道防线。
 3. **测试覆盖**：修改 `wardtype://` URI 解析、候选排序优先级、并发同步合并或核心下载校验逻辑时，请在 `WardType.Tests` 中补充对应的回归测试用例。
 
-## 贡献单语言包 (Adding a Language Pack)
+## 贡献单语言包
 
-WardType 采用独立的单语言 JSON 包机制（位于可执行文件同级 `WardTypeData/locales/` 目录）：
+语言包是 `WardTypeData/locales/` 里的独立 JSON 文件。
 
-1. 运行软件后，在「偏好设置 → 界面语言」中点击 **「导出参考模板」** 与 **「打开语言包目录」**，复制一份 `en-US.json` 或 `zh-CN.json`，重命名为目标语言的 BCP-47 代码（例如 `ko-KR.json`、`de-DE.json`、`fr-FR.json`）。
-2. 更新 JSON 顶部的 `"code"` 与 `"name"` 字段，并翻译 `"translations"` 字典中的词条。
-3. 欢迎将你翻译完成的单语言包 JSON、功能优化或 Bug 修复通过 Pull Request 提交给我们！请同时参阅 [SECURITY.md](SECURITY.md) 了解安全规范。
+1. 在「偏好设置 → 自定义语言包」展开说明，点击「导出参考模板」，然后打开语言包目录。复制 `en-US.json` 并用目标语言的 BCP-47 代码命名，例如 `de-DE.json`。
+2. 更新 `code` 和 `name`，只翻译 `translations` 里标识对应的值。保留英文标识和 `{0}`、`{1}` 等格式占位符。
+3. 点击「刷新语言包」，选择新语言验证效果，再通过 Pull Request 提交 JSON。如果本地还有使用旧文案键的模板，请移出语言包目录再导出。
+
+## Adding a Language Pack
+
+Language packs are standalone JSON files in `WardTypeData/locales/`.
+
+1. In **Settings → Custom Language Packs**, expand the guide and click **Export Templates**, then open the locales folder. Copy `en-US.json` and name the copy after the target BCP-47 language code, such as `de-DE.json`.
+2. Update `code` and `name`, then translate the values in `translations`. Keep the English identifiers and format placeholders such as `{0}` and `{1}`.
+3. Click **Reload Packs** and select the new language to check your work. Submit the JSON in a pull request. Move any old templates with text keys out of the locales folder before exporting new copies.
+
+The same display text can have several identifiers. For example, these three entries can be translated independently.
+
+```json
+{
+  "vault.password": "Password",
+  "generator.random_password": "Password",
+  "entry.login_password": "Password"
+}
+```

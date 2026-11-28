@@ -18,16 +18,16 @@ internal sealed partial class ProEdition
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false };
         var key = new TextBox
         {
-            Watermark = I18n.S("粘贴激活码", "Paste activation key", "貼上啟用碼", "ライセンスキーを貼り付け"),
+            Watermark = I18n.Get("pro.paste_activation_key"),
             PasswordChar = '●',
             MaxLength = OfflineLicenseVerifier.MaxKeyLength
         };
-        var activate = UiControls.ActionButton(I18n.S("激活", "Activate", "啟用", "有効化"), primary: true);
+        var activate = UiControls.ActionButton(I18n.Get("pro.activate"), primary: true);
         activate.Margin = new Thickness(0, 2, 8, 2);
-        var import = UiControls.ActionButton(I18n.S("导入激活码", "Import Activation Key", "匯入啟用碼", "ライセンスキーの読み込み"));
+        var import = UiControls.ActionButton(I18n.Get("pro.import_activation_key"));
         import.Margin = new Thickness(0, 2, 0, 2);
         var deactivate = UiControls.ActionButton(
-            I18n.S("退出本机激活", "Deactivate on This Device", "取消本機啟用", "この端末で無効化"), borderless: true);
+            I18n.Get("pro.deactivate_on_this_device"), borderless: true);
         var detailsHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
         detailsHeader.Children.Add(state);
         Grid.SetColumn(deactivate, 2);
@@ -67,23 +67,21 @@ internal sealed partial class ProEdition
             if (wasActive != isActive || resetForm)
             {
                 activationForm.Header = isActive
-                    ? I18n.S("更换激活码", "Replace Activation Key", "更換啟用碼", "ライセンスキーを変更")
-                    : I18n.S("激活 WardType Pro", "Activate WardType Pro", "啟用 WardType Pro", "WardType Pro を有効化");
+                    ? I18n.Get("pro.replace_activation_key")
+                    : I18n.Get("pro.activate_wardtype_pro");
                 activationForm.IsExpanded = !isActive;
                 wasActive = isActive;
             }
             headline.Text = isActive
-                ? I18n.S("WardType Pro · 已激活", "WardType Pro · Active", "WardType Pro · 已啟用", "WardType Pro · 有効")
+                ? I18n.Get("pro.wardtype_pro_active")
                 : "WardType Pro · Free";
             licenseAction.Text = activationAvailable && !isActive
-                ? I18n.S("激活 Pro", "Activate Pro", "啟用 Pro", "Pro を有効化")
-                : I18n.S("管理授权", "Manage License", "管理授權", "ライセンスを管理");
+                ? I18n.Get("pro.activate_pro")
+                : I18n.Get("pro.manage_license");
             state.Text = Describe(current);
             if (current.UpdatesUntil is { } updatesUntil)
             {
-                state.Text += " · " + string.Format(I18n.S(
-                    "更新权至 {0:yyyy-MM-dd}", "Updates through {0:yyyy-MM-dd}",
-                    "更新權至 {0:yyyy-MM-dd}", "更新期限 {0:yyyy-MM-dd}"), updatesUntil);
+                state.Text += " · " + string.Format(I18n.Get("pro.updates_through"), updatesUntil);
                 if (current.MaskedEmail != null)
                     state.Text += " · " + current.MaskedEmail;
             }
@@ -104,9 +102,7 @@ internal sealed partial class ProEdition
             if (changed)
                 key.Text = string.Empty;
             message.IsVisible = !changed;
-            message.Text = result != null ? Describe(result) : I18n.S(
-                "请等待当前操作完成后重试。", "Wait for the current operation to finish and try again.",
-                "請等待目前操作完成後再試。", "現在の操作が完了してからもう一度お試しください。");
+            message.Text = result != null ? Describe(result) : I18n.Get("pro.wait_current_operation_finish_try_again");
             Refresh(resetForm: changed);
         }
 
@@ -121,8 +117,7 @@ internal sealed partial class ProEdition
             {
                 var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
                 {
-                    Title = I18n.S("导入 WardType 激活码", "Import WardType Activation Key",
-                        "匯入 WardType 啟用碼", "WardType ライセンスキーの読み込み")
+                    Title = I18n.Get("pro.import_wardtype_activation_key")
                 });
                 if (files.Count == 0) return;
 
@@ -169,23 +164,23 @@ internal sealed partial class ProEdition
             Spacing = 6,
             Children =
             {
-                UiControls.SectionLabel(I18n.S("本机机器码", "Machine Code", "本機機器碼", "この端末のマシンコード")),
+                UiControls.SectionLabel(I18n.Get("pro.machine_code")),
                 new TextBox
                 {
-                    Text = machineCode ?? I18n.S("无法获取机器码", "Machine code unavailable", "無法取得機器碼", "マシンコードを取得できません"),
+                    Text = machineCode ?? I18n.Get("pro.machine_code_unavailable"),
                     IsReadOnly = true
                 }
             }
         };
 
-        var copy = UiControls.ActionButton(I18n.S("复制机器码", "Copy Machine Code", "複製機器碼", "マシンコードをコピー"));
+        var copy = UiControls.ActionButton(I18n.Get("pro.copy_machine_code"));
         copy.IsEnabled = machineCode != null;
         copy.Click += async (_, _) =>
         {
             if (machineCode == null || TopLevel.GetTopLevel(copy)?.Clipboard is not { } clipboard)
                 return;
             await clipboard.SetTextAsync(machineCode);
-            message.Text = I18n.S("已复制到剪贴板。", "Copied to clipboard.", "已複製到剪貼簿。", "クリップボードにコピーしました。");
+            message.Text = I18n.Get("pro.copied_to_clipboard");
             message.IsVisible = true;
         };
         row.Children.Add(copy);
@@ -194,10 +189,7 @@ internal sealed partial class ProEdition
         {
             panel.Children.Add(new TextBlock
             {
-                Text = I18n.S("申请授权时请准备本机机器码。收到激活码后，在下方粘贴或导入。",
-                    "Have your machine code ready when requesting a license. Paste or import the activation key below once you receive it.",
-                    "申請授權時請準備本機機器碼。收到啟用碼後，在下方貼上或匯入。",
-                    "ライセンスの申請にはマシンコードを用意してください。受け取ったキーを下に貼り付けるか読み込んでください。"),
+                Text = I18n.Get("pro.have_machine_code_ready_when_requesting_license_paste"),
                 TextWrapping = TextWrapping.Wrap
             });
         }
@@ -207,7 +199,7 @@ internal sealed partial class ProEdition
         {
             copy.Margin = new Thickness(0, 2, 8, 2);
             var open = UiControls.ActionButton(
-                I18n.S("获取激活码", "Get an Activation Key", "取得啟用碼", "ライセンスキーを取得"), UiIcons.ExternalLink);
+                I18n.Get("pro.get_an_activation_key"), UiIcons.ExternalLink);
             open.Margin = new Thickness(0, 2, 0, 2);
             ToolTip.SetTip(open, requestUrl.AbsoluteUri);
             open.Click += async (_, _) =>
@@ -215,9 +207,7 @@ internal sealed partial class ProEdition
                 if (TopLevel.GetTopLevel(open) is { } topLevel && await topLevel.Launcher.LaunchUriAsync(requestUrl))
                     return;
 
-                message.Text = string.Format(I18n.S(
-                    "无法打开浏览器，请手动访问 {0}。", "Could not open the browser. Visit {0} manually.",
-                    "無法開啟瀏覽器，請手動瀏覽 {0}。", "ブラウザーを開けませんでした。{0} に直接アクセスしてください。"), requestUrl.AbsoluteUri);
+                message.Text = string.Format(I18n.Get("pro.could_not_open_browser_visit_manually"), requestUrl.AbsoluteUri);
                 message.IsVisible = true;
             };
             row.Children.Add(open);
@@ -228,29 +218,13 @@ internal sealed partial class ProEdition
 
     private static string Describe(LicenseResult license) => license.Status switch
     {
-        LicenseStatus.Valid => I18n.S("Pro 已激活", "Pro activated", "Pro 已啟用", "Pro 有効"),
-        LicenseStatus.UpdatesExpired => I18n.S(
-            "当前版本超出授权更新期。", "This release is outside your license's update period.",
-            "目前版本超出授權更新期。", "このリリースはライセンスの更新期間外です。"),
-        LicenseStatus.Invalid => I18n.S("激活码无效。", "Invalid activation key.", "啟用碼無效。", "ライセンスキーが無効です。"),
-        LicenseStatus.WrongMachine => I18n.S(
-            "此授权属于另一台设备。请用上方机器码申请授权。",
-            "This license belongs to another device. Request a license with the machine code above.",
-            "此授權屬於另一台裝置。請使用上方機器碼申請授權。",
-            "このライセンスは別の端末用です。上のマシンコードで申請してください。"),
-        LicenseStatus.MachineUnavailable => I18n.S(
-            "无法读取本机机器码，暂时无法验证此授权。",
-            "The local machine code is unavailable. This license cannot be verified.",
-            "無法讀取本機機器碼，暫時無法驗證此授權。",
-            "マシンコードを取得できないため、このライセンスを確認できません。"),
-        LicenseStatus.Unconfigured => I18n.S(
-            "此构建缺少有效的 Pro 验签配置。请使用支持 Pro 激活的发行版。",
-            "This build lacks valid Pro verification settings. Use a release that supports Pro activation.",
-            "此組建缺少有效的 Pro 驗簽設定。請使用支援 Pro 啟用的發行版。",
-            "このビルドには有効な Pro の署名検証設定がありません。Pro を有効化できるリリースを使用してください。"),
-        LicenseStatus.StorageError => I18n.S(
-            "无法访问本机授权文件。", "Could not access the local license file.",
-            "無法存取本機授權檔案。", "ローカルのライセンスファイルにアクセスできません。"),
-        _ => I18n.S("Free · 等待激活", "Free · Awaiting activation", "Free · 等待啟用", "Free · 有効化待ち")
+        LicenseStatus.Valid => I18n.Get("pro.pro_activated"),
+        LicenseStatus.UpdatesExpired => I18n.Get("pro.release_outside_licenses_update_period"),
+        LicenseStatus.Invalid => I18n.Get("pro.invalid_activation_key"),
+        LicenseStatus.WrongMachine => I18n.Get("pro.wrong_machine"),
+        LicenseStatus.MachineUnavailable => I18n.Get("pro.local_machine_code_unavailable_license_cannot_be_verified"),
+        LicenseStatus.Unconfigured => I18n.Get("pro.build_lacks_valid_pro_verification_settings_use_release"),
+        LicenseStatus.StorageError => I18n.Get("pro.could_not_access_local_license_file"),
+        _ => I18n.Get("pro.free_awaiting_activation")
     };
 }

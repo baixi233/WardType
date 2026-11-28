@@ -91,8 +91,8 @@ public sealed class EntryEditorDialog : Window
             : new LoginDetails { AccountId = _targetAccountId };
 
         Title = existing == null
-            ? I18n.S("新建登录条目", "New Login Item")
-            : I18n.S("编辑登录条目", "Edit Login Item");
+            ? I18n.Get("shortcuts.vault.new_entry.title")
+            : I18n.Get("entry.edit_login_item");
         Icon = UiPalette.CreateBrandWindowIcon();
         Width = 580;
         Height = 680;
@@ -104,7 +104,7 @@ public sealed class EntryEditorDialog : Window
         _nameBox = new TextBox
         {
             Text = _workingCopy.Name,
-            Watermark = I18n.S("例如：企业微信 / Steam / 财务系统", "e.g. WeChat / Steam / Finance ERP"),
+            Watermark = I18n.Get("entry.e_g_wechat_steam_finance_erp"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
@@ -137,22 +137,22 @@ public sealed class EntryEditorDialog : Window
 
         PopulateFolderCombo(_workingCopy.FolderId);
 
-        _favoriteCheck = new CheckBox { Content = I18n.S("设为收藏条目（优先排序）", "Favorite (prioritize in lists)"), IsChecked = _workingCopy.Favorite };
+        _favoriteCheck = new CheckBox { Content = I18n.Get("entry.favorite_prioritize_in_lists"), IsChecked = _workingCopy.Favorite };
         _usernameBox = new TextBox
         {
             Text = _workingCopy.Username,
-            Watermark = I18n.S("用户名 / 邮箱 / 手机号", "Username / Email / Phone"),
+            Watermark = I18n.Get("entry.username_email_phone"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         };
         _usernameBox.Classes.Add("clearButton");
 
         _passwordBox = UiControls.PasswordBox(
-            I18n.S("登录密码", "Password"),
+            I18n.Get("entry.login_password"),
             height: 36,
             initialText: _workingCopy.Password);
 
-        var genToggleBtn = UiControls.ActionButton(I18n.S("生成密码", "Generate"), UiIcons.Sparkles, padding: new Thickness(10, 6));
+        var genToggleBtn = UiControls.ActionButton(I18n.Get("entry.generate"), UiIcons.Sparkles, padding: new Thickness(10, 6));
 
         _lengthSlider = new Slider { Minimum = 8, Maximum = 48, Value = 20, Width = 220 };
         _lengthSlider.Classes.Add("ToolTip");
@@ -162,7 +162,7 @@ public sealed class EntryEditorDialog : Window
         _genDigits = new CheckBox { Content = "0-9", IsChecked = true };
         _genSymbols = new CheckBox { Content = "!@#$", IsChecked = true };
 
-        var regenNowBtn = UiControls.ActionButton(I18n.S("换一个", "Regenerate"), UiIcons.Refresh, primary: true, padding: new Thickness(12, 5));
+        var regenNowBtn = UiControls.ActionButton(I18n.Get("entry.regenerate"), UiIcons.Refresh, primary: true, padding: new Thickness(12, 5));
         void FillGeneratedPassword()
         {
             string pwd = PasswordGenerator.Generate(new PasswordGeneratorOptions(
@@ -188,7 +188,7 @@ public sealed class EntryEditorDialog : Window
             ColumnDefinitions = new ColumnDefinitions("Auto,10,*,10,Auto,10,Auto"),
             Children =
             {
-                new TextBlock { Text = I18n.S("长度", "Length"), VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary }
+                new TextBlock { Text = I18n.Get("entry.length"), VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary }
             }
         };
         Grid.SetColumn(_lengthSlider, 2);
@@ -238,14 +238,14 @@ public sealed class EntryEditorDialog : Window
         _totpBox = UiControls.DisableImeAndBlockNonAscii(new TextBox
         {
             Text = _workingCopy.Totp,
-            Watermark = I18n.S("Base32 密钥或 otpauth://totp/...（留空则无动态验证码）", "Base32 secret or otpauth://totp/... (optional)"),
+            Watermark = I18n.Get("entry.base32_secret_or_otpauth_totp_optional"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
         });
         _totpBox.Classes.Add("clearButton");
 
         _rulesListPanel = new StackPanel { Spacing = 6 };
-        var addRuleBtn = UiControls.ActionButton(I18n.S("添加 / 拖动捕获窗口规则…", "Add / Drag Window Rule…"), UiIcons.Crosshair, padding: new Thickness(12, 6));
+        var addRuleBtn = UiControls.ActionButton(I18n.Get("entry.add_drag_window_rule"), UiIcons.Crosshair, padding: new Thickness(12, 6));
         addRuleBtn.Click += async (_, _) =>
         {
             var handles = new HashSet<nint>();
@@ -264,7 +264,7 @@ public sealed class EntryEditorDialog : Window
 
         _websitesListPanel = new StackPanel { Spacing = 6 };
         _newWebsiteBox = new TextBox { Watermark = "https://example.com/login", Height = 34, CornerRadius = new CornerRadius(8) };
-        var addWebBtn = UiControls.ActionButton(I18n.S("添加网址", "Add URI"), UiIcons.Plus, padding: new Thickness(12, 5));
+        var addWebBtn = UiControls.ActionButton(I18n.Get("entry.add_uri"), UiIcons.Plus, padding: new Thickness(12, 5));
         void AddWebsiteFromInput()
         {
             string raw = (_newWebsiteBox.Text ?? string.Empty).Trim();
@@ -285,7 +285,7 @@ public sealed class EntryEditorDialog : Window
         _notesBox = new TextBox
         {
             Text = _workingCopy.Notes,
-            Watermark = I18n.S("安全备注（随 Bitwarden 加密同步）", "Encrypted notes (synced with Bitwarden)"),
+            Watermark = I18n.Get("entry.encrypted_notes_synced_with_bitwarden"),
             AcceptsReturn = true,
             Height = 82,
             TextWrapping = TextWrapping.Wrap,
@@ -294,16 +294,16 @@ public sealed class EntryEditorDialog : Window
         _notesBox.Classes.Add("TextArea");
 
         _customFieldsListPanel = new StackPanel { Spacing = 6 };
-        _newFieldNameBox = new TextBox { Watermark = I18n.S("字段名（如：企业编码 / 二级密码）", "Field Name (e.g. TenantID / PIN)"), Height = 34, CornerRadius = new CornerRadius(8) };
-        _newFieldValueBox = new TextBox { Watermark = I18n.S("字段值", "Field Value"), Height = 34, CornerRadius = new CornerRadius(8) };
-        _newFieldHiddenCheck = new CheckBox { Content = I18n.S("隐藏字段", "Hidden"), VerticalAlignment = VerticalAlignment.Center };
+        _newFieldNameBox = new TextBox { Watermark = I18n.Get("vault.field_name_e_g_tenantid_pin"), Height = 34, CornerRadius = new CornerRadius(8) };
+        _newFieldValueBox = new TextBox { Watermark = I18n.Get("vault.field_value"), Height = 34, CornerRadius = new CornerRadius(8) };
+        _newFieldHiddenCheck = new CheckBox { Content = I18n.Get("vault.hidden"), VerticalAlignment = VerticalAlignment.Center };
         _newFieldHiddenCheck.IsCheckedChanged += (_, _) =>
         {
             bool hidden = _newFieldHiddenCheck.IsChecked == true;
             _newFieldValueBox.PasswordChar = hidden ? '●' : '\0';
             InputMethod.SetIsInputMethodEnabled(_newFieldValueBox, !hidden);
         };
-        var addFieldBtn = UiControls.ActionButton(I18n.S("添加自定义字段", "Add Custom Field"), UiIcons.Plus, padding: new Thickness(12, 5));
+        var addFieldBtn = UiControls.ActionButton(I18n.Get("vault.add_custom_field"), UiIcons.Plus, padding: new Thickness(12, 5));
         void AddCustomFieldFromInput()
         {
             string fn = (_newFieldNameBox.Text ?? string.Empty).Trim();
@@ -336,10 +336,10 @@ public sealed class EntryEditorDialog : Window
             IsVisible = false
         };
 
-        var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
+        var cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
         cancelBtn.Click += (_, _) => Close(null);
 
-        _saveBtn = UiControls.ActionButton(I18n.S("保存到保管库", "Save Item"), UiIcons.Vault, primary: true);
+        _saveBtn = UiControls.ActionButton(I18n.Get("entry.save_item"), UiIcons.Vault, primary: true);
         _saveBtn.Click += async (_, _) => await SaveAsync();
 
         RebuildRulesList();
@@ -351,13 +351,13 @@ public sealed class EntryEditorDialog : Window
 
         _syncNoticeText = new TextBlock
         {
-            Text = I18n.S("检测到保管库已同步，该条目内容在远端已有更新。", "Vault sync detected newer remote changes for this item."),
+            Text = I18n.Get("settings.vault_sync_detected_newer_remote_changes_item"),
             FontSize = 12.5,
             Foreground = UiPalette.AmberText,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center
         };
-        var applySyncedBtn = UiControls.ActionButton(I18n.S("载入最新数据", "Load Latest"), UiIcons.Refresh, padding: new Thickness(10, 4));
+        var applySyncedBtn = UiControls.ActionButton(I18n.Get("settings.load_latest"), UiIcons.Refresh, padding: new Thickness(10, 4));
         var syncNoticeGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
         syncNoticeGrid.Children.Add(_syncNoticeText);
         Grid.SetColumn(applySyncedBtn, 2);
@@ -387,7 +387,7 @@ public sealed class EntryEditorDialog : Window
         {
             primaryCardChildren.Children.Add(new StackPanel
             {
-                Children = { UiControls.SectionLabel(I18n.S("目标保管库", "Target Vault")), _accountCombo }
+                Children = { UiControls.SectionLabel(I18n.Get("entry.target_vault")), _accountCombo }
             });
         }
         else if (controller.HasMultipleAccounts && controller.FindAccount(_targetAccountId) is { } targetAcc)
@@ -398,17 +398,17 @@ public sealed class EntryEditorDialog : Window
                 Spacing = 8,
                 Children =
                 {
-                    new TextBlock { Text = I18n.S("所属保管库：", "Vault:"), FontSize = 12, Foreground = UiPalette.InkMuted, VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = I18n.Get("accounts.vault"), FontSize = 12, Foreground = UiPalette.InkMuted, VerticalAlignment = VerticalAlignment.Center },
                     UiControls.SemiTag(targetAcc.DisplayLabel, targetAcc.BadgeColor, 11.5)
                 }
             });
         }
-        primaryCardChildren.Children.Add(new StackPanel { Children = { UiControls.SectionLabel(I18n.S("条目名称 *", "Item Name *")), _nameBox } });
-        primaryCardChildren.Children.Add(new StackPanel { Children = { UiControls.SectionLabel(I18n.S("所属文件夹", "Folder")), _folderCombo } });
+        primaryCardChildren.Children.Add(new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("entry.item_name")), _nameBox } });
+        primaryCardChildren.Children.Add(new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("vault.folder")), _folderCombo } });
         primaryCardChildren.Children.Add(_favoriteCheck);
-        primaryCardChildren.Children.Add(new StackPanel { Children = { UiControls.SectionLabel(I18n.S("用户名", "Username")), _usernameBox } });
-        primaryCardChildren.Children.Add(new StackPanel { Spacing = 6, Children = { UiControls.SectionLabel(I18n.S("密码", "Password")), passwordRow, _generatorPanel } });
-        primaryCardChildren.Children.Add(new StackPanel { Children = { UiControls.SectionLabel(I18n.S("两步验证码密钥 (TOTP)", "Authenticator Key (TOTP)")), _totpBox } });
+        primaryCardChildren.Children.Add(new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("vault.username")), _usernameBox } });
+        primaryCardChildren.Children.Add(new StackPanel { Spacing = 6, Children = { UiControls.SectionLabel(I18n.Get("vault.password")), passwordRow, _generatorPanel } });
+        primaryCardChildren.Children.Add(new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("entry.authenticator_key_totp")), _totpBox } });
 
         var scrollContent = new StackPanel
         {
@@ -431,8 +431,8 @@ public sealed class EntryEditorDialog : Window
                                 {
                                     Children =
                                     {
-                                        new TextBlock { Text = I18n.S("桌面 Auto-Type 规则", "Desktop Auto-Type Rules"), FontWeight = FontWeight.SemiBold, Foreground = UiPalette.InkPrimary },
-                                        new TextBlock { Text = I18n.S("以「永不匹配」保存在条目 URI 中，跨设备自动同步。", "Stored as 'Never Match' URIs and synced across devices."), FontSize = 11.5, Foreground = UiPalette.InkMuted }
+                                        new TextBlock { Text = I18n.Get("entry.desktop_auto_type_rules"), FontWeight = FontWeight.SemiBold, Foreground = UiPalette.InkPrimary },
+                                        new TextBlock { Text = I18n.Get("entry.stored_as_never_match_uris_synced_across_devices"), FontSize = 11.5, Foreground = UiPalette.InkMuted }
                                     }
                                 },
                                 addRuleHolder
@@ -446,8 +446,8 @@ public sealed class EntryEditorDialog : Window
                     Spacing = 10,
                     Children =
                     {
-                        new TextBlock { Text = I18n.S("自定义字段 (Custom Fields)", "Custom Fields"), FontWeight = FontWeight.SemiBold, Foreground = UiPalette.InkPrimary },
-                        new TextBlock { Text = I18n.S("可在规则序列中使用 {FIELD:字段名} 自动输入", "Reference in custom sequences with {FIELD:FieldName}"), FontSize = 11.5, Foreground = UiPalette.InkMuted },
+                        new TextBlock { Text = I18n.Get("vault.custom_fields"), FontWeight = FontWeight.SemiBold, Foreground = UiPalette.InkPrimary },
+                        new TextBlock { Text = I18n.Get("vault.reference_custom_sequences_field_fieldname"), FontSize = 11.5, Foreground = UiPalette.InkMuted },
                         _customFieldsListPanel,
                         addFieldGrid
                     }
@@ -457,10 +457,10 @@ public sealed class EntryEditorDialog : Window
                     Spacing = 10,
                     Children =
                     {
-                        new TextBlock { Text = I18n.S("网站 URI（供浏览器扩展使用，原样保留匹配方式）", "Website URIs (Preserved for Browser Extension)"), FontWeight = FontWeight.SemiBold, Foreground = UiPalette.InkPrimary },
+                        new TextBlock { Text = I18n.Get("entry.website_uris_preserved_browser_extension"), FontWeight = FontWeight.SemiBold, Foreground = UiPalette.InkPrimary },
                         _websitesListPanel,
                         addWebGrid,
-                        UiControls.SectionLabel(I18n.S("备注", "Notes")),
+                        UiControls.SectionLabel(I18n.Get("entry.notes")),
                         _notesBox
                     }
                 })
@@ -531,7 +531,7 @@ public sealed class EntryEditorDialog : Window
     private void PopulateFolderCombo(string? selectedFolderId)
     {
         _folderCombo.Items.Clear();
-        _folderCombo.Items.Add(new FolderChoice(null, I18n.S("未分类", "No Folder")));
+        _folderCombo.Items.Add(new FolderChoice(null, I18n.Get("vault.no_folder")));
         int folderIdx = 0;
         foreach (var f in _controller.GetFoldersForAccount(_targetAccountId))
         {
@@ -629,7 +629,7 @@ public sealed class EntryEditorDialog : Window
         {
             _rulesListPanel.Children.Add(new TextBlock
             {
-                Text = I18n.S("暂未绑定桌面应用规则。", "No desktop application rules bound yet."),
+                Text = I18n.Get("entry.no_desktop_application_rules_bound_yet"),
                 FontSize = 12,
                 Foreground = UiPalette.InkMuted
             });
@@ -646,7 +646,7 @@ public sealed class EntryEditorDialog : Window
             var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             mid.Children.Add(new TextBlock
             {
-                Text = rule.Value + (rule.MatchKind == RuleMatchKind.Regex ? $"  [{I18n.S("正则", "Regex")}]" : ""),
+                Text = rule.Value + (rule.MatchKind == RuleMatchKind.Regex ? $"  [{I18n.Get("vault.regex")}]" : ""),
                 FontWeight = FontWeight.Medium,
                 Foreground = UiPalette.InkPrimary,
                 TextTrimming = TextTrimming.CharacterEllipsis
@@ -655,7 +655,7 @@ public sealed class EntryEditorDialog : Window
             {
                 mid.Children.Add(new TextBlock
                 {
-                    Text = $"{I18n.S("序列", "Seq")}: {rule.CustomSequence}",
+                    Text = $"{I18n.Get("entry.seq")}: {rule.CustomSequence}",
                     FontSize = 11,
                     Foreground = UiPalette.InkMuted
                 });
@@ -663,7 +663,7 @@ public sealed class EntryEditorDialog : Window
             Grid.SetColumn(mid, 2);
             row.Children.Add(mid);
 
-            var editBtn = UiControls.ActionButton(I18n.S("编辑", "Edit"), UiIcons.Edit, padding: new Thickness(8, 3));
+            var editBtn = UiControls.ActionButton(I18n.Get("common.edit"), UiIcons.Edit, padding: new Thickness(8, 3));
             editBtn.Click += async (_, _) =>
             {
                 var handles = new HashSet<nint>();
@@ -688,7 +688,7 @@ public sealed class EntryEditorDialog : Window
                 }
             };
 
-            var removeBtn = UiControls.ActionButton(I18n.S("移除", "Remove"), danger: true, padding: new Thickness(8, 3));
+            var removeBtn = UiControls.ActionButton(I18n.Get("vault.remove"), danger: true, padding: new Thickness(8, 3));
             removeBtn.Click += (_, _) =>
             {
                 _workingCopy.DesktopRules.Remove(rule);
@@ -725,7 +725,7 @@ public sealed class EntryEditorDialog : Window
         {
             _websitesListPanel.Children.Add(new TextBlock
             {
-                Text = I18n.S("暂无网站 URI。", "No website URIs."),
+                Text = I18n.Get("entry.no_website_uris"),
                 FontSize = 12,
                 Foreground = UiPalette.InkMuted
             });
@@ -742,7 +742,7 @@ public sealed class EntryEditorDialog : Window
                 Foreground = UiPalette.InkPrimary,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
-            var del = UiControls.ActionButton(I18n.S("移除", "Remove"), padding: new Thickness(8, 3));
+            var del = UiControls.ActionButton(I18n.Get("vault.remove"), padding: new Thickness(8, 3));
             del.Click += (_, _) =>
             {
                 _workingCopy.WebsiteUris.Remove(web);
@@ -771,7 +771,7 @@ public sealed class EntryEditorDialog : Window
         {
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,8,*,8,Auto") };
             row.Children.Add(UiControls.Pill(
-                cf.Type == 1 ? I18n.S("隐藏字段", "Hidden") : I18n.S("文本字段", "Text"),
+                cf.Type == 1 ? I18n.Get("vault.hidden") : I18n.Get("vault.text"),
                 UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkSecondary, 10.5));
 
             var textCol = new TextBlock
@@ -784,7 +784,7 @@ public sealed class EntryEditorDialog : Window
             Grid.SetColumn(textCol, 2);
             row.Children.Add(textCol);
 
-            var del = UiControls.ActionButton(I18n.S("移除", "Remove"), danger: true, padding: new Thickness(8, 3));
+            var del = UiControls.ActionButton(I18n.Get("vault.remove"), danger: true, padding: new Thickness(8, 3));
             del.Click += (_, _) =>
             {
                 _workingCopy.CustomFields.Remove(cf);
@@ -809,7 +809,7 @@ public sealed class EntryEditorDialog : Window
         string entryName = (_nameBox.Text ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(entryName))
         {
-            _errorText.Text = I18n.S("请输入条目名称。", "Please enter an item name.");
+            _errorText.Text = I18n.Get("entry.please_enter_an_item_name");
             _errorText.IsVisible = true;
             _nameBox.Focus();
             return;
@@ -860,7 +860,7 @@ public sealed class EntryEditorDialog : Window
                 Close(saved);
                 return;
             }
-            _errorText.Text = lastMsg ?? I18n.S("保存失败，请检查网络连接或同步后重试。", "Failed to save. Check your connection or sync first.");
+            _errorText.Text = lastMsg ?? I18n.Get("entry.failed_save_check_connection_or_sync_first");
             _errorText.IsVisible = true;
         }
         finally

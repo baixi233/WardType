@@ -68,8 +68,7 @@ public static class CoreManager
     {
         if (version < MinimumSupportedVersion)
             throw new CoreException(I18n.Format(
-                "Bitwarden CLI v{0} 版本过旧。请选择或下载 v{1} 或更新版本。",
-                "Bitwarden CLI v{0} is too old. Select or download v{1} or newer.",
+                "cli.bitwarden_cli_v_too_old_select_or_download",
                 version, MinimumSupportedVersion));
     }
 
@@ -89,8 +88,7 @@ public static class CoreManager
             EnsureSupportedVersion(version);
             if (expectedVersion != null && version != expectedVersion)
                 throw new CoreException(I18n.Format(
-                    "Bitwarden CLI 报告版本 v{0}，应为 v{1}。已拒绝使用此文件。",
-                    "Bitwarden CLI reported v{0}. Expected v{1}. This file was rejected.",
+                    "cli.bitwarden_cli_reported_v_expected_v_file_rejected",
                     version, expectedVersion));
 
             string help = await probe.GetHelpAsync(deadline.Token);
@@ -103,8 +101,7 @@ public static class CoreManager
             ex is OperationCanceledException && !token.IsCancellationRequested)
         {
             throw new CoreException(version != null ? OssRequiredMessage() : I18n.Format(
-                "无法读取 Bitwarden CLI 的版本。请选择或下载 v{0} 或更新版本。",
-                "Unable to read the Bitwarden CLI version. Select or download v{0} or newer.",
+                "cli.unable_read_bitwarden_cli_version_select_or_download",
                 MinimumSupportedVersion), ex);
         }
         finally
@@ -113,9 +110,7 @@ public static class CoreManager
         }
     }
 
-    private static string OssRequiredMessage() => I18n.S(
-        "请选择或下载官方 Bitwarden CLI OSS 开源版（bw-oss-*）。",
-        "Select or download the official Bitwarden CLI OSS build (bw-oss-*).");
+    private static string OssRequiredMessage() => I18n.Get("cli.select_or_download_official_bitwarden_cli_oss_build");
 
     public static (string OsToken, string? FallbackOsToken, string ExecutableName, string PlatformLabel) GetPlatformPackageSpec()
     {
@@ -181,7 +176,7 @@ public static class CoreManager
                     Uri url = mirrored ? BuildMirrorUri(normalizedMirror, official) : official;
                     var (page, hasNext, fingerprint) = await ReadReleasePageAsync(client, url, mirrored, token);
                     if (!seenPages.Add(fingerprint))
-                        throw new CoreException(I18n.S("版本接口返回了重复的分页内容。", "The release API returned a repeated page."));
+                        throw new CoreException(I18n.Get("cli.release_api_returned_repeated_page"));
 
                     var added = new List<CoreRelease>();
                     foreach (var release in page)
@@ -198,7 +193,7 @@ public static class CoreManager
 
             if (!string.IsNullOrEmpty(normalizedMirror))
             {
-                statusCallback?.Invoke(I18n.S("正在通过 GitHub 加速地址查询 CLI 版本…", "Querying CLI releases via GitHub mirror…"));
+                statusCallback?.Invoke(I18n.Get("cli.querying_cli_releases_via_github_mirror"));
                 try
                 {
                     await FetchPagesAsync(mirrored: true);
@@ -212,26 +207,24 @@ public static class CoreManager
 
             token.ThrowIfCancellationRequested();
             statusCallback?.Invoke(string.IsNullOrEmpty(normalizedMirror)
-                ? I18n.S("正在直连 GitHub 查询 CLI 版本…", "Querying CLI releases directly from GitHub…")
-                : I18n.S("加速查询未取齐版本，正在回退直连 GitHub…", "The mirror did not return all requested releases. Falling back to direct GitHub…"));
+                ? I18n.Get("cli.querying_cli_releases_directly_from_github")
+                : I18n.Get("cli.mirror_did_not_return_all_requested_releases_falling"));
 
             try
             {
                 await FetchPagesAsync(mirrored: false);
                 if (results.Count == 0)
                     throw new CoreException(I18n.Format(
-                        "未找到支持当前平台、附带 SHA-256 摘要的稳定版 Bitwarden CLI OSS v{0} 或更新版本。",
-                        "No stable Bitwarden CLI OSS v{0} or newer with a SHA-256 digest was found for this platform.",
+                        "cli.no_stable_bitwarden_cli_oss_v_or_newer",
                         MinimumSupportedVersion));
                 return results.OrderByDescending(r => r.Version).ToList();
             }
             catch (CoreException ex)
             {
                 if (mirrorError == null)
-                    throw new CoreException(I18n.Format("GitHub 直连失败：{0}", "Direct GitHub query failed: {0}", ex.Message));
+                    throw new CoreException(I18n.Format("cli.direct_github_query_failed", ex.Message));
                 throw new CoreException(I18n.Format(
-                    "加速查询失败（{0}）；回退直连也失败（{1}）。",
-                    "Mirror failed ({0}); fallback direct connection also failed ({1}).",
+                    "cli.mirror_failed_fallback_direct_connection_also_failed",
                     mirrorError.Message,
                     ex.Message));
             }
@@ -258,11 +251,11 @@ public static class CoreManager
         }
         catch (JsonException)
         {
-            throw new CoreException(I18n.S("返回内容不是有效的 GitHub Release JSON。", "Response is not valid GitHub Release JSON."));
+            throw new CoreException(I18n.Get("cli.response_not_valid_github_release_json"));
         }
 
         if (array == null)
-            throw new CoreException(I18n.S("无法读取 GitHub 版本列表。", "Could not read GitHub release list."));
+            throw new CoreException(I18n.Get("cli.could_not_read_github_release_list"));
         return array;
     }
 
@@ -358,7 +351,7 @@ public static class CoreManager
             uri.Query.Length != 0 ||
             uri.Fragment.Length != 0)
         {
-            throw new CoreException(I18n.S("请输入有效的 HTTPS 加速前缀，例如 https://proxy.example.com/ 。", "Please enter a valid HTTPS mirror prefix, e.g. https://proxy.example.com/."));
+            throw new CoreException(I18n.Get("cli.enter_valid_https_mirror_prefix_e_g_https"));
         }
         return uri.AbsoluteUri.TrimEnd('/') + "/";
     }
@@ -457,7 +450,7 @@ public static class CoreManager
         }
 
         if (!string.Equals(computedHex, release.Digest, StringComparison.Ordinal))
-            throw new CoreException(I18n.S("核心压缩包 SHA-256 校验不匹配，已拒绝安装。", "CLI archive SHA-256 mismatch; installation refused."));
+            throw new CoreException(I18n.Get("cli.cli_archive_sha_256_mismatch_installation_refused"));
 
         string exeName = GetPlatformPackageSpec().ExecutableName;
         string stagingPayload = Path.Combine(Path.GetDirectoryName(archivePath)!, "payload");
@@ -472,7 +465,7 @@ public static class CoreManager
                 .ToList();
 
             if (matches.Count != 1 || matches[0].Length <= 0 || matches[0].Length > MaxExecutableBytes)
-                throw new CoreException(I18n.Format("压缩包内未找到有效的 {0} 可执行文件。", "Valid {0} executable was not found in the archive.", exeName));
+                throw new CoreException(I18n.Format("cli.valid_executable_not_found_archive", exeName));
 
             using var entryStream = matches[0].Open();
             using var outStream = new FileStream(stagedExe, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -538,7 +531,7 @@ public static class CoreManager
                 {
                     var next = resp.Headers.Location;
                     if (next == null || !Uri.TryCreate(current, next, out var resolved) || !IsSafeHttps(resolved))
-                        throw new CoreException(I18n.S("版本接口返回了不安全的跳转地址。", "Release API returned an unsafe redirect URL."));
+                        throw new CoreException(I18n.Get("cli.release_api_returned_unsafe_redirect_url"));
                     current = resolved;
                     continue;
                 }
@@ -555,17 +548,17 @@ public static class CoreManager
                 return (parsed.Select(r => r with { FromMirror = mirrored }).ToList(), hasNext, fingerprint);
             }
 
-            throw new CoreException(I18n.S("版本查询重定向次数过多。", "Too many redirects while querying releases."));
+            throw new CoreException(I18n.Get("cli.too_many_redirects_while_querying_releases"));
         }
         catch (OperationCanceledException)
         {
             token.ThrowIfCancellationRequested();
-            throw new CoreException(I18n.S("请求超时", "Request timed out"));
+            throw new CoreException(I18n.Get("cli.request_timed_out"));
         }
         catch (HttpRequestException)
         {
             token.ThrowIfCancellationRequested();
-            throw new CoreException(deadline.IsCancellationRequested ? I18n.S("请求超时", "Request timed out") : I18n.S("网络连接失败", "Network connection failed"));
+            throw new CoreException(deadline.IsCancellationRequested ? I18n.Get("cli.request_timed_out") : I18n.Get("cli.network_connection_failed"));
         }
     }
 
@@ -590,7 +583,7 @@ public static class CoreManager
                     var next = candidate.Headers.Location;
                     candidate.Dispose();
                     if (next == null || !Uri.TryCreate(current, next, out var resolved) || !IsSafeHttps(resolved))
-                        throw new CoreException(I18n.S("下载地址返回了无效的 HTTPS 跳转。", "Download URL returned an invalid HTTPS redirect."));
+                        throw new CoreException(I18n.Get("cli.download_url_returned_invalid_https_redirect"));
                     current = resolved;
                     continue;
                 }
@@ -598,7 +591,7 @@ public static class CoreManager
                 if (!candidate.IsSuccessStatusCode)
                 {
                     candidate.Dispose();
-                    throw new CoreException(I18n.Format("下载服务器返回 HTTP {0}。", "Download server returned HTTP {0}.", code));
+                    throw new CoreException(I18n.Format("cli.download_server_returned_http", code));
                 }
 
                 response = candidate;
@@ -606,7 +599,7 @@ public static class CoreManager
             }
 
             if (response == null)
-                throw new CoreException(I18n.S("下载地址跳转次数过多。", "Too many redirects while downloading archive."));
+                throw new CoreException(I18n.Get("cli.too_many_redirects_while_downloading_archive"));
 
             await using var netStream = await response.Content.ReadAsStreamAsync(token);
             await using var fileStream = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
@@ -620,7 +613,7 @@ public static class CoreManager
             {
                 totalRead += read;
                 if (totalRead > expectedSize)
-                    throw new CoreException(I18n.S("下载体积超出 GitHub 发布声明大小，已中止。", "Downloaded size exceeded the published GitHub asset size; aborted."));
+                    throw new CoreException(I18n.Get("cli.download_size_exceeded"));
 
                 await fileStream.WriteAsync(buffer.AsMemory(0, read), token);
                 int pct = (int)(totalRead * 100L / expectedSize);
@@ -632,7 +625,7 @@ public static class CoreManager
             }
 
             if (totalRead != expectedSize)
-                throw new CoreException(I18n.S("文件下载不完整，字节数与发布元数据不一致。", "Incomplete download: byte count does not match release metadata."));
+                throw new CoreException(I18n.Get("cli.incomplete_download_byte_count_does_not_match_release"));
         }
         finally
         {

@@ -29,20 +29,16 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
         CancellationToken token)
     {
         if (!OperatingSystem.IsMacOS())
-            throw new AutoTypeException(I18n.S("当前平台暂未启用原生键盘输入注入。", "Native keyboard injection is not enabled on this platform."));
+            throw new AutoTypeException(I18n.Get("auto_type.native_input_unavailable"));
 
         if (!MacOsWindowPlatform.IsAccessibilityTrusted(promptIfMissing: true))
         {
-            throw new AutoTypeException(I18n.S(
-                "macOS 尚未授予 WardType「辅助功能」权限，无法模拟按键。请前往「系统设置 → 隐私与安全性 → 辅助功能」勾选 WardType，或暂时使用安全复制密码。",
-                "macOS Accessibility permission is required to simulate keystrokes. Enable WardType in System Settings → Privacy & Security → Accessibility, or use ephemeral Copy Password."));
+            throw new AutoTypeException(I18n.Get("macos.auto_type.permission_required"));
         }
 
         if (MacOsWindowPlatform.IsSecureInputActive())
         {
-            throw new AutoTypeException(I18n.S(
-                "检测到当前处于 macOS 安全输入模式（Secure Input，常见于系统密码框或开启安全键盘输入的终端），系统已屏蔽模拟按键，请使用安全复制粘贴。",
-                "macOS Secure Event Input is active (e.g., system password prompt or Terminal Secure Keyboard Entry), which blocks simulated keystrokes. Use ephemeral Copy Password instead."));
+            throw new AutoTypeException(I18n.Get("permissions.macos_secure_event_input_active_e_g_system"));
         }
 
         // 1. Wait up to 650ms for user to release hotkey modifiers and Return
@@ -57,9 +53,7 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
 
         if (AreModifiersDown())
         {
-            throw new AutoTypeException(I18n.S(
-                "检测到修饰键（Ctrl/Option/Shift/Cmd）仍处于按下状态，已安全中止填充。",
-                "Modifier keys (Ctrl/Option/Shift/Cmd) are still held down; autofill aborted safely."));
+            throw new AutoTypeException(I18n.Get("macos.modifier_keys_ctrl_option_shift_cmd_are_still"));
         }
 
         nint eventSource = MacOsInterop.CGEventSourceCreate(MacOsInterop.kCGEventSourceStatePrivate);
@@ -150,7 +144,7 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
         try
         {
             if (keyDown == nint.Zero || keyUp == nint.Zero)
-                throw new AutoTypeException(I18n.S("macOS 无法创建键盘输入事件，已停止填充。", "macOS failed to allocate a keyboard event; autofill stopped."));
+                throw new AutoTypeException(I18n.Get("macos.auto_type.keyboard_event_allocation_failed"));
 
             MacOsInterop.CGEventSetFlags(keyDown, 0);
             MacOsInterop.CGEventKeyboardSetUnicodeString(keyDown, (nuint)utf16Units.Length, utf16Units);
@@ -193,7 +187,7 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
         try
         {
             if (keyDown == nint.Zero || keyUp == nint.Zero)
-                throw new AutoTypeException(I18n.S("macOS 无法发送功能键事件，已停止填充。", "macOS failed to post special key event; autofill stopped."));
+                throw new AutoTypeException(I18n.Get("macos.auto_type.special_key_post_failed"));
 
             MacOsInterop.CGEventSetFlags(keyDown, flags);
             MacOsInterop.CGEventPost(MacOsInterop.kCGHIDEventTap, keyDown);
@@ -229,9 +223,7 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
     {
         if (!MacOsWindowPlatform.IsCapturedWindowFrontmost(target))
         {
-            throw new AutoTypeException(I18n.S(
-                "目标窗口焦点已切换，已立即中止自动输入以保护密码。",
-                "Target window lost focus; auto-type aborted immediately to protect credentials."));
+            throw new AutoTypeException(I18n.Get("auto_type.aborted_on_focus_loss"));
         }
     }
 
@@ -240,13 +232,13 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
         if (!enabled) return;
 
         if (IsKeyDown(MacKeyCodeMapper.KeyEscape))
-            throw new AutoTypeException(I18n.S("检测到按下 Esc，已中止填充。", "Esc pressed; autofill aborted."));
+            throw new AutoTypeException(I18n.Get("macos.auto_type.esc_pressed_autofill_aborted"));
 
         if (MacOsInterop.CGEventSourceButtonState(MacOsInterop.kCGEventSourceStateHIDSystemState, MacOsInterop.kCGMouseButtonLeft) ||
             MacOsInterop.CGEventSourceButtonState(MacOsInterop.kCGEventSourceStateHIDSystemState, MacOsInterop.kCGMouseButtonRight) ||
             MacOsInterop.CGEventSourceButtonState(MacOsInterop.kCGEventSourceStateHIDSystemState, MacOsInterop.kCGMouseButtonCenter))
         {
-            throw new AutoTypeException(I18n.S("检测到鼠标点击，已安全中止填充。", "Mouse click detected; autofill aborted safely."));
+            throw new AutoTypeException(I18n.Get("macos.auto_type.mouse_click_detected_autofill_aborted_safely"));
         }
 
         ulong flags = MacOsInterop.CGEventSourceFlagsState(MacOsInterop.kCGEventSourceStateHIDSystemState);
@@ -256,7 +248,7 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
 
         if ((flags & forbiddenMods) != 0 || IsKeyDown(MacKeyCodeMapper.KeyDelete))
         {
-            throw new AutoTypeException(I18n.S("检测到物理按键干预，已安全中止填充。", "Physical keyboard input detected; autofill aborted safely."));
+            throw new AutoTypeException(I18n.Get("auto_type.aborted_on_keyboard_input"));
         }
     }
 

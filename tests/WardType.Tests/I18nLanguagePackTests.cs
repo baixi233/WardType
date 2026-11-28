@@ -33,19 +33,19 @@ public sealed class I18nLanguagePackTests
 
             I18n.Configure(I18n.AutoCode, new CultureInfo("zh-CN"));
             Assert.Equal(I18n.ZhCnCode, I18n.ActiveCode);
-            Assert.Equal("保管库", I18n.S("保管库", "Vault"));
+            Assert.Equal("保管库", I18n.Get("navigation.vault"));
 
             I18n.Configure(I18n.AutoCode, new CultureInfo("zh-TW"));
             Assert.Equal(I18n.ZhTwCode, I18n.ActiveCode);
-            Assert.Equal("保管庫", I18n.S("保管库", "Vault"));
+            Assert.Equal("保管庫", I18n.Get("navigation.vault"));
 
             I18n.Configure(I18n.AutoCode, new CultureInfo("en-US"));
             Assert.Equal(I18n.EnUsCode, I18n.ActiveCode);
-            Assert.Equal("Vault", I18n.S("保管库", "Vault"));
+            Assert.Equal("Vault", I18n.Get("navigation.vault"));
 
             I18n.Configure(I18n.AutoCode, new CultureInfo("ja-JP"));
             Assert.Equal(I18n.JaJpCode, I18n.ActiveCode);
-            Assert.Equal("保管庫 (Vault)", I18n.S("保管库", "Vault"));
+            Assert.Equal("保管庫 (Vault)", I18n.Get("navigation.vault"));
         }
         finally
         {
@@ -69,21 +69,26 @@ public sealed class I18nLanguagePackTests
             Assert.True(File.Exists(Path.Combine(tempLocalesDir, "zh-TW.json")));
             Assert.True(File.Exists(Path.Combine(tempLocalesDir, "en-US.json")));
             Assert.True(File.Exists(Path.Combine(tempLocalesDir, "ja-JP.json")));
+            var english = JsonSerializer.Deserialize<LocalePack>(File.ReadAllText(Path.Combine(tempLocalesDir, "en-US.json")))!;
             foreach (string path in exported)
             {
                 var pack = JsonSerializer.Deserialize<LocalePack>(File.ReadAllText(path))!;
-                Assert.Contains("默认填充模式", pack.Translations.Keys);
-                Assert.Contains("获取可下载版本", pack.Translations.Keys);
-                Assert.Contains("高级选项", pack.Translations.Keys);
-                Assert.Contains("下载其他语言", pack.Translations.Keys);
-                Assert.DoesNotContain("填充密码后自动发送 Enter 提交登录", pack.Translations.Keys);
+                Assert.Equal(english.Translations.Keys.ToArray(), pack.Translations.Keys.ToArray());
+                Assert.All(pack.Translations.Keys, key => Assert.Matches(@"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$", key));
+                Assert.Contains("settings.auto_type.default_fill_mode", pack.Translations.Keys);
+                Assert.Contains("cli.find_available_versions", pack.Translations.Keys);
+                Assert.Contains("rules.advanced_options", pack.Translations.Keys);
+                Assert.Contains("settings.language_packs.download_more", pack.Translations.Keys);
             }
+            Assert.Equal("Password", english.Translations["vault.password"]);
+            Assert.Equal("Password", english.Translations["generator.random_password"]);
+            Assert.Equal("Password", english.Translations["entry.login_password"]);
             var traditional = JsonSerializer.Deserialize<LocalePack>(File.ReadAllText(Path.Combine(tempLocalesDir, "zh-TW.json")))!;
-            Assert.Equal("儲存", traditional.Translations["保存"]);
+            Assert.Equal("儲存", traditional.Translations["common.save"]);
             I18n.Configure(I18n.JaJpCode);
-            Assert.Equal("GitHub ダウンロード経路：mirror", I18n.Format("GitHub 下载通道：{0}", "GitHub download route: {0}", "mirror"));
+            Assert.Equal("GitHub ダウンロード経路：mirror", I18n.Format("cli.github_download_route", "mirror"));
             Assert.Equal("安全にコピーしました（30 秒後にクリップボードを自動消去します）。",
-                I18n.Format("已安全复制（{0} 秒后自动清空剪贴板）。", "Copied securely (clipboard clears in {0}s).", 30));
+                I18n.Format("generator.copied_securely_clipboard_clears_s", 30));
 
             // 2. Drop a standalone custom single-language pack (German: de-DE.json) into locales/
             string dePackPath = Path.Combine(tempLocalesDir, "de-DE.json");
@@ -92,10 +97,13 @@ public sealed class I18nLanguagePackTests
               "code": "de-DE",
               "name": "Deutsch (German)",
               "translations": {
-                "保管库": "Tresor",
-                "核心管理": "CLI-Verwaltung",
-                "偏好设置": "Einstellungen",
-                "{0} 条登录记录": "{0} Anmeldungen"
+                "navigation.vault": "Tresor",
+                "navigation.core_cli": "CLI-Verwaltung",
+                "navigation.settings": "Einstellungen",
+                "vault.login_count": "{0} Anmeldungen",
+                "vault.password": "Tresorpasswort",
+                "generator.random_password": "Zufallspasswort",
+                "entry.login_password": "Anmeldepasswort"
               }
             }
             """;
@@ -110,12 +118,15 @@ public sealed class I18nLanguagePackTests
             // 3. Auto-detection matches external pack when OS culture is de-DE or de-AT
             I18n.Configure(I18n.AutoCode, new CultureInfo("de-AT"));
             Assert.Equal("de-DE", I18n.ActiveCode);
-            Assert.Equal("Tresor", I18n.S("保管库", "Vault"));
-            Assert.Equal("CLI-Verwaltung", I18n.S("核心管理", "Core CLI"));
-            Assert.Equal("12 Anmeldungen", I18n.Format("{0} 条登录记录", "{0} logins", 12));
+            Assert.Equal("Tresor", I18n.Get("navigation.vault"));
+            Assert.Equal("CLI-Verwaltung", I18n.Get("navigation.core_cli"));
+            Assert.Equal("12 Anmeldungen", I18n.Format("vault.login_count", 12));
+            Assert.Equal("Tresorpasswort", I18n.Get("vault.password"));
+            Assert.Equal("Zufallspasswort", I18n.Get("generator.random_password"));
+            Assert.Equal("Anmeldepasswort", I18n.Get("entry.login_password"));
 
             // Untranslated keys in custom pack cleanly fall back to English (en-US)
-            Assert.Equal("Ready", I18n.S("就绪", "Ready"));
+            Assert.Equal("Ready", I18n.Get("common.status.ready"));
         }
         finally
         {
@@ -140,17 +151,19 @@ public sealed class I18nLanguagePackTests
             {
               "code": "zh-CN",
               "translations": {
-                "保管库": "我的密码箱"
+                "navigation.vault": "我的密码箱"
               }
             }
             """, new UTF8Encoding(false));
 
-            // 2. Partial override of built-in en-US using English key directly ("Vault")
+            // 2. Partial override of built-in en-US uses only known identifiers
             File.WriteAllText(Path.Combine(tempLocalesDir, "en-US.json"), """
             {
               "code": "en-US",
               "translations": {
-                "Vault": "My Secrets"
+                "navigation.vault": "My Secrets",
+                "Password": "Unused English text key",
+                "密码": "Unused Chinese text key"
               }
             }
             """, new UTF8Encoding(false));
@@ -160,7 +173,7 @@ public sealed class I18nLanguagePackTests
             {
               "code": "ja-JP",
               "translations": {
-                "保管库": "マイ金庫"
+                "navigation.vault": "マイ金庫"
               }
             }
             """, new UTF8Encoding(false));
@@ -170,20 +183,25 @@ public sealed class I18nLanguagePackTests
 
             // Verify zh-CN override + fallback to built-in for untouched keys + preserved display name
             I18n.Configure(I18n.ZhCnCode);
-            Assert.Equal("我的密码箱", I18n.S("保管库", "Vault"));
-            Assert.Equal("核心管理", I18n.S("核心管理", "Core CLI"));
+            Assert.Equal("我的密码箱", I18n.Get("navigation.vault"));
+            Assert.Equal("核心管理", I18n.Get("navigation.core_cli"));
             var zhOpt = I18n.GetSupportedOptions().First(o => o.Code == I18n.ZhCnCode);
             Assert.Contains("简体中文", zhOpt.NativeLabel);
 
-            // Verify en-US override via English key + built-in fallback
             I18n.Configure(I18n.EnUsCode);
-            Assert.Equal("My Secrets", I18n.S("保管库", "Vault"));
-            Assert.Equal("Core CLI", I18n.S("核心管理", "Core CLI"));
+            Assert.Equal("My Secrets", I18n.Get("navigation.vault"));
+            Assert.Equal("Core CLI", I18n.Get("navigation.core_cli"));
+            Assert.Equal("Password", I18n.Get("vault.password"));
+            Assert.Equal("Password", I18n.Get("generator.random_password"));
+            Assert.Equal("Password", I18n.Get("entry.login_password"));
+            var english = Assert.Single(I18n.GetRegisteredPacks(), pack => pack.Code == I18n.EnUsCode);
+            Assert.DoesNotContain("Password", english.Translations.Keys);
+            Assert.DoesNotContain("密码", english.Translations.Keys);
 
             // Verify ja-JP override + built-in fallback
             I18n.Configure(I18n.JaJpCode);
-            Assert.Equal("マイ金庫", I18n.S("保管库", "Vault"));
-            Assert.Equal("コア管理 (CLI)", I18n.S("核心管理", "Core CLI"));
+            Assert.Equal("マイ金庫", I18n.Get("navigation.vault"));
+            Assert.Equal("コア管理 (CLI)", I18n.Get("navigation.core_cli"));
         }
         finally
         {

@@ -185,7 +185,7 @@ public sealed class QuickUnlockStore
     public void EnrollPin(string pin, string sessionKey)
     {
         if (string.IsNullOrWhiteSpace(sessionKey))
-            throw new ArgumentException(I18n.S("无效的会话密钥。", "Invalid session key."), nameof(sessionKey));
+            throw new ArgumentException(I18n.Get("common.invalid_session_key"), nameof(sessionKey));
 
         EnrollPin(pin, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -197,7 +197,7 @@ public sealed class QuickUnlockStore
     {
         ValidatePin(pin);
         if (accountSessions == null || accountSessions.Count == 0)
-            throw new ArgumentException(I18n.S("无效的会话密钥。", "Invalid session key."), nameof(accountSessions));
+            throw new ArgumentException(I18n.Get("common.invalid_session_key"), nameof(accountSessions));
 
         var cleanMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var kv in accountSessions)
@@ -206,7 +206,7 @@ public sealed class QuickUnlockStore
                 cleanMap[AccountProfile.SanitizeId(kv.Key)] = kv.Value;
         }
         if (cleanMap.Count == 0)
-            throw new ArgumentException(I18n.S("无效的会话密钥。", "Invalid session key."), nameof(accountSessions));
+            throw new ArgumentException(I18n.Get("common.invalid_session_key"), nameof(accountSessions));
 
         var payloadObj = new MultiSessionPayload
         {
@@ -257,7 +257,7 @@ public sealed class QuickUnlockStore
         {
             if (!string.IsNullOrWhiteSpace(val)) return val;
         }
-        throw new InvalidOperationException(I18n.S("快捷 PIN 数据已损坏，请使用主密码重新解锁。", "Quick PIN data is corrupted. Please unlock with your master password."));
+        throw new InvalidOperationException(I18n.Get("common.quick_pin_data_corrupted_unlock_master_password"));
     }
 
     /// <summary>
@@ -267,10 +267,10 @@ public sealed class QuickUnlockStore
     public IReadOnlyDictionary<string, string> UnlockAllWithPin(string pin)
     {
         if (!File.Exists(_pinFilePath))
-            throw new InvalidOperationException(I18n.S("尚未配置快捷 PIN。", "Quick PIN is not configured."));
+            throw new InvalidOperationException(I18n.Get("common.quick_pin_is_not_configured"));
 
         var record = ReadProtectedJson<PinEnvelope>(_pinFilePath)
-            ?? throw new InvalidOperationException(I18n.S("快捷 PIN 数据已损坏，请使用主密码重新解锁。", "Quick PIN data is corrupted. Please unlock with your master password."));
+            ?? throw new InvalidOperationException(I18n.Get("common.quick_pin_data_corrupted_unlock_master_password"));
 
         byte[] salt;
         byte[] nonce;
@@ -288,7 +288,7 @@ public sealed class QuickUnlockStore
         catch (Exception ex) when (ex is FormatException or ArgumentException)
         {
             ClearPin();
-            throw new InvalidOperationException(I18n.S("快捷 PIN 数据已损坏，请使用主密码重新解锁。", "Quick PIN data is corrupted. Please unlock with your master password."));
+            throw new InvalidOperationException(I18n.Get("common.quick_pin_data_corrupted_unlock_master_password"));
         }
 
         byte[] pinBytes = Encoding.UTF8.GetBytes(pin);
@@ -317,11 +317,11 @@ public sealed class QuickUnlockStore
             if (record.Failures >= MaxPinFailures)
             {
                 ClearPin();
-                throw new InvalidOperationException(I18n.S("PIN 连续错误已达上限，已清除快捷解锁，请输入主密码。", "Too many failed PIN attempts. Quick PIN has been wiped; please enter your master password."));
+                throw new InvalidOperationException(I18n.Get("common.too_many_failed_pin_attempts_quick_pin_has"));
             }
             WriteProtectedJson(_pinFilePath, record);
             int left = MaxPinFailures - record.Failures;
-            throw new InvalidOperationException(I18n.Format("PIN 不正确（还可重试 {0} 次）。", "Incorrect PIN ({0} attempt(s) remaining).", left));
+            throw new InvalidOperationException(I18n.Format("common.incorrect_pin_attempt_s_remaining", left));
         }
         finally
         {
@@ -363,12 +363,12 @@ public sealed class QuickUnlockStore
     private static void ValidatePin(string pin)
     {
         if (string.IsNullOrWhiteSpace(pin) || pin.Length < 4)
-            throw new ArgumentException(I18n.S("快捷 PIN 长度至少为 4 位。", "Quick PIN must be at least 4 characters."), nameof(pin));
+            throw new ArgumentException(I18n.Get("security.quick_pin_must_be_at_least_4_characters"), nameof(pin));
         foreach (char ch in pin)
         {
             if (!char.IsAsciiLetterOrDigit(ch))
                 throw new ArgumentException(
-                    I18n.S("快捷 PIN 仅支持英文字母和数字。", "Quick PIN supports ASCII letters and digits only."),
+                    I18n.Get("updates.quick_pin_supports_ascii_letters_digits_only"),
                     nameof(pin));
         }
     }

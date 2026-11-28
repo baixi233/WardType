@@ -322,12 +322,12 @@ public static class UiControls
         {
             ItemsSource = new FillPresetChoice[]
             {
-                new(FillPreset.SmartSequence, I18n.S("智能填充（使用规则序列）", "Smart Fill (Rule Sequence)", "智慧填寫（使用規則序列）", "スマート入力（ルールのキーシーケンス）")),
-                new(FillPreset.FillAndSubmit, I18n.S("填充并登录（附 Enter）", "Fill & Submit (Enter)", "填寫並登入（附 Enter）", "入力して送信（Enter）")),
-                new(FillPreset.UsernameOnly, WithShortcut(I18n.S("只填用户名", "Username Only", "只填使用者名稱", "ユーザー名のみ"), ShortcutIds.QuickTypeUsername)),
-                new(FillPreset.PasswordOnly, WithShortcut(I18n.S("只填密码", "Password Only", "只填密碼", "パスワードのみ"), ShortcutIds.QuickTypePassword)),
-                new(FillPreset.TotpOnly, WithShortcut(I18n.S("只填验证码", "TOTP Only", "只填驗證碼", "認証コードのみ"), ShortcutIds.QuickTypeTotp)),
-                new(FillPreset.StandardSequence, I18n.S("基础填充（用户 → 密码）", "Standard Fill (User → Pass)", "基本填寫（使用者 → 密碼）", "標準入力（ユーザー名 → パスワード）"))
+                new(FillPreset.SmartSequence, I18n.Get("auto_type.mode.smart")),
+                new(FillPreset.FillAndSubmit, I18n.Get("auto_type.mode.fill_and_submit")),
+                new(FillPreset.UsernameOnly, WithShortcut(I18n.Get("auto_type.mode.username_only"), ShortcutIds.QuickTypeUsername)),
+                new(FillPreset.PasswordOnly, WithShortcut(I18n.Get("auto_type.mode.password_only"), ShortcutIds.QuickTypePassword)),
+                new(FillPreset.TotpOnly, WithShortcut(I18n.Get("auto_type.mode.totp_only"), ShortcutIds.QuickTypeTotp)),
+                new(FillPreset.StandardSequence, I18n.Get("pro.standard_fill_user_pass"))
             },
             SelectedValueBinding = new Binding(nameof(FillPresetChoice.Preset))
         };

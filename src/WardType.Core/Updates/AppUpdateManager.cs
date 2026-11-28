@@ -63,9 +63,7 @@ public static class AppUpdateManager
     public static string? RepositoryUrl => BuildRepository?.RepositoryUrl;
     public static string? ReleasesPageUrl => BuildRepository?.ReleasesPageUrl;
     public static string? IssuesPageUrl => BuildRepository == null ? null : BuildRepository.RepositoryUrl + "/issues";
-    public static string RepositoryNotConfigured => I18n.S(
-        "此构建未配置 WardType 的 GitHub 发布源。", "This build has no GitHub release source configured for WardType.",
-        "此組建未設定 WardType 的 GitHub 發行來源。", "このビルドには WardType の GitHub リリース元が設定されていません。");
+    public static string RepositoryNotConfigured => I18n.Get("pro.build_has_no_github_release_source_configured_wardtype");
     private const string ReleaseDateAssetName = "wardtype-release-date.txt";
     private const long MaxArchiveBytes = 250L * 1024 * 1024;
     private const long MaxUpdateNoticeBytes = 32L * 1024 * 1024;
@@ -314,7 +312,7 @@ public static class AppUpdateManager
     {
         repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
         Func<string, CancellationToken, Task<string>> fetcher = customFeedFetcher ?? FetchStringAsync;
-        onStatus?.Invoke(I18n.S("正在从官方 GitHub 检查 WardType 更新…", "Checking for WardType updates on GitHub…"));
+        onStatus?.Invoke(I18n.Get("updates.checking_wardtype_updates_on_github"));
         var releases = await FetchReleaseFeedAsync(repository.ReleasesApi + "?per_page=15", fromMirror: false,
             fetcher, repository, token).ConfigureAwait(false);
         var latest = releases.FirstOrDefault();
@@ -383,17 +381,11 @@ public static class AppUpdateManager
         }
         catch (HttpRequestException ex) when (!fromMirror && ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
-            throw new CoreException(I18n.S(
-                "GitHub 发布源无法访问（404）。请确认仓库地址正确且对公众开放。",
-                "GitHub Releases is unavailable (404). Check that the repository address is correct and publicly accessible.",
-                "GitHub 發行來源無法存取（404）。請確認儲存庫網址正確並已公開。",
-                "GitHub リリースにアクセスできません（404）。リポジトリの URL が正しく、公開されていることを確認してください。"), ex);
+            throw new CoreException(I18n.Get("updates.repository_not_found"), ex);
         }
         catch (OperationCanceledException ex) when (!token.IsCancellationRequested)
         {
-            throw new CoreException(I18n.S(
-                "获取 GitHub 发布信息超时，请重试。", "Loading GitHub release information timed out. Please try again.",
-                "取得 GitHub 發行資訊逾時，請再試。", "GitHub リリース情報の取得がタイムアウトしました。もう一度お試しください。"), ex);
+            throw new CoreException(I18n.Get("pro.loading_github_release_information_timed_out_try_again"), ex);
         }
     }
 
@@ -409,11 +401,11 @@ public static class AppUpdateManager
     {
         repository ??= BuildRepository ?? throw new CoreException(RepositoryNotConfigured);
         if (!IsSafeAssetFileName(asset.FileName))
-            throw new CoreException(I18n.S("更新包文件名非法，已取消下载。", "Invalid update asset filename; download refused."));
+            throw new CoreException(I18n.Get("updates.invalid_update_asset_filename_download_refused"));
         if (release.FromMirror || !repository.AllowsDownload(asset.DownloadUrl))
-            throw new CoreException(I18n.S("更新包下载地址不在官方 GitHub Release 白名单内，已拒绝下载。", "Update download URL is outside the official GitHub Releases allowlist; download refused."));
+            throw new CoreException(I18n.Get("updates.download_url_not_allowed"));
         if (asset.SizeBytes > MaxArchiveBytes)
-            throw new CoreException(I18n.S("更新包体积超出安全上限，已取消下载。", "Update package exceeds safety size limit."));
+            throw new CoreException(I18n.Get("updates.download_canceled_package_too_large"));
 
         string normalizedMirror = string.IsNullOrWhiteSpace(mirrorPrefix)
             ? string.Empty
@@ -424,7 +416,7 @@ public static class AppUpdateManager
         if (string.IsNullOrEmpty(expectedSha256) && release.Sha256SumsAsset is { } sumsAsset &&
             repository.AllowsDownload(sumsAsset.DownloadUrl))
         {
-            onStatus?.Invoke(I18n.S("正在获取发布校验文件 SHA256SUMS.txt…", "Fetching SHA256SUMS.txt…"));
+            onStatus?.Invoke(I18n.Get("updates.fetching_sha256sums_txt"));
             string sumsText = await FetchStringAsync(sumsAsset.DownloadUrl, token).ConfigureAwait(false);
             var sumsMap = ParseSha256Sums(sumsText);
             sumsMap.TryGetValue(asset.FileName, out expectedSha256);
@@ -432,9 +424,7 @@ public static class AppUpdateManager
 
         if (string.IsNullOrEmpty(expectedSha256) || !Sha256HexRegex.IsMatch(expectedSha256))
         {
-            throw new CoreException(I18n.S(
-                "未找到该更新包的官方 SHA-256 摘要，已取消更新。",
-                "No official SHA-256 digest is available for this update. Installation was canceled."));
+            throw new CoreException(I18n.Get("updates.official_digest_missing"));
         }
 
         Directory.CreateDirectory(updatesDirectory);
@@ -444,7 +434,7 @@ public static class AppUpdateManager
 
         try
         {
-            onStatus?.Invoke(I18n.Format("正在下载 WardType v{0}…", "Downloading WardType v{0}…", release.Version));
+            onStatus?.Invoke(I18n.Format("updates.downloading_wardtype_v", release.Version));
             await DownloadVerifiedFileWithMirrorFallbackAsync(
                 asset.DownloadUrl,
                 normalizedMirror,
@@ -468,22 +458,22 @@ public static class AppUpdateManager
     public static void VerifyDownloadedArchive(string archivePath, long expectedSize, string? expectedSha256)
     {
         if (!File.Exists(archivePath))
-            throw new CoreException(I18n.S("更新包文件不存在。", "Downloaded update file does not exist."));
+            throw new CoreException(I18n.Get("updates.downloaded_update_file_does_not_exist"));
 
         var fi = new FileInfo(archivePath);
         if (fi.Length <= 0 || fi.Length > MaxArchiveBytes)
-            throw new CoreException(I18n.S("更新包大小异常，已拒绝安装。", "Update package size is invalid."));
+            throw new CoreException(I18n.Get("updates.update_package_size_is_invalid"));
 
         if (expectedSize > 0 && fi.Length != expectedSize)
-            throw new CoreException(I18n.S("更新包字节大小与发布清单不一致，已拒绝安装。", "Downloaded file size does not match release metadata."));
+            throw new CoreException(I18n.Get("updates.downloaded_file_size_does_not_match_release_metadata"));
 
         if (string.IsNullOrEmpty(expectedSha256) || !Sha256HexRegex.IsMatch(expectedSha256))
-            throw new CoreException(I18n.S("缺少有效的 SHA-256 摘要。", "A valid SHA-256 digest is required."));
+            throw new CoreException(I18n.Get("updates.valid_sha_256_digest_required"));
 
         using var fs = File.OpenRead(archivePath);
         string actual = Convert.ToHexString(SHA256.HashData(fs));
         if (!string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase))
-            throw new CoreException(I18n.S("更新包 SHA-256 摘要校验失败，文件可能已损坏或被篡改，已拒绝安装。", "SHA-256 digest verification failed. Installation aborted."));
+            throw new CoreException(I18n.Get("updates.digest_mismatch"));
     }
 
     /// <summary>
@@ -620,12 +610,12 @@ finally {
             var entry = zip.Entries.FirstOrDefault(e =>
                 string.Equals(Path.GetFileName(e.FullName), "WardType.exe", StringComparison.OrdinalIgnoreCase));
             if (entry == null || entry.Length <= 0 || entry.Length > MaxArchiveBytes)
-                throw new CoreException(I18n.S("更新压缩包内未找到有效的 WardType.exe。", "Valid WardType.exe was not found inside the update archive."));
+                throw new CoreException(I18n.Get("updates.valid_wardtype_exe_not_found_inside_update_archive"));
 
             using (var src = entry.Open())
             {
                 if (src.ReadByte() != 'M' || src.ReadByte() != 'Z')
-                    throw new CoreException(I18n.S("解压出的 WardType.exe 文件头无效，已取消替换。", "Extracted WardType.exe has an invalid PE header."));
+                    throw new CoreException(I18n.Get("updates.extracted_wardtype_exe_has_invalid_pe_header"));
                 using var dst = new FileStream(stagedExe, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 dst.Write("MZ"u8);
                 src.CopyTo(dst);
@@ -662,7 +652,7 @@ finally {
 
             if (entry.Length > remainingBytes || relativePath.Split('/').Any(segment =>
                     !NoticePathSegmentRegex.IsMatch(segment) || segment.EndsWith('.')))
-                throw new CoreException(I18n.S("更新包中的许可文件无效。", "The update package contains invalid license files."));
+                throw new CoreException(I18n.Get("updates.update_package_contains_invalid_license_files"));
 
             remainingBytes -= entry.Length;
             string destination = Path.Combine(stagingDirectory, relativePath);
@@ -717,7 +707,7 @@ finally {
         {
             await DownloadFileCoreAsync(url, destinationPath, expectedSize, progress, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            onStatus?.Invoke(I18n.S("下载完成，正在核验 SHA-256 完整性…", "Download complete. Verifying SHA-256 integrity…"));
+            onStatus?.Invoke(I18n.Get("updates.download_complete_verifying_sha_256_integrity"));
             VerifyDownloadedArchive(destinationPath, expectedSize, expectedSha256);
         }
 
@@ -731,7 +721,7 @@ finally {
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch
             {
-                onStatus?.Invoke(I18n.S("镜像下载失败，正在自动回退直连 GitHub 下载…", "Mirror download failed; falling back to direct GitHub…"));
+                onStatus?.Invoke(I18n.Get("updates.mirror_download_failed_falling_back_direct_github"));
                 if (File.Exists(destinationPath)) try { File.Delete(destinationPath); } catch { }
             }
         }
@@ -751,7 +741,7 @@ finally {
 
         long total = resp.Content.Headers.ContentLength ?? expectedSize;
         if (total > MaxArchiveBytes)
-            throw new CoreException(I18n.S("更新包体积超出安全上限。", "Update package exceeds safety size limit."));
+            throw new CoreException(I18n.Get("updates.package_too_large"));
 
         await using var netStream = await resp.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         await using var fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
@@ -767,7 +757,7 @@ finally {
 
             downloaded += read;
             if (downloaded > MaxArchiveBytes)
-                throw new CoreException(I18n.S("更新包体积超出安全上限。", "Update package exceeds safety size limit."));
+                throw new CoreException(I18n.Get("updates.package_too_large"));
 
             await fileStream.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
 

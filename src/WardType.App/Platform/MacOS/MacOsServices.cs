@@ -258,17 +258,13 @@ public sealed class MacOsCodeSignVerifier : ICoreSignatureVerifier
         RunCodesign(new[] { "--verify", "--deep", "--strict", executablePath }, token, out int verifyExit, out string verifyErr);
         if (verifyExit != 0)
         {
-            throw new CoreException(I18n.S(
-                "macOS codesign 未能验证 bw 的代码签名，核心已拒绝安装。",
-                "macOS codesign could not verify the signature of bw; installation refused."));
+            throw new CoreException(I18n.Get("macos.cli_signing_verification_failed"));
         }
 
         RunCodesign(new[] { "-dvv", executablePath }, token, out int infoExit, out string infoErr);
         if (infoExit != 0 || !HasValidBitwardenAuthority(infoErr))
         {
-            throw new CoreException(I18n.S(
-                "bw 的 macOS 代码签名发布者与 Bitwarden Inc. 不符，核心已拒绝安装。",
-                "bw macOS code signing authority does not match Bitwarden Inc.; installation refused."));
+            throw new CoreException(I18n.Get("macos.bw_macos_code_signing_authority_does_not_match"));
         }
     }
 
@@ -313,7 +309,7 @@ public sealed class MacOsCodeSignVerifier : ICoreSignatureVerifier
             psi.ArgumentList.Add(arg);
 
         using var proc = Process.Start(psi)
-            ?? throw new CoreException(I18n.S("无法启动 macOS codesign 校验进程。", "Unable to launch macOS codesign verifier."));
+            ?? throw new CoreException(I18n.Get("macos.unable_launch_macos_codesign_verifier"));
 
         var stdoutTask = proc.StandardOutput.ReadToEndAsync(token);
         var stderrTask = proc.StandardError.ReadToEndAsync(token);
@@ -326,7 +322,7 @@ public sealed class MacOsCodeSignVerifier : ICoreSignatureVerifier
 
             try { proc.Kill(entireProcessTree: true); } catch { }
             token.ThrowIfCancellationRequested();
-            throw new CoreException(I18n.S("验证 Bitwarden macOS 数字签名超时，核心未安装。", "macOS Bitwarden signature check timed out; CLI was not installed."));
+            throw new CoreException(I18n.Get("macos.macos_bitwarden_signature_check_timed_out_cli_not"));
         }
 
         token.ThrowIfCancellationRequested();

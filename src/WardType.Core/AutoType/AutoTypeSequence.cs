@@ -69,7 +69,7 @@ public static class AutoTypeSequence
         error = null;
         if (string.IsNullOrWhiteSpace(template))
         {
-            error = I18n.S("填充序列不能为空。", "Auto-Type sequence cannot be empty.");
+            error = I18n.Get("auto_type.auto_type_sequence_cannot_be_empty");
             return false;
         }
 
@@ -82,7 +82,7 @@ public static class AutoTypeSequence
                 int close = template.IndexOf('}', i + 1);
                 if (close < 0)
                 {
-                    error = I18n.S("序列中存在未闭合的 '{'。", "Unclosed '{' in Auto-Type sequence.");
+                    error = I18n.Get("auto_type.unclosed_in_auto_type_sequence");
                     return false;
                 }
                 string rawToken = template.Substring(i + 1, close - i - 1).Trim();
@@ -93,14 +93,14 @@ public static class AutoTypeSequence
             }
             else if (template[i] == '}')
             {
-                error = I18n.S("序列中存在多余的 '}'。", "Unexpected '}' in Auto-Type sequence.");
+                error = I18n.Get("auto_type.unexpected_in_auto_type_sequence");
                 return false;
             }
             else
             {
                 if (char.IsControl(template[i]))
                 {
-                    error = I18n.S("序列字面量不能包含控制字符。", "Auto-Type literals cannot contain control characters.");
+                    error = I18n.Get("auto_type.auto_type_literals_cannot_contain_control_characters");
                     return false;
                 }
                 tokenCount++;
@@ -110,7 +110,7 @@ public static class AutoTypeSequence
 
         if (tokenCount == 0)
         {
-            error = I18n.S("填充序列没有可执行的操作。", "Auto-Type sequence has no executable steps.");
+            error = I18n.Get("auto_type.auto_type_sequence_has_no_executable_steps");
             return false;
         }
 
@@ -149,7 +149,7 @@ public static class AutoTypeSequence
         };
 
         if (!TryValidateTemplate(template, out var err))
-            throw new AutoTypeException(err ?? I18n.S("无效的自动填充序列。", "Invalid Auto-Type sequence."));
+            throw new AutoTypeException(err ?? I18n.Get("settings.auto_type.invalid_auto_type_sequence"));
 
         var steps = new List<AutoTypeStep>();
         var literal = new StringBuilder();
@@ -182,18 +182,18 @@ public static class AutoTypeSequence
             string upper = rawToken.ToUpperInvariant();
             if (upper == "USERNAME" || upper == "USER")
             {
-                ValidatePrintableField(credentials.Username, I18n.S("用户名", "Username"));
+                ValidatePrintableField(credentials.Username, I18n.Get("vault.username"));
                 steps.Add(new TextAutoTypeStep(credentials.Username, IsSensitive: false));
             }
             else if (upper == "PASSWORD" || upper == "PASS")
             {
-                ValidatePrintableField(credentials.Password, I18n.S("密码", "Password"));
+                ValidatePrintableField(credentials.Password, I18n.Get("vault.password"));
                 steps.Add(new TextAutoTypeStep(credentials.Password, IsSensitive: true));
             }
             else if (upper == "TOTP" || upper == "OTP")
             {
                 cachedTotp ??= await credentials.FetchTotpAsync(token).ConfigureAwait(false);
-                ValidatePrintableField(cachedTotp, I18n.S("验证码 (TOTP)", "Authenticator Code (TOTP)"));
+                ValidatePrintableField(cachedTotp, I18n.Get("auto_type.authenticator_code_totp"));
                 steps.Add(new TextAutoTypeStep(cachedTotp, IsSensitive: false));
             }
             else if (upper == "TAB")
@@ -249,16 +249,14 @@ public static class AutoTypeSequence
     {
         if (string.IsNullOrEmpty(value))
             throw new AutoTypeException(I18n.Format(
-                "该条目的「{0}」为空，请改用其他填充方式或先补充条目内容。",
-                "The '{0}' field is empty on this entry. Choose another fill mode or edit the entry first.",
+                "auto_type.field_empty_on_entry_choose_another_fill_mode",
                 fieldName));
 
         foreach (char ch in value)
         {
             if (char.IsControl(ch))
                 throw new AutoTypeException(I18n.Format(
-                    "「{0}」包含控制字符，无法通过模拟键盘输入，请使用安全复制。",
-                    "'{0}' contains control characters that cannot be typed via keyboard simulation. Use Secure Copy instead.",
+                    "auto_type.unsupported_control_characters",
                     fieldName));
         }
     }
@@ -279,7 +277,7 @@ public static class AutoTypeSequence
             if (int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ms) && ms >= 10 && ms <= 5000)
                 return true;
 
-            error = I18n.S("DELAY 毫秒数需在 10 到 5000 之间，例如 {DELAY 200}。", "DELAY must be between 10 and 5000 ms, e.g. {DELAY 200}.");
+            error = I18n.Get("auto_type.delay_must_be_between_10_5000_ms_e");
             return false;
         }
 
@@ -289,13 +287,12 @@ public static class AutoTypeSequence
             if (!string.IsNullOrEmpty(fieldName))
                 return true;
 
-            error = I18n.S("请指定自定义字段名称，例如 {FIELD:企业编码}。", "Specify a custom field name, e.g. {FIELD:TenantID}.");
+            error = I18n.Get("auto_type.specify_custom_field_name_e_g_field_tenantid");
             return false;
         }
 
         error = I18n.Format(
-            "不支持的序列占位符 '{{{0}}}'。支持 {{USERNAME}}、{{PASSWORD}}、{{TOTP}}、{{FIELD:字段名}}、{{TAB}}、{{SHIFT+TAB}}、{{ENTER}}、{{DELAY 200}}。",
-            "Unsupported token '{{{0}}}'. Supported: {{USERNAME}}, {{PASSWORD}}, {{TOTP}}, {{FIELD:Name}}, {{TAB}}, {{SHIFT+TAB}}, {{ENTER}}, {{DELAY 200}}.",
+            "auto_type.unsupported_token",
             rawToken);
         return false;
     }

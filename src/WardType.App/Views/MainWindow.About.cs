@@ -57,9 +57,9 @@ public sealed partial class MainWindow
         string rid = AppUpdateManager.GetCurrentRuntimeIdentifier();
         string distLabel = OperatingSystem.IsWindows()
             ? (AppUpdateManager.IsCurrentRuntimeSelfContained()
-                ? I18n.S("独立版", "Standalone")
-                : I18n.S("便携版", "Portable"))
-            : I18n.S("桌面应用", "Desktop App");
+                ? I18n.Get("updates.standalone")
+                : I18n.Get("updates.portable"))
+            : I18n.Get("updates.desktop_app");
 
         // 1. Brand & Environment Card
         var logoBadge = new Border
@@ -109,9 +109,7 @@ public sealed partial class MainWindow
                 },
                 new TextBlock
                 {
-                    Text = I18n.S(
-                        "面向 Bitwarden 与 Vaultwarden 的轻量桌面客户端，支持 Auto-Type 快捷填充、端到端加密同步，不收集遥测数据。",
-                        "Lightweight desktop client for Bitwarden and Vaultwarden with Auto-Type, end-to-end encrypted sync, and zero telemetry."),
+                    Text = I18n.Get("about.app_description"),
                     FontSize = 12.5,
                     Foreground = UiPalette.InkMuted,
                     TextWrapping = TextWrapping.Wrap
@@ -121,16 +119,16 @@ public sealed partial class MainWindow
         Grid.SetColumn(brandMeta, 2);
         brandHeader.Children.Add(brandMeta);
 
-        _checkUpdateBtn = UiControls.ActionButton(I18n.S("检查更新", "Check for Updates"), UiIcons.Refresh, primary: true);
+        _checkUpdateBtn = UiControls.ActionButton(I18n.Get("updates.check_for_updates"), UiIcons.Refresh, primary: true);
         _checkUpdateBtn.Margin = new Thickness(0, 0, 8, 6);
         _checkUpdateBtn.Click += async (_, _) => await CheckAppUpdatesInteractiveAsync();
 
-        var repoBtn = UiControls.ActionButton(I18n.S("GitHub 仓库", "GitHub Repo"), UiIcons.ExternalLink);
+        var repoBtn = UiControls.ActionButton(I18n.Get("updates.github_repo"), UiIcons.ExternalLink);
         repoBtn.IsVisible = AppUpdateManager.RepositoryUrl != null;
         repoBtn.Margin = new Thickness(0, 0, 8, 6);
         repoBtn.Click += (_, _) => OpenExternalUrl(AppUpdateManager.RepositoryUrl);
 
-        var issuesBtn = UiControls.ActionButton(I18n.S("反馈问题", "Report Issue"), UiIcons.ExternalLink);
+        var issuesBtn = UiControls.ActionButton(I18n.Get("updates.report_issue"), UiIcons.ExternalLink);
         issuesBtn.IsVisible = AppUpdateManager.IssuesPageUrl != null;
         issuesBtn.Margin = new Thickness(0, 0, 8, 6);
         issuesBtn.Click += (_, _) => OpenExternalUrl(AppUpdateManager.IssuesPageUrl);
@@ -148,8 +146,8 @@ public sealed partial class MainWindow
             _controller.Preferences.AutoCheckUpdates = _autoCheckUpdatesToggle.IsChecked == true;
             _controller.Preferences.Save();
             ShowTransientFooterNotice(_controller.Preferences.AutoCheckUpdates
-                ? I18n.S("已开启启动时静默检查更新（每 24 小时最多一次）。", "Enabled silent startup update checks (at most once per 24h).")
-                : I18n.S("已关闭自动检查更新，仅在手动点击时检查。", "Disabled automatic update checks (manual check only)."));
+                ? I18n.Get("updates.enabled_silent_startup_update_checks_at_most_once")
+                : I18n.Get("updates.disabled_automatic_update_checks_manual_check_only"));
         };
 
         var brandCard = UiControls.Card(brandHeader);
@@ -170,15 +168,15 @@ public sealed partial class MainWindow
 
         _downloadUpdateBtn = UiControls.ActionButton(
             OperatingSystem.IsWindows()
-                ? I18n.S("下载并自动更新", "Download & Update")
-                : I18n.S("下载并打开安装包", "Download Installer"),
+                ? I18n.Get("updates.download_and_update")
+                : I18n.Get("updates.download_installer"),
             UiIcons.Download,
             primary: true);
         _downloadUpdateBtn.IsVisible = false;
         _downloadUpdateBtn.Margin = new Thickness(0, 0, 8, 4);
         _downloadUpdateBtn.Click += async (_, _) => await DownloadAndApplyAppUpdateAsync();
 
-        _openReleasePageBtn = UiControls.ActionButton(I18n.S("打开发布页", "Open Release Page"), UiIcons.ExternalLink);
+        _openReleasePageBtn = UiControls.ActionButton(I18n.Get("updates.open_release_page"), UiIcons.ExternalLink);
         _openReleasePageBtn.IsVisible = AppUpdateManager.ReleasesPageUrl != null;
         _openReleasePageBtn.Margin = new Thickness(0, 0, 8, 4);
         _openReleasePageBtn.Click += (_, _) =>
@@ -187,7 +185,7 @@ public sealed partial class MainWindow
             OpenExternalUrl(url);
         };
 
-        _cancelUpdateBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"), danger: true, padding: new Thickness(12, 5));
+        _cancelUpdateBtn = UiControls.ActionButton(I18n.Get("cli.cancel"), danger: true, padding: new Thickness(12, 5));
         _cancelUpdateBtn.IsVisible = false;
         _cancelUpdateBtn.Click += (_, _) => _appUpdateCts?.Cancel();
 
@@ -240,14 +238,11 @@ public sealed partial class MainWindow
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = I18n.S("软件更新", "Software Update", "軟體更新", "ソフトウェア更新"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                new TextBlock { Text = I18n.Get("about.software_update"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 _aboutUpdateBanner,
                 UiControls.SettingToggleRow(
-                    I18n.S("启动时检查更新", "Check for Updates on Startup", "啟動時檢查更新", "起動時に更新を確認"),
-                    I18n.S("每 24 小时最多检查一次，发现新版时在侧栏提示。",
-                        "Checks at most once every 24 hours and shows new versions in the sidebar.",
-                        "每 24 小時最多檢查一次，發現新版時在側欄提示。",
-                        "24 時間に一度まで確認し、新しいバージョンがある場合はサイドバーに表示します。"),
+                    I18n.Get("about.check_for_updates_on_startup"),
+                    I18n.Get("about.startup_update_check_description"),
                     _autoCheckUpdatesToggle),
                 aboutMirrorStrip
             }
@@ -271,7 +266,7 @@ public sealed partial class MainWindow
 
         _changelogBodyPanel = new StackPanel { Spacing = 6 };
         _refreshChangelogBtn = UiControls.ActionButton(
-            I18n.S("刷新日志", "Refresh Notes", "重新整理日誌", "更新履歴を再取得"), UiIcons.Refresh);
+            I18n.Get("updates.refresh_notes"), UiIcons.Refresh);
         _refreshChangelogBtn.Click += async (_, _) => await LoadChangelogAsync(force: true);
         if (AppUpdateManager.RepositoryUrl == null)
         {
@@ -292,7 +287,7 @@ public sealed partial class MainWindow
             VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                new TextBlock { Text = I18n.S("更新日志 (Changelog)", "Release Notes & Changelog"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                new TextBlock { Text = I18n.Get("updates.release_notes_and_changelog"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 _changelogDateText
             }
         });
@@ -316,7 +311,7 @@ public sealed partial class MainWindow
             }
         });
 
-        var supportCard = BuildSectionCard(I18n.S("支持与许可", "Support & Licenses", "支援與授權", "サポートとライセンス"),
+        var supportCard = BuildSectionCard(I18n.Get("about.support_and_licenses"),
             supportLinks, BuildThirdPartyLicenseLinks());
         var content = new StackPanel
         {
@@ -326,7 +321,7 @@ public sealed partial class MainWindow
             Spacing = 18,
             Children =
             {
-                new TextBlock { Text = I18n.S("关于与更新", "About & Updates"), FontSize = 22, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
+                new TextBlock { Text = I18n.Get("updates.about_and_updates"), FontSize = 22, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
                 brandCard,
                 updateCard,
                 changelogCard,
@@ -369,7 +364,7 @@ public sealed partial class MainWindow
 
         return new Expander
         {
-            Header = I18n.S("第三方许可", "Third-Party Licenses", "第三方授權", "サードパーティライセンス"),
+            Header = I18n.Get("pro.third_party_licenses"),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Content = links
@@ -406,19 +401,14 @@ public sealed partial class MainWindow
 
         if (check == null || _updateCheckError != null)
         {
-            _aboutUpdateStatusTitle.Text = I18n.Format("当前版本：WardType v{0}", "Current Version: WardType v{0}", currentVer);
+            _aboutUpdateStatusTitle.Text = I18n.Format("updates.current_version_wardtype_v", currentVer);
             _aboutUpdateStatusDetail.Text = _updateCheckError ?? (AppUpdateManager.RepositoryUrl == null
                 ? AppUpdateManager.RepositoryNotConfigured
                 : _controller.Preferences.LastUpdateCheckUtc.HasValue
                 ? I18n.Format(
-                    "上次检查时间：{0:yyyy-MM-dd HH:mm}。",
-                    "Last checked: {0:yyyy-MM-dd HH:mm}.",
+                    "about.last_checked",
                     _controller.Preferences.LastUpdateCheckUtc.Value.ToLocalTime())
-                : I18n.S(
-                    "点击「检查更新」以查询 GitHub Releases 上的最新版。",
-                    "Select 'Check for Updates' to look for the latest version on GitHub Releases.",
-                    "點擊「檢查更新」以查詢 GitHub Releases 上的最新版。",
-                    "「更新を確認」を押して GitHub Releases の最新版を確認してください。"));
+                : I18n.Get("updates.select_check_updates_look_latest_version_on_github"));
             _aboutUpdateBanner.Background = UiPalette.SubtleSurfaceBg;
             _aboutUpdateBanner.BorderBrush = UiPalette.BorderSubtle;
             _downloadUpdateBtn.IsVisible = false;
@@ -427,42 +417,30 @@ public sealed partial class MainWindow
         {
             var latest = check.LatestRelease;
             _aboutUpdateStatusTitle.Text = I18n.Format(
-                "发现新版本：WardType v{0}（当前 v{1}）",
-                "Update Available: WardType v{0} (current v{1})",
+                "updates.update_available_wardtype_v_current_v",
                 latest.Version,
                 currentVer);
 
             if (check.MatchedAsset != null)
             {
                 double mb = check.MatchedAsset.SizeBytes > 0 ? check.MatchedAsset.SizeBytes / (1024.0 * 1024.0) : 0;
-                string sizeStr = mb > 0 ? $"{mb:0.1} MB" : I18n.S("未知大小", "Unknown size");
+                string sizeStr = mb > 0 ? $"{mb:0.1} MB" : I18n.Get("about.unknown_size");
                 _aboutUpdateStatusDetail.Text = I18n.Format(
-                    "已自动匹配当前平台安装包：{0}（{1}）。下载后将自动核验 SHA-256 摘要。",
-                    "Matched package for this platform: {0} ({1}). SHA-256 integrity is verified before installation.",
+                    "updates.package_integrity_description",
                     check.MatchedAsset.FileName,
                     sizeStr);
                 _downloadUpdateBtn.IsVisible = true;
             }
             else
             {
-                _aboutUpdateStatusDetail.Text = I18n.S(
-                    "检测到新版本，但未匹配到当前架构的预构建包，请点击「打开发布页」手动选择下载。",
-                    "A newer release was found, but no matching prebuilt asset for this architecture was detected. Open the Release page to download manually.");
+                _aboutUpdateStatusDetail.Text = I18n.Get("about.newer_release_found_but_no_matching_prebuilt_asset");
                 _downloadUpdateBtn.IsVisible = false;
             }
 
             if (_controller.Edition.IsOutsideUpdatePeriod(latest.LicenseReleaseDate))
-                _aboutUpdateStatusDetail.Text += "\n" + I18n.S(
-                    "此版本超出当前 Pro 更新期，升级后将以 Free 模式运行。",
-                    "This release is outside your Pro update period and will run in Free mode.",
-                    "此版本超出目前 Pro 更新期，升級後將以 Free 模式執行。",
-                    "このリリースは Pro の更新期間外のため、更新後は Free モードで動作します。");
+                _aboutUpdateStatusDetail.Text += "\n" + I18n.Get("pro.release_outside_pro_update_period_will_run_free");
             else if (_controller.IsProActive && !latest.LicenseReleaseDate.HasValue)
-                _aboutUpdateStatusDetail.Text += "\n" + I18n.S(
-                    "无法确认新版本是否在当前 Pro 更新期内。",
-                    "Could not confirm whether this release is covered by your Pro license.",
-                    "無法確認新版是否在目前 Pro 更新期內。",
-                    "このリリースが現在の Pro 更新期間内か確認できません。");
+                _aboutUpdateStatusDetail.Text += "\n" + I18n.Get("pro.could_not_confirm_whether_release_covered_by_pro");
 
             _aboutUpdateBanner.Background = UiPalette.AccentSoftBg;
             _aboutUpdateBanner.BorderBrush = UiPalette.AccentSoftBorder;
@@ -470,13 +448,12 @@ public sealed partial class MainWindow
         else
         {
             _aboutUpdateStatusTitle.Text = check.LatestRelease != null
-                ? I18n.Format("当前已是最新版本（v{0}）", "You're Up to Date (v{0})", currentVer)
-                : I18n.Format("当前版本：WardType v{0}", "Current Version: WardType v{0}", currentVer);
-            string route = check.FromMirror ? I18n.S("加速通道", "Mirror") : I18n.S("GitHub 直连", "Direct GitHub");
+                ? I18n.Format("updates.youre_up_to_date_v", currentVer)
+                : I18n.Format("updates.current_version_wardtype_v", currentVer);
+            string route = check.FromMirror ? I18n.Get("cli.mirror") : I18n.Get("cli.direct_github");
             _aboutUpdateStatusDetail.Text = check.LatestRelease != null
                 ? I18n.Format(
-                    "已通过{0}核对 GitHub Releases，云端最新稳定版为 v{1}。",
-                    "Verified via {0}; latest published release is v{1}.",
+                    "about.verified_via_latest_published_release_v",
                     route,
                     check.LatestRelease.Version)
                 : NoPublishedReleases();
@@ -512,9 +489,7 @@ public sealed partial class MainWindow
         catch (Exception ex)
         {
             if (!cts.IsCancellationRequested)
-                _changelogError = ex is CoreException ? ex.Message : I18n.S(
-                    "暂时无法获取 GitHub 更新日志，请点击「刷新日志」重试。", "Could not load GitHub release notes. Select 'Refresh Notes' to try again.",
-                    "暫時無法取得 GitHub 更新日誌，請點擊「重新整理日誌」重試。", "GitHub の更新履歴を取得できませんでした。「更新履歴を再取得」を押して再試行してください。");
+                _changelogError = ex is CoreException ? ex.Message : I18n.Get("updates.could_not_load_github_release_notes_select_refresh");
         }
         finally
         {
@@ -527,9 +502,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private static string NoPublishedReleases() => I18n.S(
-        "GitHub Releases 暂无已发布的版本。", "No versions have been published on GitHub Releases yet.",
-        "GitHub Releases 暫無已發行的版本。", "GitHub Releases に公開済みのバージョンはまだありません。");
+    private static string NoPublishedReleases() => I18n.Get("updates.no_versions_have_been_published_on_github_releases");
 
     private void RefreshChangelog()
     {
@@ -562,8 +535,7 @@ public sealed partial class MainWindow
             ? AppUpdateManager.RepositoryNotConfigured
             : _changelogError ?? (_changelogReleases != null
                 ? NoPublishedReleases()
-                : I18n.S("正在从 GitHub Releases 获取更新日志…", "Loading release notes from GitHub Releases…",
-                    "正在從 GitHub Releases 取得更新日誌…", "GitHub Releases から更新履歴を取得しています…"));
+                : I18n.Get("updates.loading_release_notes_from_github_releases"));
         _changelogBodyPanel.Children.Add(new TextBlock
         {
             Text = placeholder,
@@ -575,12 +547,12 @@ public sealed partial class MainWindow
     private void RenderChangelogRelease(AppReleaseInfo release)
     {
         _changelogDateText.Text = release.PublishedAt.HasValue
-            ? I18n.Format("发布于 {0:yyyy-MM-dd}  ·  {1}", "Published {0:yyyy-MM-dd}  ·  {1}", release.PublishedAt.Value.ToLocalTime(), release.Title)
+            ? I18n.Format("updates.published", release.PublishedAt.Value.ToLocalTime(), release.Title)
             : release.Title;
 
         _changelogBodyPanel.Children.Clear();
         string rawBody = string.IsNullOrWhiteSpace(release.Body)
-            ? I18n.S("该版本未填写详细更新日志，可点击上方「打开发布页」查看完整提交记录。", "No detailed release notes provided for this version. Open the Release page to view commits.")
+            ? I18n.Get("about.no_detailed_release_notes_provided_version_open_release")
             : release.Body;
 
         foreach (string rawLine in rawBody.Replace("\r\n", "\n").Split('\n'))
@@ -697,8 +669,8 @@ public sealed partial class MainWindow
         {
             _aboutUpdateProgressBar.Value = pct;
             _footerStatusText.Text = pct >= 100
-                ? I18n.S("下载完成，正在核验 SHA-256 摘要…", "Download complete. Verifying SHA-256 checksum…")
-                : I18n.Format("正在下载 WardType v{0} · {1}%", "Downloading WardType v{0} · {1}%", check.LatestRelease.Version, pct);
+                ? I18n.Get("about.download_complete_verifying_sha_256_checksum")
+                : I18n.Format("about.downloading_wardtype_v", check.LatestRelease.Version, pct);
         });
 
         try
@@ -723,7 +695,7 @@ public sealed partial class MainWindow
                     Environment.ProcessId,
                     Preferences.UpdatesDirectory);
 
-                _footerStatusText.Text = I18n.S("校验通过，正在自动替换并重启 WardType…", "Verified! Applying update and restarting WardType…");
+                _footerStatusText.Text = I18n.Get("about.verified_applying_update_restarting_wardtype");
                 using var updater = AppUpdateManager.LaunchWindowsUpdaterScript(scriptPath);
                 await _controller.PrepareForExitAsync();
                 RequestRealExit();
@@ -736,21 +708,21 @@ public sealed partial class MainWindow
             if (OperatingSystem.IsMacOS())
             {
                 Process.Start(new ProcessStartInfo("/usr/bin/open", $"\"{verifiedArchive}\"") { UseShellExecute = false });
-                _footerStatusText.Text = I18n.S("校验通过并已打开安装包，请将新版 WardType.app 拖入应用程序目录。", "Verified and opened update package. Drag WardType.app into Applications.");
+                _footerStatusText.Text = I18n.Get("about.verified_opened_update_package_drag_wardtype_app_into");
             }
             else
             {
                 OpenLocalFolder(Preferences.UpdatesDirectory);
-                _footerStatusText.Text = I18n.Format("更新包已下载并校验通过：{0}", "Update downloaded and verified: {0}", verifiedArchive);
+                _footerStatusText.Text = I18n.Format("about.update_downloaded_and_verified", verifiedArchive);
             }
         }
         catch (OperationCanceledException)
         {
-            _footerStatusText.Text = I18n.S("已取消软件更新下载。", "Software update download canceled.");
+            _footerStatusText.Text = I18n.Get("about.software_update_download_canceled");
         }
         catch (Exception ex)
         {
-            _footerStatusText.Text = I18n.Format("更新失败：{0}", "Update failed: {0}", ex.Message);
+            _footerStatusText.Text = I18n.Format("about.update_failed", ex.Message);
         }
         finally
         {
@@ -767,7 +739,7 @@ public sealed partial class MainWindow
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
-            _footerStatusText.Text = I18n.S("已阻止打开无效或非 HTTP(S) 链接。", "Blocked opening an invalid or non-HTTP(S) link.");
+            _footerStatusText.Text = I18n.Get("about.blocked_opening_invalid_or_non_http_s_link");
             return;
         }
 

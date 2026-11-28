@@ -69,7 +69,7 @@ public sealed class QuickAccessWindow : Window
         _target = target;
         _unlockUsingPin = controller.QuickUnlock.HasPinConfigured;
 
-        Title = I18n.S("WardType 快捷填充", "WardType Quick Access");
+        Title = I18n.Get("quick_access.wardtype_quick_access");
         Icon = UiPalette.CreateBrandWindowIcon();
         Width = 716;
         SizeToContent = SizeToContent.Height;
@@ -112,7 +112,7 @@ public sealed class QuickAccessWindow : Window
             };
 
         var elevateBtn = UiControls.ActionButton(
-            I18n.S("以管理员身份重启以支持填充", "Restart as Admin to Autofill"),
+            I18n.Get("quick_access.restart_as_admin_to_autofill"),
             UiIcons.Shield,
             danger: true,
             padding: new Thickness(10, 4));
@@ -136,7 +136,7 @@ public sealed class QuickAccessWindow : Window
         };
 
         var macAccessibilityBtn = UiControls.ActionButton(
-            I18n.S("前往辅助功能授权", "Grant Accessibility"),
+            I18n.Get("macos.open_accessibility_settings"),
             UiIcons.Shield,
             danger: true,
             padding: new Thickness(10, 4));
@@ -163,8 +163,8 @@ public sealed class QuickAccessWindow : Window
                     new TextBlock
                     {
                         Text = macNeedsAccessibility
-                            ? I18n.S("未授予 macOS「辅助功能」权限 · 授权后即可读取窗口标题并自动填充，或按 Ctrl+Shift+C 安全复制", "macOS Accessibility Permission Required · Grant access for Auto-Type & window titles, or press Ctrl+Shift+C to copy")
-                            : I18n.S("管理员窗口 · 建议按 Ctrl+Shift+C 安全复制，或提权后自动填充", "Elevated App · Press Ctrl+Shift+C to Copy, or Restart as Admin"),
+                            ? I18n.Get("macos.quick_access_permission_required")
+                            : I18n.Get("quick_access.elevated_app_press_ctrl_shift_c_copy_or"),
                         Foreground = UiPalette.DangerText,
                         FontSize = 12,
                         FontWeight = FontWeight.Medium,
@@ -182,7 +182,7 @@ public sealed class QuickAccessWindow : Window
         };
 
         _browserNoticeBadge = UiControls.Pill(
-            I18n.S("浏览器 · 网页推荐用官方扩展", "Browser · Use Browser Extension for Sites"),
+            I18n.Get("quick_access.browser_use_browser_extension_sites"),
             UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText, 11);
         _browserNoticeBadge.IsVisible = target.Context.IsBrowser;
 
@@ -202,7 +202,7 @@ public sealed class QuickAccessWindow : Window
                     {
                         new TextBlock
                         {
-                            Text = $"{I18n.S("目标应用", "Target App")}  ·  {target.DisplayApp}",
+                            Text = $"{I18n.Get("quick_access.target_app")}  ·  {target.DisplayApp}",
                             FontSize = 11.5,
                             FontWeight = FontWeight.SemiBold,
                             Foreground = UiPalette.Accent
@@ -246,11 +246,11 @@ public sealed class QuickAccessWindow : Window
             if (!_unlockUsingPin) SyncInlineUnlockTitleForAccount();
         };
 
-        _unlockSecretBox = UiControls.PasswordBox(I18n.S("输入主密码按 Enter…", "Enter Master Password and press Enter…"), height: 38);
-        _unlockTogglePinBtn = UiControls.ActionButton(I18n.S("切换主密码", "Master Password"));
-        _unlockBackToSearchBtn = UiControls.ActionButton(I18n.S("返回检索", "Back to Search"));
+        _unlockSecretBox = UiControls.PasswordBox(I18n.Get("quick_access.enter_master_password_press_enter"), height: 38);
+        _unlockTogglePinBtn = UiControls.ActionButton(I18n.Get("security.switch_to_master_password"));
+        _unlockBackToSearchBtn = UiControls.ActionButton(I18n.Get("accounts.back_to_search"));
         _unlockBackToSearchBtn.IsVisible = false;
-        _unlockSubmitBtn = UiControls.ActionButton(I18n.S("解锁并继续", "Unlock"), UiIcons.Unlock, primary: true);
+        _unlockSubmitBtn = UiControls.ActionButton(I18n.Get("security.unlock_and_continue"), UiIcons.Unlock, primary: true);
 
         _unlockTogglePinBtn.Click += (_, _) =>
         {
@@ -305,7 +305,7 @@ public sealed class QuickAccessWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
-        var unlockRemainingBtn = UiControls.ActionButton(I18n.S("解锁更多", "Unlock More"), UiIcons.Unlock, padding: new Thickness(10, 4));
+        var unlockRemainingBtn = UiControls.ActionButton(I18n.Get("accounts.unlock_more"), UiIcons.Unlock, padding: new Thickness(10, 4));
         unlockRemainingBtn.Click += (_, _) =>
         {
             _showingAdditionalUnlock = true;
@@ -328,7 +328,7 @@ public sealed class QuickAccessWindow : Window
             Child = partialGrid
         };
 
-        _searchBox = UiControls.SearchBox(I18n.S("搜索名称、用户名或网站域名…", "Search name, username, or website domain…"), height: 40);
+        _searchBox = UiControls.SearchBox(I18n.Get("quick_access.search_name_username_or_website_domain"), height: 40);
         _searchBox.FontSize = 14;
         _searchBox.CornerRadius = new CornerRadius(10);
 
@@ -342,7 +342,7 @@ public sealed class QuickAccessWindow : Window
 
         _emptyResultsText = new TextBlock
         {
-            Text = I18n.S("没有匹配的登录条目。", "No matching login items found."),
+            Text = I18n.Get("quick_access.no_matching_login_items_found"),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = UiPalette.InkMuted,
@@ -372,20 +372,18 @@ public sealed class QuickAccessWindow : Window
 
         _rememberLocalCheck = new CheckBox
         {
-            Content = I18n.S("记住此条目（仅本机）", "Remember This Item (This Device Only)",
-                "記住此項目（僅本機）", "この項目を記憶（この端末のみ）"),
+            Content = I18n.Get("quick_access.remember_item_device_only"),
             IsEnabled = !target.Context.IsBrowser && !string.IsNullOrWhiteSpace(target.Context.ExecutablePath),
             FontSize = 12.5,
             VerticalAlignment = VerticalAlignment.Center
         };
 
         _bindWindowRuleBtn = UiControls.ActionButton(
-            I18n.S("关联窗口（同步规则）", "Bind Window (Sync Rule)", "關聯視窗（同步規則）", "ウィンドウに関連付け（同期）"),
+            I18n.Get("quick_access.bind_window_sync_rule"),
             UiIcons.Crosshair, padding: new Thickness(10, 6), borderless: true);
         _bindWindowRuleBtn.HorizontalAlignment = HorizontalAlignment.Left;
         ToolTip.SetTip(_bindWindowRuleBtn, I18n.Format(
-            "把当前捕获的窗口添加为该条目的同步桌面规则 ({0})",
-            "Bind current window as a synced desktop rule for this item ({0})",
+            "quick_access.bind_current_window_as_synced_desktop_rule_item",
             bindKey));
         _moreOptions = new Flyout
         {
@@ -400,13 +398,12 @@ public sealed class QuickAccessWindow : Window
             _moreOptions.Hide();
             await OpenBindRuleEditorAsync();
         };
-        var moreBtn = UiControls.ActionButton(I18n.S("更多", "More", "更多", "その他"));
+        var moreBtn = UiControls.ActionButton(I18n.Get("quick_access.more"));
         moreBtn.Flyout = _moreOptions;
 
-        _copyPasswordBtn = UiControls.ActionButton(I18n.S("复制密码", "Copy Pass"), UiIcons.Copy, padding: new Thickness(10, 6));
+        _copyPasswordBtn = UiControls.ActionButton(I18n.Get("quick_access.copy_pass"), UiIcons.Copy, padding: new Thickness(10, 6));
         ToolTip.SetTip(_copyPasswordBtn, I18n.Format(
-            "复制密码并在 {0} 秒后自动清空剪贴板 ({1})",
-            "Copy password and auto-clear clipboard after {0}s ({1})",
+            "quick_access.copy_password_auto_clear_clipboard_after_s",
             prefs.ClipboardClearSeconds,
             copyKey));
         _copyPasswordBtn.Click += async (_, _) => await CopySelectedSecretAsync(copyPassword: true);
@@ -433,8 +430,7 @@ public sealed class QuickAccessWindow : Window
         var shortcutHintBar = new TextBlock
         {
             Text = I18n.Format(
-                "Enter 执行所选模式  ·  ↑↓ 切换条目  ·  {0} 填充并提交",
-                "Enter runs the selected mode  ·  ↑↓ selects an item  ·  {0} fills and submits", fillSubmitKey),
+                "quick_access.keyboard_hint", fillSubmitKey),
             FontSize = 11,
             Foreground = UiPalette.InkMuted,
             TextTrimming = TextTrimming.CharacterEllipsis
@@ -579,8 +575,8 @@ public sealed class QuickAccessWindow : Window
         {
             SyncInlineUnlockLabels();
             _statusText.Text = _controller.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn
-                ? I18n.S("保管库当前已锁定，验证后将直接返回此填充面板。", "Vault is locked. Unlock to continue autofill.")
-                : I18n.S("请先在 WardType 主窗口连接 Bitwarden 账号。", "Connect your Bitwarden account in the main window first.");
+                ? I18n.Get("quick_access.vault_locked_unlock_continue_autofill")
+                : I18n.Get("quick_access.connect_bitwarden_account_main_window_first");
         }
         else
         {
@@ -589,13 +585,13 @@ public sealed class QuickAccessWindow : Window
             if (remainingLocked.Count > 0)
             {
                 string names = string.Join(" / ", remainingLocked.Select(a => a.DisplayLabel));
-                _partialLockText.Text = I18n.Format("仍有未解锁保管库：{0}", "Locked vault(s): {0}", names);
+                _partialLockText.Text = I18n.Format("accounts.locked_vault_s", names);
             }
 
             RefreshCandidateList();
             _statusText.Text = _target.Context.IsElevated
-                ? I18n.S("提示：目标窗口为管理员权限，建议使用 Ctrl+Shift+C 安全复制密码。", "Note: Target runs as Administrator. Use Ctrl+Shift+C to copy password.")
-                : I18n.S("请确认目标输入框已有光标，按 Enter 执行自动输入。", "Ensure target input field is focused, then press Enter to autofill.");
+                ? I18n.Get("quick_access.note_target_runs_as_administrator_use_ctrl_shift")
+                : I18n.Get("quick_access.focus_target_hint");
         }
     }
 
@@ -604,8 +600,8 @@ public sealed class QuickAccessWindow : Window
         if (_unlockAccountCombo.SelectedItem is UnlockAccountChoice choice && _controller.FindAccount(choice.Id) is { } acc)
         {
             _unlockTitle.Text = _controller.HasMultipleAccounts
-                ? I18n.Format("输入「{0}」主密码解锁", "Unlock '{0}' with Master Password", acc.DisplayLabel)
-                : I18n.S("输入 Bitwarden 主密码解锁", "Unlock with Master Password");
+                ? I18n.Format("accounts.unlock_with_master_password", acc.DisplayLabel)
+                : I18n.Get("quick_access.unlock_with_master_password");
         }
     }
 
@@ -620,7 +616,7 @@ public sealed class QuickAccessWindow : Window
         if (!signedIn)
         {
             _unlockAccountCombo.IsVisible = false;
-            _unlockTitle.Text = I18n.S("尚未登录 Bitwarden 账号", "Not Signed In to Bitwarden");
+            _unlockTitle.Text = I18n.Get("settings.not_signed_in_to_bitwarden");
             _unlockTogglePinBtn.IsVisible = false;
             return;
         }
@@ -640,8 +636,8 @@ public sealed class QuickAccessWindow : Window
         {
             int pinCount = _controller.QuickUnlock.EnrolledAccountCount;
             _unlockTitle.Text = pinCount > 1
-                ? I18n.Format("输入快捷 PIN 并行解锁（{0} 个保管库）", "Enter Quick PIN to Unlock {0} Vaults", pinCount)
-                : I18n.S("输入快捷 PIN 解锁", "Unlock with Quick PIN");
+                ? I18n.Format("accounts.enter_quick_pin_unlock_vaults", pinCount)
+                : I18n.Get("quick_access.unlock_with_quick_pin");
         }
         else
         {
@@ -649,14 +645,14 @@ public sealed class QuickAccessWindow : Window
         }
 
         _unlockSecretBox.Watermark = _unlockUsingPin
-            ? I18n.S("输入快捷 PIN 按 Enter…", "Enter Quick PIN and press Enter…")
-            : I18n.S("输入主密码按 Enter…", "Enter Master Password and press Enter…");
+            ? I18n.Get("quick_access.enter_quick_pin_press_enter")
+            : I18n.Get("quick_access.enter_master_password_press_enter");
         _unlockTogglePinBtn.IsVisible = hasPin;
         _unlockTogglePinBtn.Content = new TextBlock
         {
             Text = _unlockUsingPin
-                ? I18n.S("改用主密码", "Master Password")
-                : I18n.S("改用快捷 PIN", "Use Quick PIN")
+                ? I18n.Get("quick_access.use_master_password")
+                : I18n.Get("quick_access.use_quick_pin")
         };
     }
 
@@ -734,7 +730,7 @@ public sealed class QuickAccessWindow : Window
                 },
                 new TextBlock
                 {
-                    Text = string.IsNullOrEmpty(subtitle) ? I18n.S("（无用户名）", "(No username)") : subtitle,
+                    Text = string.IsNullOrEmpty(subtitle) ? I18n.Get("vault.no_username") : subtitle,
                     FontSize = 12,
                     Foreground = UiPalette.InkMuted,
                     TextTrimming = TextTrimming.CharacterEllipsis
@@ -929,12 +925,12 @@ public sealed class QuickAccessWindow : Window
 
     private static string FillActionLabel(FillPreset preset) => preset switch
     {
-        FillPreset.FillAndSubmit => I18n.S("填充并登录 ↵", "Fill & Submit ↵", "填寫並登入 ↵", "入力して送信 ↵"),
-        FillPreset.UsernameOnly => I18n.S("只填用户名 ↵", "Fill Username ↵", "只填使用者名稱 ↵", "ユーザー名のみ入力 ↵"),
-        FillPreset.PasswordOnly => I18n.S("只填密码 ↵", "Fill Password ↵", "只填密碼 ↵", "パスワードのみ入力 ↵"),
-        FillPreset.TotpOnly => I18n.S("只填验证码 ↵", "Fill Code ↵", "只填驗證碼 ↵", "認証コードのみ入力 ↵"),
-        FillPreset.StandardSequence => I18n.S("基础填充 ↵", "Standard Fill ↵", "基本填寫 ↵", "標準入力 ↵"),
-        _ => I18n.S("智能填充 ↵", "Smart Fill ↵", "智慧填寫 ↵", "スマート入力 ↵")
+        FillPreset.FillAndSubmit => I18n.Get("quick_access.action.fill_and_submit"),
+        FillPreset.UsernameOnly => I18n.Get("quick_access.action.fill_username"),
+        FillPreset.PasswordOnly => I18n.Get("quick_access.action.fill_password"),
+        FillPreset.TotpOnly => I18n.Get("quick_access.action.fill_code"),
+        FillPreset.StandardSequence => I18n.Get("quick_access.action.standard_fill"),
+        _ => I18n.Get("quick_access.action.smart_fill")
     };
 
     private async Task TriggerSelectedFillAsync(FillPreset preset)
@@ -991,14 +987,14 @@ public sealed class QuickAccessWindow : Window
         if (string.IsNullOrEmpty(value))
         {
             _statusText.Text = copyPassword
-                ? I18n.S("该条目没有保存密码。", "No password saved on this item.")
-                : I18n.S("该条目没有保存用户名。", "No username saved on this item.");
+                ? I18n.Get("quick_access.no_password_saved_on_item")
+                : I18n.Get("quick_access.no_username_saved_on_item");
             return;
         }
 
         if (Clipboard == null)
         {
-            _statusText.Text = I18n.S("当前环境无法访问系统剪贴板。", "System clipboard is unavailable.");
+            _statusText.Text = I18n.Get("quick_access.system_clipboard_is_unavailable");
             return;
         }
 
@@ -1010,8 +1006,8 @@ public sealed class QuickAccessWindow : Window
             return;
 
         _statusText.Text = copyPassword
-            ? I18n.Format("已复制密码（{0} 秒后自动清空剪贴板）。", "Password copied (clipboard clears in {0}s).", _controller.Preferences.ClipboardClearSeconds)
-            : I18n.Format("已复制用户名（{0} 秒后自动清空剪贴板）。", "Username copied (auto-clears in {0}s).", _controller.Preferences.ClipboardClearSeconds);
+            ? I18n.Format("vault.password_copied_clipboard_clears_s", _controller.Preferences.ClipboardClearSeconds)
+            : I18n.Format("quick_access.username_copied_auto_clears_s", _controller.Preferences.ClipboardClearSeconds);
     }
 
     private async Task OpenBindRuleEditorAsync()
@@ -1037,8 +1033,7 @@ public sealed class QuickAccessWindow : Window
                     Array.Empty<string>());
                 RefreshCandidateList();
                 _statusText.Text = I18n.Format(
-                    "已为「{0}」绑定当前窗口规则并同步。",
-                    "Window rule bound to '{0}' and synced.",
+                    "quick_access.window_rule_bound_synced",
                     selected.Entry.Name);
             }
         }

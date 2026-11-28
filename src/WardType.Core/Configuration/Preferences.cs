@@ -29,7 +29,7 @@ public sealed class AccountProfile
             return Label.Trim();
         if (Uri.TryCreate(Server, UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host))
             return uri.Host;
-        return Localization.I18n.S("主保管库", "Primary Vault");
+        return Localization.I18n.Get("accounts.primary_vault");
     }
 
     public static string SanitizeId(string? raw)

@@ -42,7 +42,7 @@ public sealed class PasswordGeneratorDialog : Window
     {
         _controller = controller;
 
-        Title = I18n.S("密码生成器", "Password Generator");
+        Title = I18n.Get("generator.password_generator");
         Icon = UiPalette.CreateBrandWindowIcon();
         Width = 500;
         SizeToContent = SizeToContent.Height;
@@ -60,9 +60,9 @@ public sealed class PasswordGeneratorDialog : Window
             VerticalContentAlignment = VerticalAlignment.Center
         };
 
-        _passwordModeRadio = new RadioButton { Content = I18n.S("随机密码", "Password"), IsChecked = true, GroupName = "GenMode" };
+        _passwordModeRadio = new RadioButton { Content = I18n.Get("generator.random_password"), IsChecked = true, GroupName = "GenMode" };
         UiControls.WithSemiTheme(_passwordModeRadio, "ButtonRadioButton");
-        _passphraseModeRadio = new RadioButton { Content = I18n.S("随机短语 (Passphrase)", "Passphrase"), GroupName = "GenMode" };
+        _passphraseModeRadio = new RadioButton { Content = I18n.Get("generator.passphrase"), GroupName = "GenMode" };
         UiControls.WithSemiTheme(_passphraseModeRadio, "ButtonRadioButton");
 
         // Password options
@@ -73,10 +73,10 @@ public sealed class PasswordGeneratorDialog : Window
         _lowerCheck = new CheckBox { Content = "a-z", IsChecked = true };
         _digitsCheck = new CheckBox { Content = "0-9", IsChecked = true };
         _symbolsCheck = new CheckBox { Content = "!@#$", IsChecked = true };
-        _avoidAmbiguousCheck = new CheckBox { Content = I18n.S("排除易混淆字符 (O/0/l/1)", "Avoid ambiguous characters (O/0/l/1)"), IsChecked = true };
+        _avoidAmbiguousCheck = new CheckBox { Content = I18n.Get("generator.avoid_ambiguous_characters_o_0_l_1"), IsChecked = true };
 
         var lenGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,10,*,10,Auto") };
-        lenGrid.Children.Add(new TextBlock { Text = I18n.S("长度", "Length"), VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary });
+        lenGrid.Children.Add(new TextBlock { Text = I18n.Get("entry.length"), VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary });
         Grid.SetColumn(_lengthSlider, 2);
         Grid.SetColumn(_lengthLabel, 4);
         lenGrid.Children.Add(_lengthSlider);
@@ -98,11 +98,11 @@ public sealed class PasswordGeneratorDialog : Window
         _wordCountSlider.Classes.Add("ToolTip");
         _wordCountLabel = new TextBlock { Text = "5", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Width = 30 };
         _separatorBox = new TextBox { Text = "-", Width = 60, MaxLength = 3, Height = 32, CornerRadius = new CornerRadius(7) };
-        _capitalizeCheck = new CheckBox { Content = I18n.S("首字母大写", "Capitalize"), IsChecked = true };
-        _includeNumberCheck = new CheckBox { Content = I18n.S("附加数字", "Include Number"), IsChecked = true };
+        _capitalizeCheck = new CheckBox { Content = I18n.Get("generator.capitalize"), IsChecked = true };
+        _includeNumberCheck = new CheckBox { Content = I18n.Get("generator.include_number"), IsChecked = true };
 
         var wordsGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,10,*,10,Auto") };
-        wordsGrid.Children.Add(new TextBlock { Text = I18n.S("单词数量", "Words"), VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary });
+        wordsGrid.Children.Add(new TextBlock { Text = I18n.Get("generator.words"), VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary });
         Grid.SetColumn(_wordCountSlider, 2);
         Grid.SetColumn(_wordCountLabel, 4);
         wordsGrid.Children.Add(_wordCountSlider);
@@ -122,7 +122,7 @@ public sealed class PasswordGeneratorDialog : Window
                     VerticalAlignment = VerticalAlignment.Center,
                     Children =
                     {
-                        new TextBlock { Text = I18n.S("分隔符", "Separator"), VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary },
+                        new TextBlock { Text = I18n.Get("generator.separator"), VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary },
                         _separatorBox,
                         _capitalizeCheck,
                         _includeNumberCheck
@@ -131,11 +131,11 @@ public sealed class PasswordGeneratorDialog : Window
             }
         };
 
-        var regenBtn = UiControls.ActionButton(I18n.S("换一个", "Regenerate"), UiIcons.Refresh);
+        var regenBtn = UiControls.ActionButton(I18n.Get("entry.regenerate"), UiIcons.Refresh);
         regenBtn.Click += (_, _) => Regenerate();
 
         var copyBtn = UiControls.ActionButton(
-            I18n.S("安全复制", "Copy Securely", "安全複製", "安全にコピー"), UiIcons.Copy, primary: true);
+            I18n.Get("vault.copy_securely"), UiIcons.Copy, primary: true);
         copyBtn.Click += async (_, _) => await CopyCurrentAsync();
 
         _statusLabel = new TextBlock
@@ -209,7 +209,7 @@ public sealed class PasswordGeneratorDialog : Window
         Content = UiControls.WrapImmersiveDialogChrome(
             this,
             Title,
-            I18n.S("密码学随机生成强密码或高熵短语（支持一键安全复制）。", "Generate cryptographically random passwords or passphrases with secure copy."),
+            I18n.Get("generator.description"),
             body: UiControls.Card(new StackPanel
             {
                 Spacing = 12,
@@ -260,10 +260,8 @@ public sealed class PasswordGeneratorDialog : Window
         bool copied = await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, value, _controller.Preferences.ClipboardClearSeconds);
         _statusLabel.Foreground = copied ? UiPalette.EmeraldText : UiPalette.DangerText;
         _statusLabel.Text = copied
-            ? I18n.Format("已安全复制（{0} 秒后自动清空剪贴板）。",
-                "Copied securely (clipboard clears in {0}s).", _controller.Preferences.ClipboardClearSeconds)
-            : I18n.S("无法写入系统剪贴板，请重试。", "Could not write to the clipboard. Please try again.",
-                "無法寫入系統剪貼簿，請再試。", "クリップボードに書き込めませんでした。もう一度お試しください。");
+            ? I18n.Format("generator.copied_securely_clipboard_clears_s", _controller.Preferences.ClipboardClearSeconds)
+            : I18n.Get("generator.could_not_write_clipboard_try_again");
         _statusLabel.IsVisible = true;
     }
 }

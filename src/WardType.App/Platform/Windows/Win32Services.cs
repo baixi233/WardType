@@ -215,9 +215,9 @@ try {
         switch (proc.ExitCode)
         {
             case 0: return;
-            case 2: throw new CoreException(I18n.S("Windows 未能验证 bw.exe 的 Authenticode 数字签名，核心已拒绝安装。", "Windows could not verify the Authenticode signature of bw.exe; installation refused."));
-            case 3: throw new CoreException(I18n.S("bw.exe 的证书发布者与 Bitwarden Inc. 不符，核心已拒绝安装。", "bw.exe certificate publisher does not match Bitwarden Inc.; installation refused."));
-            default: throw new CoreException(I18n.S("执行 Windows 数字签名检查失败，核心未安装。", "Windows Authenticode signature check failed; CLI was not installed."));
+            case 2: throw new CoreException(I18n.Get("windows.windows_could_not_verify_authenticode_signature_bw_exe"));
+            case 3: throw new CoreException(I18n.Get("windows.bw_exe_certificate_publisher_does_not_match_bitwarden"));
+            default: throw new CoreException(I18n.Get("windows.cli_signing_verification_failed"));
         }
     }
 }

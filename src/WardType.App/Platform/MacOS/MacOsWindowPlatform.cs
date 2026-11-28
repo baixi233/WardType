@@ -233,12 +233,8 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
         if (string.IsNullOrEmpty(title))
         {
             unreadableReason = !IsAccessibilityTrusted()
-                ? I18n.S(
-                    "尚未授予「辅助功能」权限，无法读取窗口标题（Bundle ID 与应用名称仍可用；在系统设置授权后即可读取标题并自动填充）。",
-                    "Accessibility permission is not granted, so the window title cannot be read yet (Bundle ID and App Name still work; grant Accessibility in System Settings to enable title reading and Auto-Type).")
-                : I18n.S(
-                    "目标窗口未公开窗口标题，建议使用 Bundle ID 或应用名称匹配。",
-                    "Target window has no visible title; matching by Bundle ID or App Name is recommended.");
+                ? I18n.Get("macos.window_title_permission_required")
+                : I18n.Get("macos.target_window_has_no_visible_title_matching_by");
         }
 
         return new InspectedWindowInfo

@@ -96,9 +96,9 @@ public sealed class Win32WindowPlatform : IWindowPlatform
 
         string? unreadableReason = null;
         if (string.IsNullOrEmpty(exeName))
-            unreadableReason = I18n.S("目标窗口权限较高或受系统保护，无法读取其 EXE 名称（可手动输入或改用窗口标题）。", "Target window is elevated or protected by the OS; EXE name cannot be read (enter manually or match by window title).");
+            unreadableReason = I18n.Get("windows.target_window_elevated_or_protected_by_os_exe");
         else if (string.IsNullOrEmpty(title))
-            unreadableReason = I18n.S("目标窗口未公开窗口标题，建议使用应用 EXE 名称匹配。", "Target window has no visible title; matching by App EXE Name is recommended.");
+            unreadableReason = I18n.Get("windows.target_window_has_no_visible_title_matching_by");
 
         bool targetElevated = IsProcessElevated(effectivePid);
         return new InspectedWindowInfo

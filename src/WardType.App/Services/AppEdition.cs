@@ -12,15 +12,11 @@ internal class AppEdition
 {
     internal virtual bool IsProActive => false;
     internal virtual bool HasProActivationPage => false;
-    internal virtual string LicenseLabel => I18n.S("仅限个人使用", "Personal Use", "僅限個人使用", "個人利用");
+    internal virtual string LicenseLabel => I18n.Get("pro.personal_use");
     internal virtual Expander? BuildLicenseCard(AppController controller) => null;
     internal virtual bool IsOutsideUpdatePeriod(DateOnly? releaseDate) => false;
 
-    internal static string ProRequired => I18n.S(
-        "此功能需要 WardType Pro。请在「关于与更新」中查看授权。",
-        "This feature requires WardType Pro. Open About & Updates to view your license.",
-        "此功能需要 WardType Pro。請在「關於與更新」中查看授權。",
-        "この機能には WardType Pro が必要です。「情報とアップデート」でライセンスを確認してください。");
+    internal static string ProRequired => I18n.Get("pro.feature_requires_wardtype_pro_open_about_updates_view");
 
     internal static AppEdition Create(string dataDirectory)
     {

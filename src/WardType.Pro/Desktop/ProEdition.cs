@@ -24,8 +24,7 @@ internal sealed partial class ProEdition : AppEdition
     internal override bool IsProActive => _licenses.Current.Status == LicenseStatus.Valid;
     internal override bool HasProActivationPage => true;
     internal ProLicenseStore LicenseStore => _licenses;
-    internal override string LicenseLabel => I18n.S(
-        "个人使用 / Pro 商业许可", "Personal Use / Pro License", "個人使用 / Pro 商業授權", "個人利用 / Pro ライセンス");
+    internal override string LicenseLabel => I18n.Get("pro.personal_use_pro_license");
 
     internal override bool IsOutsideUpdatePeriod(DateOnly? releaseDate) =>
         IsProActive && releaseDate.HasValue && releaseDate.Value > _licenses.Current.UpdatesUntil;
@@ -87,8 +86,7 @@ internal sealed partial class ProEdition : AppEdition
             if (!await controller.ClipboardGuard.CopyEphemeralAsync(clipboard, totp, preferences.ClipboardClearSeconds, token))
                 return false;
             controller.ReportStatus(I18n.Format(
-                "已完成自动填充，并安全复制动态验证码到剪贴板（{0} 秒后自动清空）。",
-                "Auto-Type complete; live 2FA code copied securely (clears in {0}s).",
+                "pro.auto_type_complete_live_2fa_code_copied_securely",
                 preferences.ClipboardClearSeconds));
             return true;
         }

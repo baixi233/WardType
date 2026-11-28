@@ -82,13 +82,13 @@ public sealed record RankedCandidate
     /// </summary>
     public string? PrimaryBadge => Tier switch
     {
-        MatchTier.LocalMemory => I18n.S("本机记忆", "Remembered"),
-        MatchTier.ExactAppIdentity or MatchTier.ExactAppName or MatchTier.RegexAppIdentity or MatchTier.RegexAppName => I18n.S("应用匹配", "App Match"),
-        MatchTier.ExactWindowTitle or MatchTier.RegexWindowTitle => I18n.S("标题匹配", "Title Match"),
+        MatchTier.LocalMemory => I18n.Get("rules.remembered"),
+        MatchTier.ExactAppIdentity or MatchTier.ExactAppName or MatchTier.RegexAppIdentity or MatchTier.RegexAppName => I18n.Get("rules.app_match"),
+        MatchTier.ExactWindowTitle or MatchTier.RegexWindowTitle => I18n.Get("rules.title_match"),
         _ => null
     };
 
-    public string? SecondaryBadge => IsRegex ? I18n.S("正则", "Regex") : null;
+    public string? SecondaryBadge => IsRegex ? I18n.Get("vault.regex") : null;
 
     public string? CustomSequence => MatchedRule?.CustomSequence;
 }
