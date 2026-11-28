@@ -36,6 +36,12 @@ public static class HeadlessTestAppBuilder
 public sealed class UiHeadlessRenderTests
 {
     [AvaloniaFact]
+    public void ApplicationUsesWardTypeName()
+    {
+        Assert.Equal("WardType", Application.Current?.Name);
+    }
+
+    [AvaloniaFact]
     public async Task ClipboardClearOnLockAndExitPreservesUnrelatedContent()
     {
         var window = new Window();
