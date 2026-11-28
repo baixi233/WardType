@@ -81,7 +81,7 @@ internal sealed partial class ProEdition
             state.Text = Describe(current);
             if (current.UpdatesUntil is { } updatesUntil)
             {
-                state.Text += " · " + string.Format(I18n.Get("pro.updates_through"), updatesUntil);
+                state.Text += " · " + I18n.Format("pro.updates_through", updatesUntil);
                 if (current.MaskedEmail != null)
                     state.Text += " · " + current.MaskedEmail;
             }
@@ -207,7 +207,7 @@ internal sealed partial class ProEdition
                 if (TopLevel.GetTopLevel(open) is { } topLevel && await topLevel.Launcher.LaunchUriAsync(requestUrl))
                     return;
 
-                message.Text = string.Format(I18n.Get("pro.could_not_open_browser_visit_manually"), requestUrl.AbsoluteUri);
+                message.Text = I18n.Format("pro.could_not_open_browser_visit_manually", requestUrl.AbsoluteUri);
                 message.IsVisible = true;
             };
             row.Children.Add(open);

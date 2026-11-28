@@ -30,7 +30,7 @@ public static class Program
     {
         if (args.Any(a => string.Equals(a, "--export-locales", StringComparison.OrdinalIgnoreCase)))
         {
-            I18n.ExportDefaultLanguagePacks(Preferences.LocalesDirectory, overwrite: true);
+            I18n.ExportDefaultLanguagePacks(Preferences.LocalesDirectory);
             return 0;
         }
 

@@ -56,6 +56,8 @@ public sealed class AppController : IDisposable
     private long _vaultDataVersion;
     private long _vaultLockGeneration;
     private string _lastStatusMessage = string.Empty;
+    private IReadOnlyList<string> _invalidLanguagePackFiles = [];
+    private string? _languagePackReadError;
     private AppUpdateCheckResult? _latestUpdateCheck;
 
     public event Action? StateChanged;
@@ -113,7 +115,8 @@ public sealed class AppController : IDisposable
             }
         }
 
-        InitializeLanguagePacksOnStartup();
+        if (Directory.Exists(LocalesDirectory))
+            LoadLanguagePacks(notify: false);
         I18n.Configure(Preferences.Language);
         QuickUnlock = new QuickUnlockStore(_dataDirectory);
         Platform = customPlatform ?? PlatformServices.CreateDefault();
@@ -688,46 +691,48 @@ public sealed class AppController : IDisposable
         return sb.ToString();
     }
 
+    internal string LocalesDirectory => Path.Combine(_dataDirectory, "locales");
+
+    internal string? LanguagePackWarning => _languagePackReadError != null
+        ? I18n.Format("settings.language_packs.read_failed", _languagePackReadError)
+        : _invalidLanguagePackFiles.Count > 0
+            ? I18n.Format("settings.language_packs.invalid_files", string.Join(", ", _invalidLanguagePackFiles))
+            : null;
+
     public int ReloadExternalLanguagePacks()
     {
-        string localesDir = Preferences.LocalesDirectory;
-        I18n.ResetToBuiltInPacks();
-        int count = Directory.Exists(localesDir)
-            ? I18n.LoadExternalLanguagePacks(localesDir, notify: true)
-            : 0;
-        I18n.Configure(Preferences.Language, forceNotify: true);
-        ReportStatus(count > 0
+        int count = LoadLanguagePacks(notify: true);
+        ReportStatus(LanguagePackWarning ?? (count > 0
             ? I18n.Format("settings.language_packs.loaded_count", count)
-            : I18n.Get("settings.language_packs.no_external_packs"));
+            : I18n.Get("settings.language_packs.no_external_packs")));
         StateChanged?.Invoke();
         return count;
     }
 
     public int ExportTemplateLanguagePacks()
     {
-        string localesDir = Preferences.LocalesDirectory;
-        var exported = I18n.ExportDefaultLanguagePacks(localesDir, overwrite: false);
-        int count = I18n.LoadExternalLanguagePacks(localesDir, notify: true);
-        ReportStatus(I18n.Format(
-            "settings.language_packs.exported_templates",
-            exported.Count,
-            localesDir));
+        int count = I18n.ExportDefaultLanguagePacks(LocalesDirectory).Count;
+        ReportStatus(count == 0
+            ? I18n.Get("settings.language_packs.templates_already_exist")
+            : I18n.Format("settings.language_packs.exported_templates", count, LocalesDirectory));
         StateChanged?.Invoke();
         return count;
     }
 
-    private static void InitializeLanguagePacksOnStartup()
+    private int LoadLanguagePacks(bool notify)
     {
         try
         {
-            if (Directory.Exists(Preferences.LocalesDirectory))
-            {
-                I18n.LoadExternalLanguagePacks(Preferences.LocalesDirectory, notify: false);
-            }
+            var result = I18n.LoadExternalLanguagePacks(LocalesDirectory, notify);
+            _invalidLanguagePackFiles = result.InvalidFiles;
+            _languagePackReadError = null;
+            return result.LoadedCount;
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Built-in language packs remain available even if disk is read-only.
+            _languagePackReadError = ex.Message;
+            _invalidLanguagePackFiles = [];
+            return 0;
         }
     }
 

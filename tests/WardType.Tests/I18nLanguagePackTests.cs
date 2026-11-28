@@ -63,7 +63,7 @@ public sealed class I18nLanguagePackTests
             I18n.ResetToBuiltInPacks();
 
             // 1. Export the 4 default built-in common single-language packs
-            var exported = I18n.ExportDefaultLanguagePacks(tempLocalesDir, overwrite: true);
+            var exported = I18n.ExportDefaultLanguagePacks(tempLocalesDir);
             Assert.Equal(4, exported.Count);
             Assert.True(File.Exists(Path.Combine(tempLocalesDir, "zh-CN.json")));
             Assert.True(File.Exists(Path.Combine(tempLocalesDir, "zh-TW.json")));
@@ -109,8 +109,9 @@ public sealed class I18nLanguagePackTests
             """;
             File.WriteAllText(dePackPath, deJson, new UTF8Encoding(false));
 
-            int loaded = I18n.LoadExternalLanguagePacks(tempLocalesDir, notify: false);
-            Assert.Equal(5, loaded); // 4 exported defaults + 1 custom de-DE.json
+            var loaded = I18n.LoadExternalLanguagePacks(tempLocalesDir);
+            Assert.Equal(5, loaded.LoadedCount); // 4 exported defaults + 1 custom de-DE.json
+            Assert.Empty(loaded.InvalidFiles);
 
             var options = I18n.GetSupportedOptions();
             Assert.Contains(options, o => o.Code == "de-DE" && o.NativeLabel.Contains("Deutsch"));
@@ -178,8 +179,9 @@ public sealed class I18nLanguagePackTests
             }
             """, new UTF8Encoding(false));
 
-            int loaded = I18n.LoadExternalLanguagePacks(tempLocalesDir, notify: false);
-            Assert.Equal(3, loaded);
+            var loaded = I18n.LoadExternalLanguagePacks(tempLocalesDir);
+            Assert.Equal(3, loaded.LoadedCount);
+            Assert.Empty(loaded.InvalidFiles);
 
             // Verify zh-CN override + fallback to built-in for untouched keys + preserved display name
             I18n.Configure(I18n.ZhCnCode);
@@ -209,6 +211,63 @@ public sealed class I18nLanguagePackTests
             I18n.Configure(I18n.ZhCnCode);
             if (Directory.Exists(tempLocalesDir))
                 Directory.Delete(tempLocalesDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Invalid_Packs_Are_Reported_And_Keep_The_Last_Usable_Active_Language()
+    {
+        var directory = Directory.CreateTempSubdirectory("vt-invalid-locales-");
+        try
+        {
+            I18n.ResetToBuiltInPacks();
+            string german = Path.Combine(directory.FullName, "de-DE.json");
+            File.WriteAllText(german, """{"translations":{"navigation.vault":"Tresor"}}""");
+            Assert.Equal(1, I18n.LoadExternalLanguagePacks(directory.FullName).LoadedCount);
+            I18n.Configure("de-DE");
+
+            File.WriteAllText(german, """{"translations":{"保管库":"Alt","navigation.vault":" "}}""");
+            File.WriteAllText(Path.Combine(directory.FullName, "it-IT.json"), """{"translations":null}""");
+            File.WriteAllText(Path.Combine(directory.FullName, "fr-FR.json"), """{"translations":{"navigation.vault":"Coffre"}}""");
+
+            var loaded = I18n.LoadExternalLanguagePacks(directory.FullName);
+            Assert.Equal(1, loaded.LoadedCount);
+            Assert.Equal(new[] { "de-DE.json", "it-IT.json" }, loaded.InvalidFiles.ToArray());
+            Assert.DoesNotContain(I18n.GetSupportedOptions(), option => option.Code == "it-IT");
+            Assert.Contains(I18n.GetSupportedOptions(), option => option.Code == "fr-FR");
+            Assert.Equal("de-DE", I18n.ActiveCode);
+            Assert.Equal("de-DE", I18n.ConfiguredCode);
+            Assert.Equal("Tresor", I18n.Get("navigation.vault"));
+
+            File.WriteAllText(german, """{"translations":{"navigation.vault":"Datentresor"}}""");
+            File.Delete(Path.Combine(directory.FullName, "it-IT.json"));
+            Assert.Empty(I18n.LoadExternalLanguagePacks(directory.FullName).InvalidFiles);
+            Assert.Equal("Datentresor", I18n.Get("navigation.vault"));
+        }
+        finally
+        {
+            I18n.ResetToBuiltInPacks();
+            I18n.Configure(I18n.ZhCnCode);
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Export_Writes_Only_Missing_Templates_And_Reports_New_Files()
+    {
+        var directory = Directory.CreateTempSubdirectory("vt-locale-export-");
+        try
+        {
+            string english = Path.Combine(directory.FullName, "en-US.json");
+            const string custom = """{"translations":{"navigation.vault":"My Secrets"}}""";
+            File.WriteAllText(english, custom);
+            Assert.Equal(3, I18n.ExportDefaultLanguagePacks(directory.FullName).Count);
+            Assert.Equal(custom, File.ReadAllText(english));
+            Assert.Empty(I18n.ExportDefaultLanguagePacks(directory.FullName));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 }

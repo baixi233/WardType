@@ -9,6 +9,7 @@ using Avalonia.VisualTree;
 using WardType.App.Services;
 using WardType.Core.AutoType;
 using WardType.Core.Configuration;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Rules;
 using Xunit;
@@ -45,6 +46,15 @@ public sealed class OfflineLicenseTests
         var directory = Directory.CreateTempSubdirectory("wardtype-license-card-");
         try
         {
+            string locales = Directory.CreateDirectory(Path.Combine(directory.FullName, "locales")).FullName;
+            File.WriteAllText(Path.Combine(locales, "en-US.json"), """
+                {
+                  "translations": {
+                    "pro.updates_through": "Updates through {date}",
+                    "pro.could_not_open_browser_visit_manually": "Visit {address} manually"
+                  }
+                }
+                """);
             using var signer = new TestLicenseSigner();
             var edition = new ProEdition(directory.FullName, signer.Verifier);
             using var controller = new AppController(null, null, new Preferences { Language = "en-US" },
@@ -79,6 +89,10 @@ public sealed class OfflineLicenseTests
                 activate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(edition.IsProActive);
+                Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text?.Contains("Updates through 2026-11-26", StringComparison.Ordinal) == true);
+                Assert.Equal("Could not open the browser. Visit https://example.com/ manually.",
+                    I18n.Format("pro.could_not_open_browser_visit_manually", "https://example.com/"));
                 Assert.Equal("Replace Activation Key", form.Header);
                 Assert.False(form.IsExpanded);
                 Assert.False(Shows(key));
@@ -105,7 +119,11 @@ public sealed class OfflineLicenseTests
             }
             finally { window.Close(); }
         }
-        finally { directory.Delete(recursive: true); }
+        finally
+        {
+            I18n.ResetToBuiltInPacks();
+            directory.Delete(recursive: true);
+        }
     }
 
     [AvaloniaFact]

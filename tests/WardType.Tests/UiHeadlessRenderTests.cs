@@ -162,6 +162,29 @@ public sealed class UiHeadlessRenderTests
             Assert.DoesNotContain(mainWin.GetVisualDescendants().OfType<TextBlock>(),
                 text => text.IsEffectivelyVisible && text.Text == "下载其他语言");
         }
+
+        Directory.CreateDirectory(controller.LocalesDirectory);
+        File.WriteAllText(Path.Combine(controller.LocalesDirectory, "it-IT.json"), """{"translations":{"保管库":"Archivio"}}""");
+        Click(ButtonWithLabel(mainWin, "刷新语言包"));
+        Dispatcher.UIThread.RunJobs();
+        languagePacks = Assert.Single(mainWin.GetVisualDescendants().OfType<Expander>(),
+            expander => expander.IsEffectivelyVisible && Equals(expander.Header, "自定义语言包"));
+        Assert.True(languagePacks.IsExpanded);
+        Assert.Contains(languagePacks.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.IsEffectivelyVisible && text.Text?.StartsWith("语言包异常", StringComparison.Ordinal) == true &&
+                text.Text.Contains("it-IT.json", StringComparison.Ordinal));
+        Assert.Equal("zh-CN", WardType.Core.Localization.I18n.ActiveCode);
+        Assert.Equal("zh-CN", controller.Preferences.Language);
+        Assert.DoesNotContain(WardType.Core.Localization.I18n.GetSupportedOptions(), option => option.Code == "it-IT");
+
+        string englishTemplate = Path.Combine(controller.LocalesDirectory, "en-US.json");
+        const string customEnglish = """{"translations":{"navigation.vault":"My vault"}}""";
+        File.WriteAllText(englishTemplate, customEnglish);
+        Click(ButtonWithLabel(mainWin, "导出参考模板"));
+        Assert.Contains("已导出 3 份", controller.LastStatusMessage);
+        Click(ButtonWithLabel(mainWin, "导出参考模板"));
+        Assert.Contains("本次导出 0 份", controller.LastStatusMessage);
+        Assert.Equal(customEnglish, File.ReadAllText(englishTemplate));
         languagePacks.IsExpanded = false;
 
         var addAccount = ButtonWithLabel(mainWin, "添加并行账号…");

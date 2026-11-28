@@ -43,6 +43,8 @@ public sealed class LocalePack
     public bool IsBuiltIn { get; set; }
 }
 
+public sealed record LanguagePackLoadResult(int LoadedCount, IReadOnlyList<string> InvalidFiles);
+
 /// <summary>
 /// Extensible single-language-pack internationalization (i18n) engine:
 /// <list type="bullet">
@@ -272,109 +274,126 @@ public static class I18n
     }
 
     /// <summary>
-    /// Registers or merges a single-language pack in memory.
-    /// External packs can override known translation identifiers. Unspecified entries use built-in text.
+    /// Loads the usable language packs and reports invalid files. If any file is invalid,
+    /// keep the current language and its previous translations until a usable copy is available.
     /// </summary>
-    public static void RegisterLanguagePack(LocalePack pack)
+    public static LanguagePackLoadResult LoadExternalLanguagePacks(string localesDirectory, bool notify = false)
     {
-        if (pack == null || string.IsNullOrWhiteSpace(pack.Code))
-            throw new ArgumentException("Language pack code cannot be empty.", nameof(pack));
-        ArgumentNullException.ThrowIfNull(pack.Translations);
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(localesDirectory, "*.json", SearchOption.TopDirectoryOnly);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            files = [];
+        }
 
-        string normalized = NormalizeCode(pack.Code);
-        string code = normalized.Equals(AutoCode, StringComparison.OrdinalIgnoreCase)
-            ? pack.Code.Trim().Replace('_', '-')
-            : normalized;
-        string? explicitName = string.IsNullOrWhiteSpace(pack.Name) ? null : pack.Name.Trim();
+        var valid = new List<LocalePack>();
+        var invalid = new List<string>();
+        foreach (string file in files.Order(StringComparer.OrdinalIgnoreCase))
+        {
+            LocalePack? pack = null;
+            try
+            {
+                pack = ReadLanguagePack(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                // Continue checking other files when one cannot be loaded.
+            }
+
+            if (pack is null)
+                invalid.Add(Path.GetFileName(file));
+            else
+                valid.Add(pack);
+        }
 
         lock (SyncRoot)
         {
-            if (!Packs.TryGetValue(code, out var existing))
-            {
-                existing = new LocalePack { Code = code, Name = code, IsBuiltIn = pack.IsBuiltIn };
-                Packs.Add(code, existing);
-            }
+            Packs.TryGetValue(_activeCode, out var previouslyActive);
+            Packs.Clear();
+            RegisterBuiltInPacksLocked();
+            foreach (var pack in valid)
+                MergeLanguagePackLocked(pack);
 
-            if (explicitName != null && !string.Equals(explicitName, code, StringComparison.OrdinalIgnoreCase))
-                existing.Name = explicitName;
-            existing.IsBuiltIn = existing.IsBuiltIn && pack.IsBuiltIn;
-            foreach (var (key, value) in pack.Translations)
-            {
-                if (BuiltInCatalog.ContainsKey(key) && !string.IsNullOrEmpty(value))
-                    existing.Translations[key] = value;
-            }
+            if (invalid.Count > 0 && previouslyActive != null &&
+                !valid.Any(pack => string.Equals(pack.Code, _activeCode, StringComparison.OrdinalIgnoreCase)))
+                Packs[_activeCode] = previouslyActive;
         }
+
+        if (invalid.Count == 0)
+            Configure(ConfiguredCode, forceNotify: notify);
+        else if (notify)
+            LanguageChanged?.Invoke();
+
+        return new LanguagePackLoadResult(valid.Count, invalid);
     }
 
-    /// <summary>
-    /// Loads all standalone single-language JSON files (<c>*.json</c>) from <paramref name="localesDirectory"/>.
-    /// Returns the number of external language pack files loaded.
-    /// </summary>
-    public static int LoadExternalLanguagePacks(string localesDirectory, bool notify = false)
+    private static LocalePack? ReadLanguagePack(string file)
     {
-        if (string.IsNullOrWhiteSpace(localesDirectory) || !Directory.Exists(localesDirectory))
-            return 0;
+        var pack = JsonSerializer.Deserialize<LocalePack>(File.ReadAllText(file, Encoding.UTF8), PackJsonOptions);
+        if (pack?.Translations is null)
+            return null;
 
-        int loadedCount = 0;
-        foreach (string file in Directory.EnumerateFiles(localesDirectory, "*.json", SearchOption.TopDirectoryOnly)
-                     .OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+        pack.Code = NormalizeCode(string.IsNullOrWhiteSpace(pack.Code) ? Path.GetFileNameWithoutExtension(file) : pack.Code);
+        if (pack.Code == AutoCode)
+            return null;
+
+        pack.Translations = pack.Translations
+            .Where(entry => BuiltInCatalog.ContainsKey(entry.Key) && !string.IsNullOrWhiteSpace(entry.Value))
+            .ToDictionary(StringComparer.Ordinal);
+        return pack.Translations.Count > 0 ? pack : null;
+    }
+
+    private static void MergeLanguagePackLocked(LocalePack pack)
+    {
+        if (!Packs.TryGetValue(pack.Code, out var existing))
         {
-            try
-            {
-                string json = File.ReadAllText(file, Encoding.UTF8);
-                var pack = JsonSerializer.Deserialize<LocalePack>(json, PackJsonOptions);
-                if (pack == null) continue;
-
-                if (string.IsNullOrWhiteSpace(pack.Code))
-                    pack.Code = Path.GetFileNameWithoutExtension(file);
-
-                pack.IsBuiltIn = false;
-                RegisterLanguagePack(pack);
-                loadedCount++;
-            }
-            catch
-            {
-                // Ignore malformed third-party JSON files so startup never crashes.
-            }
+            existing = new LocalePack { Code = pack.Code, Name = pack.Code };
+            Packs.Add(pack.Code, existing);
         }
 
-        if (loadedCount > 0)
-        {
-            Configure(ConfiguredCode, forceNotify: notify);
-        }
-
-        return loadedCount;
+        string? name = pack.Name?.Trim();
+        if (!string.IsNullOrEmpty(name) && !string.Equals(name, pack.Code, StringComparison.OrdinalIgnoreCase))
+            existing.Name = name;
+        existing.IsBuiltIn = false;
+        foreach (var (key, value) in pack.Translations)
+            existing.Translations[key] = value;
     }
 
     /// <summary>
     /// Exports the built-in common single-language packs (<c>zh-CN.json</c>, <c>zh-TW.json</c>, <c>en-US.json</c>, <c>ja-JP.json</c>)
     /// as standalone JSON files in <paramref name="localesDirectory"/> so users can inspect, customize, or copy them to create new language packs.
     /// </summary>
-    public static IReadOnlyList<string> ExportDefaultLanguagePacks(string localesDirectory, bool overwrite = false)
+    public static IReadOnlyList<string> ExportDefaultLanguagePacks(string localesDirectory)
     {
         Directory.CreateDirectory(localesDirectory);
         var exportedFiles = new List<string>(4);
 
-        LocalePack[] defaults;
-        lock (SyncRoot)
-        {
-            defaults = new[] { ZhCnCode, ZhTwCode, EnUsCode, JaJpCode }
-                .Select(code => Snapshot(Packs[code]))
-                .ToArray();
-        }
-
-        foreach (var pack in defaults)
+        foreach (var pack in CreateBuiltInPacks())
         {
             string filePath = Path.Combine(localesDirectory, $"{pack.Code}.json");
-            if (!overwrite && File.Exists(filePath))
-            {
-                exportedFiles.Add(filePath);
+            if (File.Exists(filePath))
                 continue;
-            }
 
-            string json = JsonSerializer.Serialize(pack, PackJsonOptions);
-            File.WriteAllText(filePath, json, new UTF8Encoding(false));
-            exportedFiles.Add(filePath);
+            string tempPath = Path.Combine(localesDirectory, $".{pack.Code}-{Guid.NewGuid():N}.tmp");
+            try
+            {
+                string json = JsonSerializer.Serialize(pack, PackJsonOptions);
+                File.WriteAllText(tempPath, json, new UTF8Encoding(false));
+                File.Move(tempPath, filePath);
+                exportedFiles.Add(filePath);
+            }
+            catch (IOException) when (File.Exists(filePath))
+            {
+                // Another exporter may create the same template before the move.
+            }
+            finally
+            {
+                if (File.Exists(tempPath))
+                    File.Delete(tempPath);
+            }
         }
 
         return exportedFiles;
@@ -476,6 +495,12 @@ public static class I18n
 
     private static void RegisterBuiltInPacksLocked()
     {
+        foreach (var pack in CreateBuiltInPacks())
+            Packs[pack.Code] = pack;
+    }
+
+    private static LocalePack[] CreateBuiltInPacks()
+    {
         var zhCnPack = new LocalePack { Code = ZhCnCode, Name = "简体中文 (Simplified Chinese)", IsBuiltIn = true };
         var zhTwPack = new LocalePack { Code = ZhTwCode, Name = "繁體中文 (Traditional Chinese)", IsBuiltIn = true };
         var enUsPack = new LocalePack { Code = EnUsCode, Name = "English (US)", IsBuiltIn = true };
@@ -489,10 +514,7 @@ public static class I18n
             jaJpPack.Translations[key] = entry.JaJp;
         }
 
-        Packs[ZhCnCode] = zhCnPack;
-        Packs[ZhTwCode] = zhTwPack;
-        Packs[EnUsCode] = enUsPack;
-        Packs[JaJpCode] = jaJpPack;
+        return [zhCnPack, zhTwPack, enUsPack, jaJpPack];
     }
 
     private static void Seed(string key, string zhCn, string enUs, string jaJp, string? zhTw = null) =>
@@ -655,6 +677,22 @@ public static class I18n
         Seed("settings.language_packs.exported_templates", "已导出 {0} 份默认单语言包模板至：{1}",
             "Exported {0} default language pack template(s) to: {1}",
             "{0} 件の既定言語パックテンプレートを出力しました：{1}");
+        Seed("settings.language_packs.invalid_files", "语言包异常。以下文件无法读取或没有可用词条，已保留当前语言：{0}",
+            "Invalid language packs. These files are unreadable or contain no usable translations. Your current language is still active: {0}",
+            "言語パックに問題があります。次のファイルは読み取れないか、使用できる翻訳がありません。現在の言語を維持しました：{0}",
+            "語言套件異常。以下檔案無法讀取或沒有可用詞條，已保留目前語言：{0}");
+        Seed("settings.language_packs.read_failed", "无法读取语言包目录，已保留当前语言。{0}",
+            "Could not read the locales folder. Your current language is still active. {0}",
+            "言語パックフォルダーを読み取れませんでした。現在の言語を維持しました。{0}",
+            "無法讀取語言套件目錄，已保留目前語言。{0}");
+        Seed("settings.language_packs.templates_already_exist", "参考模板已存在，本次导出 0 份。",
+            "The templates already exist. Exported 0 files.",
+            "テンプレートはすでに存在します。出力したファイルは 0 件です。",
+            "參考範本已存在，本次匯出 0 份。");
+        Seed("settings.language_packs.export_failed", "无法导出语言包模板。{0}",
+            "Could not export language pack templates. {0}",
+            "言語パックのテンプレートを出力できませんでした。{0}",
+            "無法匯出語言套件範本。{0}");
         Seed("shortcuts.modifier_required", "请至少按住一个修饰键（Ctrl / Alt / Shift / Win）并搭配普通按键。",
             "Please hold at least one modifier key (Ctrl / Alt / Shift / Win) with a regular key.",
             "少なくとも 1 つの修飾キー (Ctrl / Alt / Shift / Win) と通常キーを同時に押してください。");

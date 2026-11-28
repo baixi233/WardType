@@ -148,6 +148,8 @@ public sealed partial class MainWindow : Window
 
     // Settings Page Controls
     private ComboBox _languageCombo = null!;
+    private TextBlock _languagePackWarningText = null!;
+    private Expander _languagePacksExpander = null!;
     private ComboBox _themeCombo = null!;
     private bool _suppressLanguageSelectionEvent;
     private bool _suppressThemeSelectionEvent;
@@ -500,6 +502,8 @@ public sealed partial class MainWindow : Window
             RefreshShortcutsPage();
             RefreshSettingsControls();
             await _controller.InitializeStatusAsync();
+            if (_controller.LanguagePackWarning is { } warning)
+                ShowTransientFooterNotice(warning, isError: true);
             _ = _controller.TrySilentStartupUpdateCheckAsync();
         };
 
@@ -2797,6 +2801,8 @@ public sealed partial class MainWindow : Window
         {
             _controller.ReloadExternalLanguagePacks();
             RefreshSettingsControls();
+            if (_controller.LanguagePackWarning is { } warning)
+                ShowTransientFooterNotice(warning, isError: true);
         };
 
         var openLocalesDirBtn = UiControls.ActionButton(
@@ -2805,7 +2811,7 @@ public sealed partial class MainWindow : Window
         {
             try
             {
-                string dir = Preferences.LocalesDirectory;
+                string dir = _controller.LocalesDirectory;
                 Directory.CreateDirectory(dir);
                 if (OperatingSystem.IsMacOS())
                 {
@@ -2840,8 +2846,14 @@ public sealed partial class MainWindow : Window
             padding: new Thickness(10, 4));
         exportTemplatesBtn.Click += (_, _) =>
         {
-            _controller.ExportTemplateLanguagePacks();
-            RefreshSettingsControls();
+            try
+            {
+                _controller.ExportTemplateLanguagePacks();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ShowTransientFooterNotice(I18n.Format("settings.language_packs.export_failed", ex.Message), isError: true);
+            }
         };
 
         _themeCombo = new ComboBox { Height = 36, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -2897,6 +2909,12 @@ public sealed partial class MainWindow : Window
         reloadLangBtn.Margin = new Thickness(0, 0, 8, 6);
         openLocalesDirBtn.Margin = new Thickness(0, 0, 8, 6);
         var languagePackActions = new WrapPanel { Children = { reloadLangBtn, openLocalesDirBtn } };
+        _languagePackWarningText = new TextBlock
+        {
+            Foreground = UiPalette.DangerText,
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = false
+        };
         if (WardTypeSite.LocalesPage is { } localesPage)
         {
             var downloadLanguagesBtn = UiControls.ActionButton(
@@ -2972,7 +2990,7 @@ public sealed partial class MainWindow : Window
                     },
                     new TextBlock
                     {
-                        Text = I18n.Format("settings.language_packs.locales_folder", Preferences.LocalesDirectory),
+                        Text = I18n.Format("settings.language_packs.locales_folder", _controller.LocalesDirectory),
                         FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
                         FontSize = 11.5,
                         Foreground = UiPalette.InkMuted,
@@ -2983,21 +3001,20 @@ public sealed partial class MainWindow : Window
             }
         };
 
-        var languageCard = BuildSectionCard(
-            I18n.Get("settings.general"),
-            appearanceRow,
-            startupRow,
-            new Expander
+        _languagePacksExpander = new Expander
         {
             Header = I18n.Get("settings.language_packs.title"),
+            IsExpanded = _languagePacksExpander?.IsExpanded == true,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Content = new StackPanel
             {
                 Spacing = 8,
-                Children = { languagePackActions, languageGuideBox }
+                Children = { languagePackActions, _languagePackWarningText, languageGuideBox }
             }
-        });
+        };
+        var languageCard = BuildSectionCard(
+            I18n.Get("settings.general"), appearanceRow, startupRow, _languagePacksExpander);
 
         // 1. Quick Unlock & Security Card
         _pinStatusLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary };
@@ -3583,6 +3600,8 @@ public sealed partial class MainWindow : Window
     private void RefreshSettingsControls()
     {
         var p = _controller.Preferences;
+        _languagePackWarningText.Text = _controller.LanguagePackWarning;
+        _languagePackWarningText.IsVisible = _languagePackWarningText.Text != null;
 
         // Populate Language Selector
         var options = I18n.GetSupportedOptions();
