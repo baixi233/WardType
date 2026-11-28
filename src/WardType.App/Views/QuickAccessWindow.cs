@@ -52,6 +52,7 @@ public sealed class QuickAccessWindow : Window
     private readonly TextBlock _emptyResultsText;
     private readonly ComboBox _presetCombo;
     private readonly CheckBox _rememberLocalCheck;
+    private readonly Flyout _moreOptions;
     private readonly Button _bindWindowRuleBtn;
     private readonly Button _copyPasswordBtn;
     private readonly Button _fillPrimaryBtn;
@@ -379,18 +380,36 @@ public sealed class QuickAccessWindow : Window
 
         _rememberLocalCheck = new CheckBox
         {
-            Content = I18n.S("本机优先", "Pin Local"),
+            Content = I18n.S("记住此条目（仅本机）", "Remember This Item (This Device Only)",
+                "記住此項目（僅本機）", "この項目を記憶（この端末のみ）"),
             IsEnabled = !target.Context.IsBrowser && !string.IsNullOrWhiteSpace(target.Context.ExecutablePath),
             FontSize = 12.5,
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        _bindWindowRuleBtn = UiControls.ActionButton(I18n.S("关联窗口", "Bind App"), UiIcons.Crosshair, padding: new Thickness(10, 6));
+        _bindWindowRuleBtn = UiControls.ActionButton(
+            I18n.S("关联窗口（同步规则）", "Bind Window (Sync Rule)", "關聯視窗（同步規則）", "ウィンドウに関連付け（同期）"),
+            UiIcons.Crosshair, padding: new Thickness(10, 6), borderless: true);
+        _bindWindowRuleBtn.HorizontalAlignment = HorizontalAlignment.Left;
         ToolTip.SetTip(_bindWindowRuleBtn, I18n.Format(
             "把当前捕获的窗口添加为该条目的同步桌面规则 ({0})",
             "Bind current window as a synced desktop rule for this item ({0})",
             bindKey));
-        _bindWindowRuleBtn.Click += async (_, _) => await OpenBindRuleEditorAsync();
+        _moreOptions = new Flyout
+        {
+            Content = new StackPanel
+            {
+                Spacing = 6,
+                Children = { _rememberLocalCheck, _bindWindowRuleBtn }
+            }
+        };
+        _bindWindowRuleBtn.Click += async (_, _) =>
+        {
+            _moreOptions.Hide();
+            await OpenBindRuleEditorAsync();
+        };
+        var moreBtn = UiControls.ActionButton(I18n.S("更多", "More", "更多", "その他"));
+        moreBtn.Flyout = _moreOptions;
 
         _copyPasswordBtn = UiControls.ActionButton(I18n.S("复制密码", "Copy Pass"), UiIcons.Copy, padding: new Thickness(10, 6));
         ToolTip.SetTip(_copyPasswordBtn, I18n.Format(
@@ -400,31 +419,30 @@ public sealed class QuickAccessWindow : Window
             copyKey));
         _copyPasswordBtn.Click += async (_, _) => await CopySelectedSecretAsync(copyPassword: true);
 
-        _fillPrimaryBtn = UiControls.ActionButton(I18n.S("立即填充 ↵", "Autofill ↵"), UiIcons.Bolt, primary: true, padding: new Thickness(15, 7));
+        _fillPrimaryBtn = UiControls.ActionButton(FillActionLabel(SelectedFillPreset), UiIcons.Bolt, primary: true, padding: new Thickness(15, 7));
+        var fillLabel = (TextBlock)((StackPanel)_fillPrimaryBtn.Content!).Children[1];
+        _presetCombo.SelectionChanged += (_, _) => fillLabel.Text = FillActionLabel(SelectedFillPreset);
         _fillPrimaryBtn.Click += async (_, _) => await TriggerSelectedFillAsync(SelectedFillPreset);
 
         var controlsRow = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,10,Auto,*,Auto,8,Auto,8,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,8,Auto,*,Auto,8,Auto"),
             VerticalAlignment = VerticalAlignment.Center
         };
         Grid.SetColumn(_presetCombo, 0);
-        Grid.SetColumn(_rememberLocalCheck, 2);
-        Grid.SetColumn(_bindWindowRuleBtn, 4);
-        Grid.SetColumn(_copyPasswordBtn, 6);
-        Grid.SetColumn(_fillPrimaryBtn, 8);
+        Grid.SetColumn(moreBtn, 2);
+        Grid.SetColumn(_copyPasswordBtn, 4);
+        Grid.SetColumn(_fillPrimaryBtn, 6);
         controlsRow.Children.Add(_presetCombo);
-        controlsRow.Children.Add(_rememberLocalCheck);
-        controlsRow.Children.Add(_bindWindowRuleBtn);
+        controlsRow.Children.Add(moreBtn);
         controlsRow.Children.Add(_copyPasswordBtn);
         controlsRow.Children.Add(_fillPrimaryBtn);
 
         var shortcutHintBar = new TextBlock
         {
             Text = I18n.Format(
-                "快捷键：↵ 智能填充  ·  {0} 提交  ·  {1} 用户名  ·  {2} 密码  ·  {3} 验证码  ·  {4} 绑定窗口",
-                "Shortcuts: ↵ Fill  ·  {0} Submit  ·  {1} User  ·  {2} Pass  ·  {3} TOTP  ·  {4} Bind",
-                fillSubmitKey, userKey, passKey, totpKey, bindKey),
+                "Enter 执行所选模式  ·  ↑↓ 切换条目  ·  {0} 填充并提交",
+                "Enter runs the selected mode  ·  ↑↓ selects an item  ·  {0} fills and submits", fillSubmitKey),
             FontSize = 11,
             Foreground = UiPalette.InkMuted,
             TextTrimming = TextTrimming.CharacterEllipsis
@@ -507,13 +525,13 @@ public sealed class QuickAccessWindow : Window
         Deactivated += (_, _) =>
         {
             if (!_controller.Preferences.HideQuickAccessOnBlur) return;
-            if (_submittingOrModal || _isClosing || _presetCombo.IsDropDownOpen || _unlockAccountCombo.IsDropDownOpen) return;
+            if (_submittingOrModal || _isClosing || _moreOptions.IsOpen || _presetCombo.IsDropDownOpen || _unlockAccountCombo.IsDropDownOpen) return;
             if ((DateTime.UtcNow - _openedUtc).TotalMilliseconds < 180) return;
 
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 if (!IsActive && IsVisible && !_submittingOrModal && !_isClosing &&
-                    !_presetCombo.IsDropDownOpen && !_unlockAccountCombo.IsDropDownOpen &&
+                    !_moreOptions.IsOpen && !_presetCombo.IsDropDownOpen && !_unlockAccountCombo.IsDropDownOpen &&
                     _controller.Preferences.HideQuickAccessOnBlur)
                 {
                     Close();
@@ -781,7 +799,7 @@ public sealed class QuickAccessWindow : Window
 
     private async void OnPreviewKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_submittingOrModal) return;
+        if (_submittingOrModal || _moreOptions.IsOpen || _presetCombo.IsDropDownOpen || _unlockAccountCombo.IsDropDownOpen) return;
 
         if (e.Key == Key.Escape)
         {
@@ -826,6 +844,16 @@ public sealed class QuickAccessWindow : Window
 
         if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None)
         {
+            var focused = FocusManager?.GetFocusedElement();
+            if (focused is Button { Flyout: not null } button && ReferenceEquals(button.Flyout, _moreOptions))
+            {
+                e.Handled = true;
+                _moreOptions.ShowAt(button);
+                return;
+            }
+            if (focused is ComboBox || focused is Button && !ReferenceEquals(focused, _fillPrimaryBtn))
+                return;
+
             e.Handled = true;
             await TriggerSelectedFillAsync(SelectedFillPreset);
             return;
@@ -904,6 +932,16 @@ public sealed class QuickAccessWindow : Window
     }
 
     private FillPreset SelectedFillPreset => (FillPreset)Math.Max(_presetCombo.SelectedIndex, 0);
+
+    private static string FillActionLabel(FillPreset preset) => preset switch
+    {
+        FillPreset.FillAndSubmit => I18n.S("填充并登录 ↵", "Fill & Submit ↵", "填寫並登入 ↵", "入力して送信 ↵"),
+        FillPreset.UsernameOnly => I18n.S("只填用户名 ↵", "Fill Username ↵", "只填使用者名稱 ↵", "ユーザー名のみ入力 ↵"),
+        FillPreset.PasswordOnly => I18n.S("只填密码 ↵", "Fill Password ↵", "只填密碼 ↵", "パスワードのみ入力 ↵"),
+        FillPreset.TotpOnly => I18n.S("只填验证码 ↵", "Fill Code ↵", "只填驗證碼 ↵", "認証コードのみ入力 ↵"),
+        FillPreset.StandardSequence => I18n.S("基础填充 ↵", "Standard Fill ↵", "基本填寫 ↵", "標準入力 ↵"),
+        _ => I18n.S("智能填充 ↵", "Smart Fill ↵", "智慧填寫 ↵", "スマート入力 ↵")
+    };
 
     private async Task TriggerSelectedFillAsync(FillPreset preset)
     {

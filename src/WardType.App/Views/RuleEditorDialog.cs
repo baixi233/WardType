@@ -312,6 +312,38 @@ public sealed class RuleEditorDialog : Window
         Grid.SetColumn(_matchResultBadge, 1);
         previewHeader.Children.Add(_matchResultBadge);
 
+        var advanced = new Expander
+        {
+            Header = I18n.S("高级选项", "Advanced Options", "進階選項", "詳細オプション"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    new StackPanel
+                    {
+                        Spacing = 6,
+                        Children =
+                        {
+                            UiControls.SectionLabel(I18n.S("专属按键序列（可选）", "Custom Keystroke Sequence (Optional)")),
+                            _sequencePresetCombo,
+                            _customSequenceBox
+                        }
+                    },
+                    new StackPanel
+                    {
+                        Children =
+                        {
+                            UiControls.SectionLabel(I18n.S("生成的桌面规则 URI（以「永不匹配」随 Bitwarden 加密同步）", "Generated Desktop URI (Synced with 'Never Match' in Bitwarden)")),
+                            _generatedUriBox
+                        }
+                    }
+                }
+            }
+        };
+
         var mainCard = UiControls.Card(new StackPanel
         {
             Spacing = 13,
@@ -322,24 +354,7 @@ public sealed class RuleEditorDialog : Window
                 modeGrid,
                 new StackPanel { Children = { UiControls.SectionLabel(I18n.S("匹配值 / 正则表达式", "Match Value / Regex Pattern")), _patternBox } },
                 new StackPanel { Spacing = 5, Children = { previewHeader, _sampleBox } },
-                new StackPanel
-                {
-                    Children =
-                    {
-                        UiControls.SectionLabel(I18n.S("生成的桌面规则 URI（以「永不匹配」随 Bitwarden 加密同步）", "Generated Desktop URI (Synced with 'Never Match' in Bitwarden)")),
-                        _generatedUriBox
-                    }
-                },
-                new StackPanel
-                {
-                    Spacing = 6,
-                    Children =
-                    {
-                        UiControls.SectionLabel(I18n.S("专属按键序列（可选）", "Custom Keystroke Sequence (Optional)")),
-                        _sequencePresetCombo,
-                        _customSequenceBox
-                    }
-                },
+                advanced,
                 _validationErrorText
             }
         });

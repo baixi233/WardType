@@ -134,15 +134,9 @@ public sealed class PasswordGeneratorDialog : Window
         var regenBtn = UiControls.ActionButton(I18n.S("换一个", "Regenerate"), UiIcons.Refresh);
         regenBtn.Click += (_, _) => Regenerate();
 
-        var copyBtn = UiControls.ActionButton(I18n.S("生成并安全复制", "Generate & Copy"), UiIcons.Copy, primary: true);
-        copyBtn.Click += async (_, _) =>
-        {
-            Regenerate();
-            await CopyCurrentAsync();
-        };
-
-        var copyOnlyBtn = UiControls.ActionButton(I18n.S("复制结果", "Copy Result"), UiIcons.Copy);
-        copyOnlyBtn.Click += async (_, _) => await CopyCurrentAsync();
+        var copyBtn = UiControls.ActionButton(
+            I18n.S("安全复制", "Copy Securely", "安全複製", "安全にコピー"), UiIcons.Copy, primary: true);
+        copyBtn.Click += async (_, _) => await CopyCurrentAsync();
 
         _statusLabel = new TextBlock
         {
@@ -209,7 +203,7 @@ public sealed class PasswordGeneratorDialog : Window
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
             Spacing = 8,
-            Children = { regenBtn, copyOnlyBtn, copyBtn }
+            Children = { regenBtn, copyBtn }
         };
 
         Content = UiControls.WrapImmersiveDialogChrome(
@@ -263,11 +257,13 @@ public sealed class PasswordGeneratorDialog : Window
     {
         string value = _outputBox.Text ?? string.Empty;
         if (string.IsNullOrEmpty(value)) return;
-        await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, value, _controller.Preferences.ClipboardClearSeconds);
-        _statusLabel.Text = I18n.Format(
-            "已生成并安全复制（{0} 秒后自动清空剪贴板）。",
-            "Copied generated secret (clipboard clears in {0}s).",
-            _controller.Preferences.ClipboardClearSeconds);
+        bool copied = await _controller.ClipboardGuard.CopyEphemeralAsync(Clipboard, value, _controller.Preferences.ClipboardClearSeconds);
+        _statusLabel.Foreground = copied ? UiPalette.EmeraldText : UiPalette.DangerText;
+        _statusLabel.Text = copied
+            ? I18n.Format("已安全复制（{0} 秒后自动清空剪贴板）。",
+                "Copied securely (clipboard clears in {0}s).", _controller.Preferences.ClipboardClearSeconds)
+            : I18n.S("无法写入系统剪贴板，请重试。", "Could not write to the clipboard. Please try again.",
+                "無法寫入系統剪貼簿，請再試。", "クリップボードに書き込めませんでした。もう一度お試しください。");
         _statusLabel.IsVisible = true;
     }
 }

@@ -124,6 +124,10 @@ public sealed partial class MainWindow : Window
     private ComboBox _installedCoresCombo = null!;
     private Button _switchCoreBtn = null!;
     private ComboBox _remoteReleasesCombo = null!;
+    private StackPanel _coreManagedVersions = null!;
+    private Grid _coreFastModeRow = null!;
+    private Border _coreLocalCard = null!;
+    private StackPanel _coreReleasePicker = null!;
     private Button _fetchReleasesBtn = null!;
     private Button _installReleaseBtn = null!;
     private ProgressBar _coreProgressBar = null!;
@@ -133,6 +137,8 @@ public sealed partial class MainWindow : Window
     // Shortcuts Page Controls
     private readonly Dictionary<string, Button> _shortcutRecordButtons = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Button> _shortcutResetButtons = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TextBlock> _shortcutRowFeedback = new(StringComparer.OrdinalIgnoreCase);
+    private TextBlock? _activeShortcutRowFeedback;
     private Border? _globalHotkeyStatusPill;
     private TextBlock? _globalHotkeyStatusText;
     private Border? _shortcutsFeedbackBanner;
@@ -1240,7 +1246,8 @@ public sealed partial class MainWindow : Window
         var editBtn = UiControls.ActionButton(I18n.S("编辑条目", "Edit"), UiIcons.Edit);
         editBtn.Click += async (_, _) => await OpenEntryEditorAsync(d);
 
-        var trashBtn = UiControls.ActionButton(I18n.S("回收站", "Trash"), UiIcons.Trash, danger: true);
+        var trashBtn = UiControls.ActionButton(
+            I18n.S("移到回收站", "Move to Trash", "移到資源回收筒", "ごみ箱に移動"), UiIcons.Trash, danger: true, borderless: true);
         trashBtn.Click += async (_, _) =>
         {
             if (summary == null) return;
@@ -1461,8 +1468,9 @@ public sealed partial class MainWindow : Window
                     rule.Platform == DesktopPlatform.Windows ? "Windows" : (rule.Platform == DesktopPlatform.MacOS ? "macOS" : "Linux"),
                     "Grey", 11));
                 badgesRow.Children.Add(UiControls.SemiTag(rule.FieldDisplayName, "Green", 11));
-                if (rule.MatchKind == RuleMatchKind.Regex)
-                    badgesRow.Children.Add(UiControls.SemiTag(I18n.S("正则", "Regex"), "Purple", 11));
+                badgesRow.Children.Add(rule.MatchKind == RuleMatchKind.Regex
+                    ? UiControls.SemiTag(I18n.S("正则", "Regex"), "Purple", 11)
+                    : UiControls.SemiTag(I18n.S("精确匹配", "Exact Match", "精確比對", "完全一致"), "Grey", 11));
 
                 var editRuleBtn = UiControls.ActionButton(I18n.S("编辑", "Edit"), UiIcons.Edit, padding: new Thickness(10, 4));
                 editRuleBtn.Click += async (_, _) => await OpenRuleEditorForEntryAsync(d.AccountId, d.Id!, initialWindow: null, existingRule: rule);
@@ -1504,19 +1512,12 @@ public sealed partial class MainWindow : Window
                             FontWeight = FontWeight.SemiBold,
                             Foreground = UiPalette.InkPrimary,
                             TextWrapping = TextWrapping.Wrap
-                        },
-                        new TextBlock
-                        {
-                            Text = string.IsNullOrEmpty(rule.CustomSequence)
-                                ? rule.CanonicalUri
-                                : $"{rule.CanonicalUri}   ·   {I18n.Format("专属序列：{0}", "Sequence: {0}", rule.CustomSequence)}",
-                            FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
-                            FontSize = 11,
-                            Foreground = UiPalette.InkMuted,
-                            TextTrimming = TextTrimming.CharacterEllipsis
                         }
                     }
                 };
+                if (!string.IsNullOrWhiteSpace(rule.CustomSequence))
+                    badgesRow.Children.Add(UiControls.SemiTag(
+                        I18n.S("专属序列", "Custom Sequence", "專屬序列", "カスタムシーケンス"), "Grey", 11));
 
                 var ruleGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
                 Grid.SetColumn(ruleInfo, 0);
@@ -2097,41 +2098,32 @@ public sealed partial class MainWindow : Window
             if (!_suppressThemeSelectionEvent)
                 _controller.SetPrivateCliMode(_privateCliPipeCheck.IsChecked == true);
         };
-        var fastModeRow = UiControls.SettingToggleRow(
+        _coreFastModeRow = UiControls.SettingToggleRow(
             I18n.S("保管库极速模式", "Vault Fast Mode", "保管庫極速模式", "保管庫の高速モード"),
             I18n.S("用专用管道复用 Bitwarden CLI。不支持时按次调用。",
                 "Reuse Bitwarden CLI over a private pipe. Fall back to individual commands when unavailable.",
                 "使用專用管道重複使用 Bitwarden CLI。不支援時按次呼叫。",
                 "専用パイプで Bitwarden CLI を再利用します。利用できない場合はコマンドごとに実行します。"),
             _privateCliPipeCheck);
-        fastModeRow.IsVisible = OperatingSystem.IsWindows();
-
-        var installedCard = UiControls.Card(new StackPanel
+        _coreManagedVersions = new StackPanel
         {
-            Spacing = 12,
+            Spacing = 6,
             Children =
             {
-                new Grid
-                {
-                    ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-                    Children =
-                    {
-                        new StackPanel { Spacing = 3, Children = { _coreActiveLabel, _corePathLabel } },
-                        new Border { Child = browseBtn, HorizontalAlignment = HorizontalAlignment.Right }
-                    }
-                },
-                _coreSelectionError,
-                UiControls.SectionLabel(I18n.S("本机已下载管理的核心版本", "Managed Local CLI Versions")),
-                switchGrid,
-                fastModeRow
+                UiControls.SectionLabel(I18n.S("已下载版本", "Downloaded Versions", "已下載版本", "ダウンロード済みバージョン")),
+                switchGrid
             }
-        });
-        Grid.SetColumn((Control)((Grid)((StackPanel)installedCard.Child!).Children[0]).Children[1], 1);
+        };
+        _coreLocalCard = BuildSectionCard(
+            I18n.S("本机版本与性能", "Local Versions & Performance", "本機版本與效能", "ローカルバージョンとパフォーマンス"),
+            _coreManagedVersions, _coreFastModeRow);
 
         var coreMirrorStrip = BuildGitHubMirrorChannelStrip(out _coreMirrorStatusText);
 
         _remoteReleasesCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 36 };
-        _fetchReleasesBtn = UiControls.ActionButton(I18n.S("获取版本列表", "Fetch Releases"), UiIcons.Refresh);
+        _fetchReleasesBtn = UiControls.ActionButton(
+            I18n.S("获取可下载版本", "Find Available Versions", "取得可下載版本", "ダウンロード可能なバージョンを取得"),
+            UiIcons.Download, primary: true);
         _installReleaseBtn = UiControls.ActionButton(I18n.S("下载并启用", "Download & Activate"), UiIcons.Bolt, primary: true);
         _coreProgressBar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 8, IsVisible = false };
         _cancelCoreTransferBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"), danger: true, padding: new Thickness(12, 5));
@@ -2141,13 +2133,22 @@ public sealed partial class MainWindow : Window
         _fetchReleasesBtn.Click += async (_, _) => await FetchRemoteReleasesAsync();
         _installReleaseBtn.Click += async (_, _) => await DownloadAndInstallCoreAsync();
 
-        var releaseRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto,8,Auto") };
+        var releaseRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
         Grid.SetColumn(_remoteReleasesCombo, 0);
-        Grid.SetColumn(_fetchReleasesBtn, 2);
-        Grid.SetColumn(_installReleaseBtn, 4);
+        Grid.SetColumn(_installReleaseBtn, 2);
         releaseRow.Children.Add(_remoteReleasesCombo);
-        releaseRow.Children.Add(_fetchReleasesBtn);
         releaseRow.Children.Add(_installReleaseBtn);
+        _coreReleasePicker = new StackPanel
+        {
+            Spacing = 6,
+            IsVisible = false,
+            Children = { UiControls.SectionLabel(I18n.S("可下载的官方 OSS 稳定版", "Available Official OSS Releases")), releaseRow }
+        };
+        _remoteReleasesCombo.SelectionChanged += (_, _) => RefreshCoreDownloadControls();
+
+        _fetchReleasesBtn.Margin = new Thickness(0, 0, 8, 4);
+        browseBtn.Margin = new Thickness(0, 0, 0, 4);
+        var setupActions = new WrapPanel { Children = { _fetchReleasesBtn, browseBtn } };
 
         var progressRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,10,Auto") };
         Grid.SetColumn(_coreProgressBar, 0);
@@ -2155,25 +2156,17 @@ public sealed partial class MainWindow : Window
         progressRow.Children.Add(_coreProgressBar);
         progressRow.Children.Add(_cancelCoreTransferBtn);
 
-        var downloadCard = UiControls.Card(new StackPanel
+        var setupCard = UiControls.Card(new StackPanel
         {
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = I18n.S("从 GitHub Releases 在线下载核心", "Download Official CLI from GitHub Releases"), FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary },
-                new TextBlock
-                {
-                    Text = I18n.S(
-                        "安装前强制校验 ZIP 大小与 SHA-256 摘要；通过加速站获取元数据时，额外调用系统签名校验（Windows Authenticode / macOS codesign）核验 Bitwarden Inc. 官方发布者。",
-                        "Verifies ZIP size and SHA-256 digest before installation; when metadata comes via a mirror, also enforces OS code signature verification (Windows Authenticode / macOS codesign) for Bitwarden Inc."),
-                    FontSize = 12,
-                    Foreground = UiPalette.InkMuted,
-                    TextWrapping = TextWrapping.Wrap
-                },
-                coreMirrorStrip,
-                UiControls.SectionLabel(I18n.S("可下载的官方 OSS 稳定版", "Available Official OSS Releases")),
-                releaseRow,
-                progressRow
+                new StackPanel { Spacing = 4, Children = { _coreActiveLabel, _corePathLabel } },
+                setupActions,
+                _coreSelectionError,
+                _coreReleasePicker,
+                progressRow,
+                coreMirrorStrip
             }
         });
 
@@ -2201,16 +2194,17 @@ public sealed partial class MainWindow : Window
                         }
                     }
                 },
-                installedCard,
-                downloadCard
+                setupCard,
+                _coreLocalCard
             }
         };
     }
 
     private void RefreshCoreLists()
     {
-        _coreActiveLabel.Text = string.IsNullOrEmpty(_controller.CliPath)
-            ? I18n.S("尚未配置 Bitwarden CLI 核心", "Bitwarden CLI Not Configured")
+        bool hasActiveCore = !string.IsNullOrEmpty(_controller.CliPath);
+        _coreActiveLabel.Text = !hasActiveCore
+            ? I18n.S("配置 Bitwarden CLI", "Set Up Bitwarden CLI", "設定 Bitwarden CLI", "Bitwarden CLI の設定")
             : (_controller.CoreVersion != null
                 ? I18n.Format("当前启用  ·  Bitwarden CLI v{0}", "Active  ·  Bitwarden CLI v{0}", _controller.CoreVersion)
                 : I18n.S("当前启用  ·  Bitwarden CLI", "Active  ·  Bitwarden CLI"));
@@ -2220,6 +2214,9 @@ public sealed partial class MainWindow : Window
             CoreManager.MinimumSupportedVersion);
 
         var installed = CoreManager.GetInstalled(Preferences.CoreDirectory);
+        _coreManagedVersions.IsVisible = installed.Count > 0;
+        _coreFastModeRow.IsVisible = hasActiveCore && OperatingSystem.IsWindows();
+        _coreLocalCard.IsVisible = _coreManagedVersions.IsVisible || _coreFastModeRow.IsVisible;
         _installedCoresCombo.ItemsSource = installed;
         _installedCoresCombo.IsEnabled = installed.Count > 0;
         _switchCoreBtn.IsEnabled = installed.Count > 0;
@@ -2228,8 +2225,15 @@ public sealed partial class MainWindow : Window
             int idx = installed.FindIndex(x => string.Equals(x.FilePath, _controller.CliPath, StringComparison.OrdinalIgnoreCase));
             _installedCoresCombo.SelectedIndex = idx >= 0 ? idx : 0;
         }
-        _installReleaseBtn.IsEnabled = !_controller.IsBusy && _remoteReleasesCombo.SelectedItem is CoreRelease;
+        RefreshCoreDownloadControls();
         RefreshGitHubMirrorDisplays();
+    }
+
+    private void RefreshCoreDownloadControls()
+    {
+        _coreReleasePicker.IsVisible = _remoteReleasesCombo.ItemCount > 0;
+        _installReleaseBtn.IsEnabled = !_controller.IsBusy && _remoteReleasesCombo.SelectedItem is CoreRelease;
+        _fetchReleasesBtn.IsEnabled = !_controller.IsBusy;
     }
 
     private async Task FetchRemoteReleasesAsync()
@@ -2344,6 +2348,8 @@ public sealed partial class MainWindow : Window
     {
         _shortcutRecordButtons.Clear();
         _shortcutResetButtons.Clear();
+        _shortcutRowFeedback.Clear();
+        _activeShortcutRowFeedback = null;
         _recordingShortcutActionId = null;
 
         _resetAllShortcutsBtn = UiControls.ActionButton(
@@ -2375,8 +2381,10 @@ public sealed partial class MainWindow : Window
                         new TextBlock
                         {
                             Text = I18n.S(
-                                "集中查看、自定义与重置全局唤起、快捷填充面板与主窗口的全部快捷键；支持冲突自动检测。",
-                                "View, customize, and reset all Global, Quick Access, and Main Window shortcuts in one place with automatic conflict checks."),
+                                "点击右侧的组合键即可重新录制。",
+                                "Click a key combination to record a new one.",
+                                "點擊右側的組合鍵即可重新錄製。",
+                                "右側のキーの組み合わせをクリックすると、新しく設定できます。"),
                             FontSize = 13,
                             Foreground = UiPalette.InkMuted,
                             TextWrapping = TextWrapping.Wrap
@@ -2470,7 +2478,7 @@ public sealed partial class MainWindow : Window
                         VerticalAlignment = VerticalAlignment.Center,
                         Margin = new Thickness(0, 0, 8, 0)
                     },
-                    BuildFixedShortcutChip("Enter", I18n.S("智能填充", "Smart Fill")),
+                    BuildFixedShortcutChip("Enter", I18n.S("执行所选填充模式", "Run Selected Fill Mode", "執行所選填寫模式", "選択した入力モードを実行")),
                     BuildFixedShortcutChip("↑ / ↓", I18n.S("切换候选", "Select Item")),
                     BuildFixedShortcutChip("Esc", I18n.S("关闭 / 中止填充", "Close / Abort"))
                 }
@@ -2590,23 +2598,25 @@ public sealed partial class MainWindow : Window
             _controller.Preferences.GetShortcutLabel(def.Id),
             padding: new Thickness(12, 6));
         recordBtn.MinWidth = 178;
+        ToolTip.SetTip(recordBtn, I18n.S("点击录制快捷键", "Click to Record Shortcut", "點擊錄製快速鍵", "クリックしてショートカットを設定"));
         recordBtn.Click += (_, _) =>
         {
             if (string.Equals(_recordingShortcutActionId, def.Id, StringComparison.OrdinalIgnoreCase))
             {
                 _recordingShortcutActionId = null;
-                if (_shortcutsFeedbackBanner != null) _shortcutsFeedbackBanner.IsVisible = false;
+                ClearShortcutsFeedback();
             }
             else
             {
                 _recordingShortcutActionId = def.Id;
                 SetShortcutsFeedback(
-                    I18n.Format(
-                        "正在录制「{0}」：请直接按下新组合键（支持 Ctrl / Alt / Shift / Win + 字母、数字、空格、回车或功能键；按 Esc 取消）。",
-                        "Recording '{0}': press a new key combination now (Ctrl / Alt / Shift / Win + key; press Esc to cancel).",
-                        def.DisplayTitle),
+                    I18n.S("按住 Ctrl、Alt、Shift 或系统键，再按一个普通键；Esc 取消。",
+                        "Hold Ctrl, Alt, Shift, or the system key and press another key. Esc cancels.",
+                        "按住 Ctrl、Alt、Shift 或系統鍵，再按另一個鍵；Esc 取消。",
+                        "Ctrl、Alt、Shift、またはシステムキーを押しながら別のキーを押してください。Esc でキャンセルします。"),
                     isError: false,
-                    isRecording: true);
+                    isRecording: true,
+                    actionId: def.Id);
             }
             RefreshShortcutsPage();
         };
@@ -2620,11 +2630,12 @@ public sealed partial class MainWindow : Window
                 SetShortcutsFeedback(
                     I18n.Format("已将「{0}」恢复默认快捷键 {1}。", "Restored '{0}' to default ({1}).", def.DisplayTitle, def.DefaultBinding.FormatLabel()),
                     isError: false,
-                    isRecording: false);
+                    isRecording: false,
+                    actionId: def.Id);
             }
             else if (!string.IsNullOrEmpty(err))
             {
-                SetShortcutsFeedback(err, isError: true, isRecording: false);
+                SetShortcutsFeedback(err, isError: true, isRecording: false, actionId: def.Id);
             }
             RefreshShortcutsPage();
         };
@@ -2646,6 +2657,8 @@ public sealed partial class MainWindow : Window
         grid.Children.Add(infoStack);
         grid.Children.Add(actionsPanel);
 
+        var feedback = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        _shortcutRowFeedback[def.Id] = feedback;
         return new Border
         {
             Background = UiPalette.SubtleSurfaceBg,
@@ -2653,7 +2666,7 @@ public sealed partial class MainWindow : Window
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(9),
             Padding = new Thickness(13, 10),
-            Child = grid
+            Child = new StackPanel { Spacing = 7, Children = { grid, feedback } }
         };
     }
 
@@ -2671,8 +2684,28 @@ public sealed partial class MainWindow : Window
             }
         };
 
-    private void SetShortcutsFeedback(string message, bool isError, bool isRecording)
+    private void ClearShortcutsFeedback()
     {
+        if (_shortcutsFeedbackBanner != null)
+            _shortcutsFeedbackBanner.IsVisible = false;
+        if (_activeShortcutRowFeedback != null)
+            _activeShortcutRowFeedback.IsVisible = false;
+        _activeShortcutRowFeedback = null;
+    }
+
+    private void SetShortcutsFeedback(string message, bool isError, bool isRecording, string? actionId = null)
+    {
+        ClearShortcutsFeedback();
+        if (actionId != null && _shortcutRowFeedback.TryGetValue(actionId, out var feedback))
+        {
+            feedback.Text = message;
+            feedback.Foreground = isError ? UiPalette.DangerText : isRecording ? UiPalette.Accent : UiPalette.EmeraldText;
+            feedback.IsVisible = true;
+            _activeShortcutRowFeedback = feedback;
+            feedback.BringIntoView();
+            return;
+        }
+
         if (_shortcutsFeedbackBanner == null || _shortcutsFeedbackText == null) return;
         _shortcutsFeedbackText.Text = message;
         if (isError)
@@ -4216,13 +4249,14 @@ public sealed partial class MainWindow : Window
     {
         _controller.TouchActivity();
 
-        if (!string.IsNullOrEmpty(_recordingShortcutActionId))
+        if (_recordingShortcutActionId is { } targetActionId)
         {
             e.Handled = true;
             if (e.Key == Key.Escape)
             {
                 _recordingShortcutActionId = null;
-                SetShortcutsFeedback(I18n.S("已取消录制快捷键。", "Shortcut recording canceled."), isError: false, isRecording: false);
+                SetShortcutsFeedback(I18n.S("已取消录制快捷键。", "Shortcut recording canceled."),
+                    isError: false, isRecording: false, actionId: targetActionId);
                 RefreshShortcutsPage();
                 return;
             }
@@ -4237,11 +4271,11 @@ public sealed partial class MainWindow : Window
                         "请至少按住一个修饰键（Ctrl / Alt / Shift / Win）并搭配普通按键。",
                         "Please hold at least one modifier key (Ctrl / Alt / Shift / Win) with a regular key."),
                     isError: true,
-                    isRecording: false);
+                    isRecording: true,
+                    actionId: targetActionId);
                 return;
             }
 
-            string targetActionId = _recordingShortcutActionId!;
             _recordingShortcutActionId = null;
             string attemptedLabel = Preferences.FormatHotkey(mods, vk);
             bool updated = _controller.TryChangeShortcut(targetActionId, mods, vk, out var err);
@@ -4251,11 +4285,13 @@ public sealed partial class MainWindow : Window
                 SetShortcutsFeedback(
                     I18n.Format("已将「{0}」快捷键更新为 {1}。", "Updated '{0}' shortcut to {1}.", def?.DisplayTitle ?? targetActionId, attemptedLabel),
                     isError: false,
-                    isRecording: false);
+                    isRecording: false,
+                    actionId: targetActionId);
             }
             else
             {
-                SetShortcutsFeedback(err ?? I18n.S("无法更新快捷键。", "Unable to update shortcut."), isError: true, isRecording: false);
+                SetShortcutsFeedback(err ?? I18n.S("无法更新快捷键。", "Unable to update shortcut."),
+                    isError: true, isRecording: false, actionId: targetActionId);
             }
             RefreshShortcutsPage();
             return;
@@ -4321,7 +4357,7 @@ public sealed partial class MainWindow : Window
         if (_activePageIndex != index && _recordingShortcutActionId != null)
         {
             _recordingShortcutActionId = null;
-            if (_shortcutsFeedbackBanner != null) _shortcutsFeedbackBanner.IsVisible = false;
+            ClearShortcutsFeedback();
         }
 
         _activePageIndex = index;
@@ -4566,7 +4602,8 @@ public sealed partial class MainWindow : Window
         var cancelBtn = UiControls.ActionButton(I18n.S("取消", "Cancel"));
         cancelBtn.Click += (_, _) => dlg.Close(false);
 
-        var confirmBtn = UiControls.ActionButton(I18n.S("回收站", "Trash"), UiIcons.Trash, primary: true, danger: true);
+        var confirmBtn = UiControls.ActionButton(
+            I18n.S("移到回收站", "Move to Trash", "移到資源回收筒", "ごみ箱に移動"), UiIcons.Trash, primary: true, danger: true);
         confirmBtn.Click += (_, _) => dlg.Close(true);
 
         var footer = new StackPanel

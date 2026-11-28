@@ -112,12 +112,24 @@ public sealed class UiHeadlessRenderTests
 
         mainWin.SwitchPage(1);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(OperatingSystem.IsWindows(), mainWin.GetVisualDescendants().OfType<TextBlock>()
-            .Any(text => text.IsEffectivelyVisible && text.Text == "保管库极速模式"));
+        Assert.DoesNotContain(mainWin.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.IsEffectivelyVisible && text.Text == "保管库极速模式");
         Button ButtonWithLabel(Window window, string label) => Assert.Single(window.GetVisualDescendants()
             .OfType<Button>(), button => button.IsEffectivelyVisible &&
                 button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == label));
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        Assert.True(ButtonWithLabel(mainWin, "获取可下载版本").IsEnabled);
+        mainWin.SwitchPage(2);
+        Dispatcher.UIThread.RunJobs();
+        var shortcut = ButtonWithLabel(mainWin, controller.Preferences.GetShortcutLabel(ShortcutIds.QuickCopyPassword));
+        Click(shortcut);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(shortcut.GetVisualAncestors().OfType<Border>(),
+            border => border.Child is StackPanel row && row.Children.OfType<TextBlock>()
+                .Any(text => text.IsEffectivelyVisible && text.Text?.Contains("Esc 取消", StringComparison.Ordinal) == true));
+        mainWin.SwitchPage(1);
+        Dispatcher.UIThread.RunJobs();
 
         Click(ButtonWithLabel(mainWin, "前往加速设置"));
         Dispatcher.UIThread.RunJobs();
@@ -228,6 +240,12 @@ public sealed class UiHeadlessRenderTests
         Dispatcher.UIThread.RunJobs();
         var ruleFrame = ruleDlg.CaptureRenderedFrame();
         Assert.NotNull(ruleFrame);
+        var advanced = Assert.Single(ruleDlg.GetVisualDescendants().OfType<Expander>());
+        Assert.False(advanced.IsExpanded);
+        advanced.IsExpanded = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains(advanced.GetVisualDescendants().OfType<TextBox>(),
+            box => box.IsEffectivelyVisible && box.Text?.StartsWith("wardtype://", StringComparison.Ordinal) == true);
         if (!string.IsNullOrEmpty(previewDir))
         {
             ruleFrame!.Save(Path.Combine(previewDir, "preview-rule-editor.png"));
@@ -243,6 +261,23 @@ public sealed class UiHeadlessRenderTests
             Context = sampleCtx
         });
         quickWin.Show();
+        Dispatcher.UIThread.RunJobs();
+        var presets = Assert.Single(quickWin.GetVisualDescendants().OfType<ComboBox>(),
+            combo => combo.IsEffectivelyVisible && combo.Items.Count == 6);
+        presets.SelectedIndex = 1;
+        Assert.True(ButtonWithLabel(quickWin, "填充并登录 ↵").IsEnabled);
+        presets.SelectedIndex = 4;
+        Assert.True(ButtonWithLabel(quickWin, "只填验证码 ↵").IsEnabled);
+        presets.SelectedIndex = 0;
+        var more = ButtonWithLabel(quickWin, "更多");
+        var menu = Assert.IsType<Flyout>(more.Flyout);
+        var menuContents = Assert.IsType<StackPanel>(menu.Content);
+        Assert.Contains(menuContents.Children.OfType<CheckBox>(),
+            check => Equals(check.Content, "记住此条目（仅本机）"));
+        menu.ShowAt(more);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(menu.IsOpen);
+        menu.Hide();
         Dispatcher.UIThread.RunJobs();
         var quickFrame = quickWin.CaptureRenderedFrame();
         Assert.NotNull(quickFrame);
@@ -351,6 +386,19 @@ public sealed class UiHeadlessRenderTests
         Assert.NotNull(genFrame);
         if (!string.IsNullOrEmpty(previewDir))
             genFrame!.Save(Path.Combine(previewDir, "preview-generator-dark.png"));
+        var resultBox = Assert.Single(genDlg.GetVisualDescendants().OfType<TextBox>(), box => box.IsReadOnly);
+        var displayedPassword = resultBox.Text;
+        Assert.False(string.IsNullOrEmpty(displayedPassword));
+        Click(ButtonWithLabel(genDlg, "安全复制"));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(displayedPassword, resultBox.Text);
+        var generatorClipboard = Assert.IsAssignableFrom<Avalonia.Input.Platform.IClipboard>(genDlg.Clipboard);
+        string? copiedPassword = OperatingSystem.IsWindows()
+            ? Assert.IsType<string>(Assert.IsAssignableFrom<IDataObject>(
+                await generatorClipboard.GetDataAsync(DataFormats.Text)).Get(DataFormats.Text))
+            : await generatorClipboard.GetTextAsync();
+        Assert.Equal(displayedPassword, copiedPassword);
+        await generatorClipboard.ClearAsync();
         genDlg.Close();
 
         string diag = controller.BuildRedactedDiagnosticReport();
