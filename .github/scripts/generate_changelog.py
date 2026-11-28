@@ -346,7 +346,10 @@ def generate_ai_release_notes(
             _warn(f"Successfully generated release notes with {model_name}.")
             return notes, model_name
         except Exception as exc:  # noqa: BLE001 — intentionally catch SDK, HTTP, 429, timeout & validation errors
-            detail = f"{model_name}: {type(exc).__name__}: {exc}"
+            message = str(exc)
+            if api_key:
+                message = message.replace(api_key, "***")
+            detail = f"{model_name}: {type(exc).__name__}: {message}"
             errors.append(detail)
             if index + 1 < len(models):
                 _warn(f"{detail}; falling back to next model...")
@@ -390,7 +393,7 @@ def build_release_notes(
         _warn("No commits found in range; using default maintenance note.")
         return build_conventional_release_notes(commit_records)
 
-    resolved_key = (api_key or "").strip()
+    resolved_key = (api_key or "").strip().removeprefix("\ufeff").strip()
     if use_ai and resolved_key:
         try:
             notes, _ = generate_ai_release_notes(

@@ -74,7 +74,7 @@ class GenerateChangelogTests(unittest.TestCase):
 
         notes = gc.build_release_notes(
             "v1.4.0",
-            api_key="test-key",
+            api_key="\ufefftest-key\n",
             commits=SAMPLE_COMMITS,
             model_invoker=fake_invoker,
         )
@@ -158,9 +158,9 @@ class GenerateChangelogTests(unittest.TestCase):
 
     def test_require_ai_raises_when_all_models_fail(self) -> None:
         def fake_invoker(model: str, prompt: str, api_key: str, timeout: float) -> str:
-            raise RuntimeError("503 unavailable")
+            raise RuntimeError(f"503 unavailable for key {api_key}")
 
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(RuntimeError, r"503 unavailable for key \*\*\*") as error:
             gc.build_release_notes(
                 "v1.4.0",
                 api_key="test-key",
@@ -168,6 +168,7 @@ class GenerateChangelogTests(unittest.TestCase):
                 require_ai=True,
                 model_invoker=fake_invoker,
             )
+        self.assertNotIn("test-key", str(error.exception))
 
     def test_falls_back_to_conventional_commits_when_key_missing(self) -> None:
         invoked = False
