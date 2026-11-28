@@ -408,7 +408,7 @@ def build_release_notes(
             _warn(f"Falling back to Conventional Commits changelog ({exc}).")
     elif use_ai:
         if require_ai:
-            raise RuntimeError("Gemini API key is not configured (set GEMINI_API_KEY or GEMINI_API_TOKEN).")
+            raise RuntimeError("Gemini API key is not configured (set GEMINI_API_KEY).")
         _warn("Gemini API key not configured; using Conventional Commits changelog.")
 
     return build_conventional_release_notes(commit_records)
@@ -429,8 +429,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--output", help="Output Markdown file path (prints to stdout if omitted)")
     parser.add_argument(
         "--gemini-api-key",
-        default=os.environ.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_TOKEN") or "",
-        help="Gemini Developer API key (defaults to GEMINI_API_KEY / GEMINI_API_TOKEN)",
+        default=os.environ.get("GEMINI_API_KEY", ""),
+        help="Gemini Developer API key (defaults to GEMINI_API_KEY)",
     )
     parser.add_argument(
         "--models",

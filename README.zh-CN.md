@@ -249,8 +249,8 @@ dotnet run --project src/WardType.Pro/Issuer -- issue /path/to/private.pem <WTM1
 | `WARDTYPE_UPDATE_REPOSITORY` | WardType 的 GitHub 仓库，例如 `your-org/wardtype-releases`。标签发行必填。 |
 | `WARDTYPE_PRO_PUBLIC_KEY` | 发卡端生成的 Base64 P-256 公钥。标签发行必填。 |
 | `WARDTYPE_PRO_REQUEST_URL` | 获取激活码的 HTTPS 页面，可选。应用也会用同一站点的 `/locales` 页面提供语言包下载。留空时隐藏两个链接。 |
-| `WARDTYPE_GEMINI_MODELS` | 可选，逗号分隔的 Gemini 更新日志模型降级顺序，默认 `gemini-4-hydrogen,gemini-3.8-flash`。 |
-| `GEMINI_API_KEY` *（Environment secret）* | 可选 Google AI Studio API Key，用于生成中英双语更新日志（按 `WARDTYPE_GEMINI_MODELS` 依次降级，未配置或不可用时无缝回退至 Conventional Commits 分类日志）。 |
+| `GEMINI_CHANGELOG_MODELS` | 可选，逗号分隔的 Gemini 更新日志模型降级顺序，默认 `gemini-4-hydrogen,gemini-3.8-flash`。 |
+| `GEMINI_API_KEY` *（Environment secret）* | 可选 Google AI Studio API Key，用于生成中英双语更新日志。标签发行依次尝试 `GEMINI_CHANGELOG_MODELS`，Gemini 不可用时回退到 Conventional Commits 分类日志。 |
 
 `WARDTYPE_UPDATE_REPOSITORY` 接受 `owner/repo` 或完整的 HTTPS GitHub 仓库地址。流水线会验证公钥，从标签提取固定的 UTC 发布日期，并发布为 `wardtype-release-date.txt`，供更新器判断 Pro 更新资格。如需在不重新打包的情况下刷新已发布版本的更新日志，可手动运行 **Regenerate Release Notes** 工作流。本地打包可使用同名 MSBuild 属性或环境变量 `WardTypeUpdateRepository` 和 `WardTypeProRequestUrl`。缺少更新仓库配置的构建会在「关于与更新」显示配置提示。Bitwarden CLI OSS 固定从官方 `bitwarden/clients` 仓库下载。
 

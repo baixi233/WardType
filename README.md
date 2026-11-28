@@ -249,8 +249,8 @@ Configure the following under **Settings → Environments → release → Enviro
 | `WARDTYPE_UPDATE_REPOSITORY` | WardType GitHub repository, for example `your-org/wardtype-releases`. Required for tag releases. |
 | `WARDTYPE_PRO_PUBLIC_KEY` | Base64 P-256 public key from the issuer. Required for tag releases. |
 | `WARDTYPE_PRO_REQUEST_URL` | Optional HTTPS activation request page. The app also uses the same site's `/locales` page for language pack downloads. Leaving it blank hides both links. |
-| `WARDTYPE_GEMINI_MODELS` | Optional comma-separated Gemini model fallback order for release notes. Defaults to `gemini-4-hydrogen,gemini-3.8-flash`. |
-| `GEMINI_API_KEY` *(Environment secret)* | Optional Google AI Studio API key for bilingual (English + Simplified Chinese) release notes (falls back across `WARDTYPE_GEMINI_MODELS`, then Conventional Commits when unset or unavailable). |
+| `GEMINI_CHANGELOG_MODELS` | Optional comma-separated Gemini model fallback order for release notes. Defaults to `gemini-4-hydrogen,gemini-3.8-flash`. |
+| `GEMINI_API_KEY` *(Environment secret)* | Optional Google AI Studio API key for bilingual release notes. Tag releases try `GEMINI_CHANGELOG_MODELS`, then fall back to Conventional Commits when Gemini is unavailable. |
 
 `WARDTYPE_UPDATE_REPOSITORY` accepts `owner/repo` or the full HTTPS GitHub repository URL. The workflow validates the public key, derives the UTC release date from the tag, and publishes it in `wardtype-release-date.txt` for the updater's Pro entitlement check. To rewrite notes for an existing release without rebuilding, run the manual **Regenerate Release Notes** workflow. For local builds, use the MSBuild properties or environment variables `WardTypeUpdateRepository` and `WardTypeProRequestUrl`. Builds without an update repository display a configuration message in **About & Updates**. Bitwarden CLI OSS downloads always use the official `bitwarden/clients` repository.
 

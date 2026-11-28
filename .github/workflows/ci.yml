@@ -275,7 +275,7 @@ jobs:
 
       - name: Install Gemini SDK for bilingual changelog
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_API_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         shell: bash
         run: |
           if [[ -n "$GEMINI_API_KEY" ]]; then
@@ -287,8 +287,8 @@ jobs:
       - name: Generate Bilingual Release Notes (Gemini with Fallback)
         shell: bash
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_API_TOKEN }}
-          GEMINI_CHANGELOG_MODELS: ${{ vars.WARDTYPE_GEMINI_MODELS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_CHANGELOG_MODELS: ${{ vars.GEMINI_CHANGELOG_MODELS }}
         run: |
           if [[ -f .github/scripts/generate_changelog.py ]]; then
             python3 .github/scripts/generate_changelog.py \

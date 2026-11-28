@@ -14,7 +14,7 @@ on:
         default: ""
         type: string
       models:
-        description: "Optional comma-separated Gemini models (defaults to WARDTYPE_GEMINI_MODELS or gemini-4-hydrogen,gemini-3.8-flash)"
+        description: "Optional comma-separated Gemini models (defaults to GEMINI_CHANGELOG_MODELS or gemini-4-hydrogen,gemini-3.8-flash)"
         required: false
         default: ""
         type: string
@@ -61,7 +61,7 @@ jobs:
 
       - name: Install Gemini SDK
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_API_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         shell: bash
         run: |
           if [[ -n "$GEMINI_API_KEY" ]]; then
@@ -76,8 +76,8 @@ jobs:
           TAG: ${{ inputs.tag }}
           BASE_REF: ${{ inputs.base_ref }}
           ALLOW_FALLBACK: ${{ inputs.allow_fallback }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_API_TOKEN }}
-          GEMINI_CHANGELOG_MODELS: ${{ inputs.models || vars.WARDTYPE_GEMINI_MODELS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_CHANGELOG_MODELS: ${{ inputs.models || vars.GEMINI_CHANGELOG_MODELS }}
         run: |
           set -euo pipefail
           args=(
