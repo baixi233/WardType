@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -9,6 +10,9 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using System.Runtime.InteropServices;
+using WardType.Core.AutoType;
+using WardType.Core.Configuration;
+using WardType.Core.Localization;
 
 namespace WardType.App.UI;
 
@@ -303,6 +307,32 @@ public static class UiIcons
 
 public static class UiControls
 {
+    private sealed record FillPresetChoice(FillPreset Preset, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    internal static ComboBox CreateFillPresetCombo(Preferences? shortcutSource = null)
+    {
+        string WithShortcut(string label, string shortcutId) => shortcutSource == null
+            ? label
+            : $"{label} ({shortcutSource.GetShortcutLabel(shortcutId)})";
+
+        return new ComboBox
+        {
+            ItemsSource = new FillPresetChoice[]
+            {
+                new(FillPreset.SmartSequence, I18n.S("智能填充（按匹配规则）", "Smart Fill (Matched Rule)", "智慧填寫（依比對規則）", "スマート入力（一致したルール）")),
+                new(FillPreset.FillAndSubmit, I18n.S("填充并登录（附 Enter）", "Fill & Submit (Enter)", "填寫並登入（附 Enter）", "入力して送信（Enter）")),
+                new(FillPreset.UsernameOnly, WithShortcut(I18n.S("只填用户名", "Username Only", "只填使用者名稱", "ユーザー名のみ"), ShortcutIds.QuickTypeUsername)),
+                new(FillPreset.PasswordOnly, WithShortcut(I18n.S("只填密码", "Password Only", "只填密碼", "パスワードのみ"), ShortcutIds.QuickTypePassword)),
+                new(FillPreset.TotpOnly, WithShortcut(I18n.S("只填验证码", "TOTP Only", "只填驗證碼", "認証コードのみ"), ShortcutIds.QuickTypeTotp)),
+                new(FillPreset.StandardSequence, I18n.S("基础填充（用户 → 密码）", "Standard Fill (User → Pass)", "基本填寫（使用者 → 密碼）", "標準入力（ユーザー名 → パスワード）"))
+            },
+            SelectedValueBinding = new Binding(nameof(FillPresetChoice.Preset))
+        };
+    }
+
     /// <summary>
     /// Binds an official Semi.Avalonia <see cref="ControlTheme"/> resource key dynamically so it responds to Light/Dark switches.
     /// </summary>

@@ -384,6 +384,7 @@ public sealed class CandidateRankerAndSecurityTests
             GitHubMirror = "https://proxy.example.com/",
             DefaultAutoTypeSequence = "{USERNAME}{ENTER}{DELAY 300}{PASSWORD}{ENTER}",
             HideQuickAccessOnBlur = false,
+            DefaultFillPreset = FillPreset.FillAndSubmit,
             AutoSubmitEnter = true,
             AutoCheckUpdates = false,
             Delay = 250
@@ -399,6 +400,7 @@ public sealed class CandidateRankerAndSecurityTests
         Assert.Equal(string.Empty, p.GitHubMirror);
         Assert.Equal(AutoTypeSequence.DefaultSequence, p.DefaultAutoTypeSequence);
         Assert.True(p.HideQuickAccessOnBlur);
+        Assert.Equal(FillPreset.SmartSequence, p.EffectiveDefaultFillPreset);
         Assert.False(p.AutoSubmitEnter);
         Assert.True(p.AutoCheckUpdates);
         Assert.Equal(120, p.Delay);
@@ -408,6 +410,28 @@ public sealed class CandidateRankerAndSecurityTests
         p.ResetToDefaults(clearCliPath: true);
         Assert.Null(p.Cli);
         Assert.False(p.AlwaysRunAsAdmin);
+    }
+
+    [Theory]
+    [InlineData("""{"AutoSubmitEnter":true}""", FillPreset.FillAndSubmit)]
+    [InlineData("""{"AutoSubmitEnter":false}""", FillPreset.SmartSequence)]
+    [InlineData("""{"DefaultFillPreset":99,"AutoSubmitEnter":true}""", FillPreset.SmartSequence)]
+    public void Preferences_Loads_And_Persists_Default_Fill_Mode(string json, FillPreset expected)
+    {
+        var directory = Directory.CreateTempSubdirectory("vt-fill-preset-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "settings.json");
+            File.WriteAllText(path, json);
+            var preferences = WardType.Core.Configuration.Preferences.Load(path);
+            Assert.Equal(expected, preferences.EffectiveDefaultFillPreset);
+            preferences.DefaultFillPreset = FillPreset.TotpOnly;
+            preferences.Save(path);
+            var reloaded = WardType.Core.Configuration.Preferences.Load(path);
+            Assert.Equal(FillPreset.TotpOnly, reloaded.EffectiveDefaultFillPreset);
+            Assert.False(reloaded.AutoSubmitEnter);
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     [Fact]

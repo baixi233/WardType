@@ -661,6 +661,22 @@ public sealed class AppController : IDisposable
         await CheckForAppUpdatesAsync(silent: true);
     }
 
+    internal void SaveDefaultFillPreset(FillPreset preset)
+    {
+        var previous = Preferences.EffectiveDefaultFillPreset;
+        Preferences.DefaultFillPreset = preset;
+        try
+        {
+            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
+        }
+        catch
+        {
+            Preferences.DefaultFillPreset = previous;
+            Preferences.AutoSubmitEnter = previous == FillPreset.FillAndSubmit;
+            throw;
+        }
+    }
+
     public string BuildRedactedDiagnosticReport()
     {
         var asmVer = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0";
@@ -679,7 +695,7 @@ public sealed class AppController : IDisposable
         sb.AppendLine($"Accounts: total={_accounts.Count}, signedIn={SignedInAccountCount}, unlocked={UnlockedAccountCount}, entries={Entries.Count}, folders={Folders.Count}");
         sb.AppendLine($"CustomMirrorConfigured: {!string.IsNullOrEmpty(Preferences.GitHubMirror)}");
         sb.AppendLine($"AutoLockMinutes: {Preferences.AutoLockMinutes}, AutoSyncMinutes: {Preferences.AutoSyncMinutes}, ClipboardClearSeconds: {Preferences.ClipboardClearSeconds}");
-        sb.AppendLine($"TabDelayMs: {Preferences.Delay}, CharIntervalMs: {Preferences.KeyPressIntervalMs}, AutoSubmit: {Preferences.AutoSubmitEnter}, CopyTotpAfterFill: {Preferences.CopyTotpAfterAutofill}");
+        sb.AppendLine($"TabDelayMs: {Preferences.Delay}, CharIntervalMs: {Preferences.KeyPressIntervalMs}, DefaultFillMode: {Preferences.EffectiveDefaultFillPreset}, CopyTotpAfterFill: {Preferences.CopyTotpAfterAutofill}");
         sb.AppendLine($"Hotkey: {Preferences.HotkeyLabel} (registered={_hotkeyAvailable})");
         sb.AppendLine($"QuickUnlock: pin={QuickUnlock.HasPinConfigured} (accounts={QuickUnlock.EnrolledAccountCount}), savedCreds={_accounts.Count(a => a.SavedCredentials.HasSavedCredentials)}");
         return sb.ToString();
@@ -1683,7 +1699,7 @@ public sealed class AppController : IDisposable
             var steps = await AutoTypeSequence.CompileAsync(
                 preset,
                 ruleSequence,
-                Preferences.AutoSubmitEnter,
+                autoSubmitByDefault: false,
                 new ResolvedCredentials(
                     username,
                     password,

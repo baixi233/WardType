@@ -720,7 +720,11 @@ public sealed class MultiAccountVaultTests
             {
                 new() { Id = "item", Name = "Test", Username = "demo" }
             });
-            var preferences = new Preferences { DefaultAutoTypeSequence = "{PASSWORD}" };
+            var preferences = new Preferences
+            {
+                DefaultAutoTypeSequence = "{PASSWORD}",
+                DefaultFillPreset = FillPreset.FillAndSubmit
+            };
             var injector = new DummyAutoTypeInjector();
             using var controller = new AppController(CreateTestPlatform(injector), vault, preferences,
                 customVaultFactory: null, customDataDirectory: directory.FullName, edition: new AppEdition());

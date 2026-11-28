@@ -10,6 +10,7 @@ using WardType.App.Platform;
 using WardType.App.Services;
 using WardType.App.UI;
 using WardType.App.Views;
+using WardType.Core.AutoType;
 using WardType.Core.Configuration;
 using WardType.Core.Models;
 using WardType.Core.Platform;
@@ -73,7 +74,8 @@ public sealed class UiHeadlessRenderTests
     [AvaloniaFact]
     public async Task MainWindow_RuleEditor_And_QuickAccess_Render_Cleanly_Without_Errors()
     {
-        string tempSettings = Path.Combine(Path.GetTempPath(), "vt-ui-prefs-" + Guid.NewGuid().ToString("N") + ".json");
+        var dataDirectory = Directory.CreateTempSubdirectory("vt-ui-prefs-");
+        string tempSettings = Path.Combine(dataDirectory.FullName, "settings.json");
         var prefs = Preferences.Load(tempSettings);
         Assert.True(prefs.HideQuickAccessOnBlur);
         prefs.HideQuickAccessOnBlur = false;
@@ -89,7 +91,8 @@ public sealed class UiHeadlessRenderTests
         using var controller = new AppController(
             PlatformServices.CreateDefault(),
             fakeVault,
-            prefs);
+            prefs,
+            customDataDirectory: dataDirectory.FullName);
 
         await controller.UnlockWithMasterPasswordAsync("demo");
 
@@ -137,6 +140,12 @@ public sealed class UiHeadlessRenderTests
             text => text.IsEffectivelyVisible && text.Text == "网络与维护");
         Assert.DoesNotContain(mainWin.GetVisualDescendants().OfType<TextBlock>(),
             text => text.IsEffectivelyVisible && text.Text == "保管库极速模式");
+
+        var defaultFillMode = Assert.Single(mainWin.GetVisualDescendants().OfType<ComboBox>(),
+            combo => combo.IsEffectivelyVisible && combo.SelectedValue is FillPreset);
+        Assert.Equal(FillPreset.SmartSequence, defaultFillMode.SelectedValue);
+        defaultFillMode.SelectedValue = FillPreset.PasswordOnly;
+        Assert.Equal(FillPreset.PasswordOnly, Preferences.Load(tempSettings).EffectiveDefaultFillPreset);
 
         var addAccount = ButtonWithLabel(mainWin, "添加并行账号…");
         Click(addAccount);
@@ -264,6 +273,8 @@ public sealed class UiHeadlessRenderTests
         Dispatcher.UIThread.RunJobs();
         var presets = Assert.Single(quickWin.GetVisualDescendants().OfType<ComboBox>(),
             combo => combo.IsEffectivelyVisible && combo.Items.Count == 6);
+        Assert.Equal(FillPreset.PasswordOnly, presets.SelectedValue);
+        Assert.True(ButtonWithLabel(quickWin, "只填密码 ↵").IsEnabled);
         presets.SelectedIndex = 1;
         Assert.True(ButtonWithLabel(quickWin, "填充并登录 ↵").IsEnabled);
         presets.SelectedIndex = 4;
@@ -287,6 +298,8 @@ public sealed class UiHeadlessRenderTests
             quickFrame.Save(Path.Combine(previewDir, "zh", "quick-access.png"));
         }
         quickWin.Close();
+        Assert.Equal(FillPreset.PasswordOnly, prefs.EffectiveDefaultFillPreset);
+        Assert.Equal(FillPreset.PasswordOnly, Preferences.Load(tempSettings).EffectiveDefaultFillPreset);
 
         // Render pure English (en-US) screenshot suite for English README.md
         if (!string.IsNullOrEmpty(previewDir))
@@ -408,7 +421,7 @@ public sealed class UiHeadlessRenderTests
         UiPalette.ApplyTheme("light");
 
         mainWin.RequestRealExit();
-        if (File.Exists(tempSettings)) File.Delete(tempSettings);
+        dataDirectory.Delete(recursive: true);
     }
 
     private sealed class InMemoryVault : IVault

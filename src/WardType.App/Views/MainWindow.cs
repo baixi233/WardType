@@ -165,7 +165,7 @@ public sealed partial class MainWindow : Window
     private TextBox _defaultSequenceBox = null!;
     private ToggleSwitch _autoStartCheck = null!;
     private ToggleSwitch _hideQuickAccessOnBlurCheck = null!;
-    private ToggleSwitch _autoSubmitCheck = null!;
+    private ComboBox _defaultFillPresetCombo = null!;
     private ToggleSwitch _copyTotpAfterFillCheck = null!;
     private ToggleSwitch _privateCliPipeCheck = null!;
     private TextBox _mirrorUrlBox = null!;
@@ -3275,15 +3275,29 @@ public sealed partial class MainWindow : Window
                 ? I18n.S("已开启：快捷填充面板失焦时自动隐藏。", "Enabled: Quick Access auto-hides when unfocused.")
                 : I18n.S("已关闭：快捷填充面板失焦后保持显示（按 Esc 关闭）。", "Disabled: Quick Access stays visible until dismissed with Esc."));
         };
-        _autoSubmitCheck = new ToggleSwitch();
-        _autoSubmitCheck.IsCheckedChanged += (_, _) =>
+        _defaultFillPresetCombo = UiControls.CreateFillPresetCombo();
+        _defaultFillPresetCombo.Height = 36;
+        _defaultFillPresetCombo.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _defaultFillPresetCombo.SelectionChanged += (_, _) =>
         {
-            if (_suppressThemeSelectionEvent) return;
-            _controller.Preferences.AutoSubmitEnter = _autoSubmitCheck.IsChecked == true;
-            _controller.Preferences.Save();
-            ShowTransientFooterNotice(_controller.Preferences.AutoSubmitEnter
-                ? I18n.S("已开启：填充密码后自动发送 Enter 提交登录。", "Enabled: Auto-submit with Enter after typing password.")
-                : I18n.S("已关闭：填充密码后不再自动发送 Enter。", "Disabled: Do not press Enter automatically after typing password."));
+            if (_suppressThemeSelectionEvent || _defaultFillPresetCombo.SelectedValue is not FillPreset preset) return;
+            var previous = _controller.Preferences.EffectiveDefaultFillPreset;
+            if (preset == previous) return;
+
+            try
+            {
+                _controller.SaveDefaultFillPreset(preset);
+                ShowTransientFooterNotice(I18n.S("已保存默认填充模式。", "Default fill mode saved.", "已儲存預設填寫模式。", "既定の入力モードを保存しました。"));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _defaultFillPresetCombo.SelectedValue = previous;
+                ShowTransientFooterNotice(I18n.S("无法保存默认填充模式，请检查数据目录的写入权限。",
+                    "Could not save the default fill mode. Check that the data folder is writable.",
+                    "無法儲存預設填寫模式，請檢查資料目錄的寫入權限。",
+                    "既定の入力モードを保存できませんでした。データフォルダーへの書き込み権限を確認してください。"),
+                    isError: true);
+            }
         };
         _copyTotpAfterFillCheck = new ToggleSwitch();
         _copyTotpAfterFillCheck.IsCheckedChanged += (_, _) =>
@@ -3529,14 +3543,29 @@ public sealed partial class MainWindow : Window
         };
         var behaviorCard = BuildSectionCard(
                 I18n.S("自动填充", "Auto-Type", "自動填寫", "自動入力"),
+                new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        UiControls.SectionLabel(I18n.S("默认填充模式", "Default Fill Mode", "預設填寫模式", "既定の入力モード")),
+                        _defaultFillPresetCombo,
+                        new TextBlock
+                        {
+                            Text = I18n.S("每次打开快捷填充面板时使用。面板里切换的模式仅在本次打开时有效。",
+                                "Used each time Quick Access opens. Switching modes in the panel applies only until it closes.",
+                                "每次開啟快捷填寫面板時使用。面板內切換的模式僅在本次開啟時有效。",
+                                "クイックアクセスを開くたびに使用します。パネル内での切り替えは閉じるまで有効です。"),
+                            FontSize = 12,
+                            TextWrapping = TextWrapping.Wrap,
+                            Foreground = UiPalette.InkMuted
+                        }
+                    }
+                },
                 UiControls.SettingToggleRow(
                     I18n.S("快捷填充面板失焦时自动隐藏", "Auto-Hide Quick Access on Blur"),
                     I18n.S("点击面板外部或切换到其他窗口时自动关闭悬浮填充面板", "Automatically dismiss the floating Quick Access panel when clicking outside or switching windows"),
                     _hideQuickAccessOnBlurCheck),
-                UiControls.SettingToggleRow(
-                    I18n.S("填充密码后自动发送 Enter 提交登录", "Auto-Submit with Enter"),
-                    I18n.S("默认在自动输入密码完毕后紧接按下回车键", "Automatically press Enter after typing password by default"),
-                    _autoSubmitCheck),
                 UiControls.SettingToggleRow(
                     I18n.S("自动填充后复制验证码 · Pro", "Copy TOTP After Autofill · Pro", "自動填寫後複製驗證碼 · Pro", "自動入力後に TOTP をコピー · Pro"),
                     I18n.S("若登录条目包含两步验证，填充后自动安全复制动态码", "Automatically copy live TOTP code to clipboard for 2FA entries"),
@@ -3679,7 +3708,7 @@ public sealed partial class MainWindow : Window
             };
             _autoStartCheck.IsChecked = StartupAndElevationService.IsAutoStartEnabled();
             _hideQuickAccessOnBlurCheck.IsChecked = p.HideQuickAccessOnBlur;
-            _autoSubmitCheck.IsChecked = p.AutoSubmitEnter;
+            _defaultFillPresetCombo.SelectedValue = p.EffectiveDefaultFillPreset;
             _copyTotpAfterFillCheck.IsEnabled = _controller.IsProActive;
             _copyTotpAfterFillCheck.IsChecked = _controller.IsProActive && p.CopyTotpAfterAutofill;
             _privateCliPipeCheck.IsChecked = p.UsePrivateCliPipe;

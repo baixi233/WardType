@@ -362,21 +362,13 @@ public sealed class QuickAccessWindow : Window
 
         var prefs = controller.Preferences;
         string fillSubmitKey = prefs.GetShortcutLabel(ShortcutIds.QuickFillSubmit);
-        string userKey = prefs.GetShortcutLabel(ShortcutIds.QuickTypeUsername);
-        string passKey = prefs.GetShortcutLabel(ShortcutIds.QuickTypePassword);
-        string totpKey = prefs.GetShortcutLabel(ShortcutIds.QuickTypeTotp);
         string copyKey = prefs.GetShortcutLabel(ShortcutIds.QuickCopyPassword);
         string bindKey = prefs.GetShortcutLabel(ShortcutIds.QuickBindRule);
 
-        _presetCombo = new ComboBox { Width = 192, Height = 34 };
-        _presetCombo.Items.Add(I18n.S("智能填充（用户 → 密码）", "Smart Fill (User → Pass)"));
-        _presetCombo.Items.Add(I18n.S("填充并登录（附 Enter）", "Fill & Submit (Enter)"));
-        _presetCombo.Items.Add(I18n.Format("只填用户名 ({0})", "Username Only ({0})", userKey));
-        _presetCombo.Items.Add(I18n.Format("只填密码 ({0})", "Password Only ({0})", passKey));
-        _presetCombo.Items.Add(I18n.Format("只填验证码 ({0})", "TOTP Only ({0})", totpKey));
-        _presetCombo.Items.Add(I18n.S("基础填充（用户 → 密码）", "Standard Fill (User → Pass)",
-            "基本填寫（使用者 → 密碼）", "標準入力（ユーザー名 → パスワード）"));
-        _presetCombo.SelectedIndex = prefs.AutoSubmitEnter ? 1 : 0;
+        _presetCombo = UiControls.CreateFillPresetCombo(prefs);
+        _presetCombo.Width = 192;
+        _presetCombo.Height = 34;
+        _presetCombo.SelectedValue = prefs.EffectiveDefaultFillPreset;
 
         _rememberLocalCheck = new CheckBox
         {
@@ -931,7 +923,9 @@ public sealed class QuickAccessWindow : Window
         }
     }
 
-    private FillPreset SelectedFillPreset => (FillPreset)Math.Max(_presetCombo.SelectedIndex, 0);
+    private FillPreset SelectedFillPreset => _presetCombo.SelectedValue is FillPreset preset
+        ? preset
+        : _controller.Preferences.EffectiveDefaultFillPreset;
 
     private static string FillActionLabel(FillPreset preset) => preset switch
     {

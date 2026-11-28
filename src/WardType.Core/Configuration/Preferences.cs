@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using WardType.Core.AutoType;
 
 namespace WardType.Core.Configuration;
 
@@ -101,7 +102,18 @@ public sealed class Preferences
     public int KeyPressIntervalMs { get; set; } = 4;
     public string DefaultAutoTypeSequence { get; set; } = AutoType.AutoTypeSequence.DefaultSequence;
     public bool HideQuickAccessOnBlur { get; set; } = true;
+    public FillPreset? DefaultFillPreset { get; set; }
+    // Retained for settings written or read by older builds.
     public bool AutoSubmitEnter { get; set; } = false;
+
+    [JsonIgnore]
+    public FillPreset EffectiveDefaultFillPreset => DefaultFillPreset switch
+    {
+        null when AutoSubmitEnter => FillPreset.FillAndSubmit,
+        FillPreset preset when Enum.IsDefined(preset) => preset,
+        _ => FillPreset.SmartSequence
+    };
+
     public bool CopyTotpAfterAutofill { get; set; } = false;
     public int AutoLockMinutes { get; set; } = 15;
     public int AutoSyncMinutes { get; set; } = 15;
@@ -391,6 +403,8 @@ public sealed class Preferences
             Server = Accounts[0].Server;
 
         GitHubMirror ??= string.Empty;
+        DefaultFillPreset = EffectiveDefaultFillPreset;
+        AutoSubmitEnter = DefaultFillPreset == FillPreset.FillAndSubmit;
         Delay = Math.Clamp(Delay, 50, 3000);
         KeyPressIntervalMs = Math.Clamp(KeyPressIntervalMs, 0, 50);
         AutoLockMinutes = Math.Clamp(AutoLockMinutes, 0, 240);
@@ -509,6 +523,7 @@ public sealed class Preferences
         KeyPressIntervalMs = 4;
         DefaultAutoTypeSequence = AutoType.AutoTypeSequence.DefaultSequence;
         HideQuickAccessOnBlur = true;
+        DefaultFillPreset = FillPreset.SmartSequence;
         AutoSubmitEnter = false;
         CopyTotpAfterAutofill = false;
         AutoLockMinutes = 15;
