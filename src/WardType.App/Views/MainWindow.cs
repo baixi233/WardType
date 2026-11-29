@@ -6,6 +6,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using WardType.App.Platform.Windows;
@@ -33,6 +34,7 @@ public sealed partial class MainWindow : Window
     private readonly AppController _controller;
     private readonly DispatcherTimer _totpTimer;
     private QuickAccessWindow? _activeQuickAccess;
+    private AutoTypeToastWindow? _autoTypeToast;
     private Window? _activeSensitiveDialog;
     private bool _allowRealClose;
 
@@ -587,6 +589,7 @@ public sealed partial class MainWindow : Window
         _appUpdateCts?.Cancel();
         _changelogCts?.Cancel();
         _coreTransferCts?.Cancel();
+        _autoTypeToast?.Close();
         _controller.StateChanged -= OnControllerStateChanged;
         _controller.VaultLocked -= OnVaultLocked;
         _controller.QuickAccessRequested -= ShowOrActivateQuickAccess;
@@ -631,6 +634,7 @@ public sealed partial class MainWindow : Window
 
         var picker = new QuickAccessWindow(_controller, target);
         _activeQuickAccess = picker;
+        picker.FillCompleted += ShowAutoTypeToast;
         picker.Closed += (_, _) =>
         {
             if (_activeQuickAccess == picker)
@@ -638,6 +642,17 @@ public sealed partial class MainWindow : Window
         };
         picker.Show();
         picker.Activate();
+    }
+
+    private void ShowAutoTypeToast(Screen? screen, bool totpCopied)
+    {
+        if (_allowRealClose || !_controller.IsUnlocked) return;
+
+        _autoTypeToast?.Close();
+        var toast = new AutoTypeToastWindow(screen, totpCopied);
+        _autoTypeToast = toast;
+        toast.Closed += (_, _) => _autoTypeToast = null;
+        toast.Show();
     }
 
     private Border BuildLeftRail(
@@ -4852,6 +4867,7 @@ public sealed partial class MainWindow : Window
         if (_activeSensitiveDialog?.IsVisible == true)
             _activeSensitiveDialog.Close();
         _activeQuickAccess?.Close();
+        _autoTypeToast?.Close();
         _vaultSearchBox.Text = string.Empty;
         RefreshFolderFilterItems();
         RefreshVaultMasterList();

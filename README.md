@@ -38,6 +38,7 @@
   - Set **Settings → Auto-Type → Default Fill Mode** to choose the initial mode each time Quick Access opens. WardType saves the setting locally and keeps it across restarts. Switching modes inside Quick Access applies only until it closes.
   - **Smart Fill (Rule Sequence)** runs the matched rule's custom keystrokes when available, otherwise the global default sequence. Pro supports customizing both. **Standard Fill** always types `Username → Tab → Password`. The single-field modes type only the selected field. All modes use the same entry recommendations.
   - **2FA Handoff**: Optionally copies the live TOTP verification code to clipboard automatically after autofilling a 2FA login.
+  - After Auto-Type, a brief toast confirms that typing finished and indicates when the verification code was copied. The target app keeps keyboard focus.
 - **🎯 Drag-to-Detect Window Crosshair & Live Regex Preview**
   - Press and drag the "Drag to Target Window" crosshair from the item inspector or rule editor onto any desktop application window to capture its attributes automatically.
   - Test **Exact Match** or **Regular Expression** (Pro, with a 50 ms timeout) against a sample. **Advanced Options** shows the generated URI and optional custom keystroke sequence.

@@ -22,6 +22,8 @@ using WardType.Core.Vault;
 
 namespace WardType.App.Services;
 
+internal enum AutoTypeResult { Failed, Completed, TotpCopied }
+
 /// <summary>
 /// Central application coordinator managing one or more parallel Bitwarden / Vaultwarden account sessions,
 /// unified global Quick PIN unlocking, idle/system-lock auto-locking, global hotkey registration,
@@ -1626,7 +1628,7 @@ public sealed class AppController : IDisposable
         }
     }
 
-    public async Task<bool> PerformAutoTypeAsync(
+    internal async Task<AutoTypeResult> PerformAutoTypeAsync(
         CapturedWindowTarget target,
         RankedCandidate candidate,
         FillPreset preset,
@@ -1635,10 +1637,10 @@ public sealed class AppController : IDisposable
         CancellationToken externalCancel,
         IClipboard? clipboard = null)
     {
-        if (_disposed || externalCancel.IsCancellationRequested) return false;
+        if (_disposed || externalCancel.IsCancellationRequested) return AutoTypeResult.Failed;
         var session = ResolveAccountOrPrimary(candidate.Entry.AccountId);
-        if (session?.IsUnlocked != true) return false;
-        bool succeeded = false;
+        if (session?.IsUnlocked != true) return AutoTypeResult.Failed;
+        var result = AutoTypeResult.Failed;
         using var fillLifetime = CancellationTokenSource.CreateLinkedTokenSource(session.LifetimeToken, externalCancel);
         var background = session.BackgroundSync;
         background?.Cancel();
@@ -1703,16 +1705,19 @@ public sealed class AppController : IDisposable
                 try { Preferences.Save(); } catch { }
             }
 
-            succeeded = true;
+            result = AutoTypeResult.Completed;
 
             string activeSeq = string.IsNullOrWhiteSpace(ruleSequence) ? globalDefaultSeq : ruleSequence;
             if (await Edition.TryHandoffTotpAsync(this, session, candidate.Entry, clipboard, preset, activeSeq, ct))
+            {
+                result = AutoTypeResult.TotpCopied;
                 return;
+            }
             if (ct.IsCancellationRequested) return;
 
             ReportStatus(I18n.Format("vault.completed_auto_type_into", target.DisplayApp));
         }, reportBusy: true, waitForBackgroundSync: background != null, cancellationToken: fillLifetime.Token);
-        return succeeded;
+        return result;
     }
 
     private async Task RunForAccountAsync(

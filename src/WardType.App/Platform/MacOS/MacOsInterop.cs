@@ -54,7 +54,13 @@ internal static class MacOsInterop
     internal static extern nuint SendUIntPtr(nint receiver, nint selector);
 
     [DllImport(LibObjC, EntryPoint = "objc_msgSend")]
+    internal static extern void SendVoid(nint receiver, nint selector);
+
+    [DllImport(LibObjC, EntryPoint = "objc_msgSend")]
     internal static extern void SendVoid(nint receiver, nint selector, nint arg1);
+
+    [DllImport(LibObjC, EntryPoint = "objc_msgSend")]
+    internal static extern void SendVoid(nint receiver, nint selector, [MarshalAs(UnmanagedType.I1)] bool arg1);
 
     [DllImport(LibObjC, EntryPoint = "objc_msgSend")]
     [return: MarshalAs(UnmanagedType.I1)]

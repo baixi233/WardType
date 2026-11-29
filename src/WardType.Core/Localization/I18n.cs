@@ -1047,6 +1047,8 @@ public static class I18n
         Seed("vault.activated_bitwarden_cli_v", "已启用 Bitwarden CLI v{0}。", "Activated Bitwarden CLI v{0}.", "Bitwarden CLI v{0} を有効にしました。");
         Seed("quick_access.username_copied_auto_clears_s", "已复制用户名（{0} 秒后自动清空剪贴板）。", "Username copied (auto-clears in {0}s).", "ユーザー名をコピーしました（{0} 秒後に自動消去）。");
         Seed("vault.completed_auto_type_into", "已完成向「{0}」的自动填充。", "Completed Auto-Type into '{0}'.", "「{0}」への自動入力が完了しました。");
+        Seed("auto_type.toast.completed", "填充完成", "Auto-Type complete", "自動入力が完了しました", "填寫完成");
+        Seed("auto_type.toast.totp_copied", "填充完成，验证码已复制", "Auto-Type complete. Code copied.", "入力完了。認証コードをコピーしました", "填寫完成，驗證碼已複製");
         Seed("pro.auto_type_complete_live_2fa_code_copied_securely", "已完成自动填充，并安全复制动态验证码到剪贴板（{0} 秒后自动清空）。", "Auto-Type complete; live 2FA code copied securely (clears in {0}s).", "自動入力を完了し、2FA コードを安全コピーしました（{0} 秒後に自動消去）。");
         Seed("vault.updated_shortcut_to", "已将「{0}」快捷键更新为 {1}。", "Updated '{0}' shortcut to {1}.", "「{0}」のショートカットを {1} に更新しました。");
         Seed("shortcuts.restored_to_default", "已将「{0}」恢复默认快捷键 {1}。", "Restored '{0}' to default ({1}).", "「{0}」を既定のショートカット ({1}) に戻しました。");

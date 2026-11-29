@@ -260,6 +260,7 @@ public static class UiPalette
 
 public static class UiIcons
 {
+    public const string Check = "M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z";
     public const string Shield = "M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 5a3 3 0 0 1 3 3c0 1.3-.84 2.4-2 2.82V17h-2v-4.18A2.99 2.99 0 0 1 9 10a3 3 0 0 1 3-3z";
     public const string Vault = "M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6zm8 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm-5 3a5 5 0 1 1 10 0 5 5 0 0 1-10 0z";
     public const string Cpu = "M9 3v2H7a2 2 0 0 0-2 2v2H3v2h2v2H3v2h2v2a2 2 0 0 0 2 2h2v2h2v-2h2v2h2v-2h2a2 2 0 0 0 2-2v-2h2v-2h-2v-2h2V9h-2V7a2 2 0 0 0-2-2h-2V3h-2v2h-2V3H9zm0 6h6v6H9V9z";

@@ -42,6 +42,41 @@ public sealed class UiHeadlessRenderTests
     }
 
     [AvaloniaFact]
+    public async Task AutoTypeToastShowsTheResultAndDismissesAutomatically()
+    {
+        var completed = new AutoTypeToastWindow(null, totpCopied: false);
+        completed.Show();
+        try
+        {
+            Assert.Contains(completed.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == WardType.Core.Localization.I18n.Get("auto_type.toast.completed"));
+        }
+        finally { completed.Close(); }
+
+        var toast = new AutoTypeToastWindow(null, totpCopied: true);
+        var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        toast.Closed += (_, _) => dismissed.TrySetResult();
+        toast.Show();
+        try
+        {
+            Assert.False(toast.ShowActivated);
+            Assert.False(toast.IsActive);
+            Assert.False(toast.ShowInTaskbar);
+            Assert.Contains(toast.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == WardType.Core.Localization.I18n.Get("auto_type.toast.totp_copied"));
+            using var frame = toast.CaptureRenderedFrame();
+            Assert.NotNull(frame);
+
+            await dismissed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(toast.IsVisible);
+        }
+        finally
+        {
+            if (toast.IsVisible) toast.Close();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task ClipboardClearOnLockAndExitPreservesUnrelatedContent()
     {
         var window = new Window();

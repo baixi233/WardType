@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Controls.ApplicationLifetimes;
 using WardType.App.Platform.Windows;
 using WardType.App.Services;
@@ -61,6 +62,8 @@ public sealed class QuickAccessWindow : Window
     private bool _submittingOrModal;
     private bool _isClosing;
     private DateTime _openedUtc = DateTime.UtcNow;
+
+    internal event Action<Screen?, bool>? FillCompleted;
 
     public QuickAccessWindow(AppController controller, CapturedWindowTarget target)
     {
@@ -950,7 +953,7 @@ public sealed class QuickAccessWindow : Window
             bool remember = _rememberLocalCheck.IsChecked == true && _rememberLocalCheck.IsEnabled;
 
             Opacity = 0;
-            bool ok = await _controller.PerformAutoTypeAsync(
+            var result = await _controller.PerformAutoTypeAsync(
                 _target,
                 selected,
                 preset,
@@ -959,9 +962,13 @@ public sealed class QuickAccessWindow : Window
                 _fillCts.Token,
                 Clipboard);
 
-            if (ok)
+            if (_isClosing) return;
+
+            if (result != AutoTypeResult.Failed)
             {
+                var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
                 Close();
+                FillCompleted?.Invoke(screen, result == AutoTypeResult.TotpCopied);
                 return;
             }
 

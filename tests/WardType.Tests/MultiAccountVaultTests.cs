@@ -43,6 +43,8 @@ public sealed class MultiAccountVaultTests
             {
                 Context = new WindowContext { Platform = DesktopPlatform.MacOS, AppName = "Test Target" }
             });
+            var completions = new List<bool>();
+            picker.FillCompleted += (_, copied) => completions.Add(copied);
             picker.Show();
             try
             {
@@ -64,6 +66,7 @@ public sealed class MultiAccountVaultTests
                 Assert.True(picker.IsVisible);
                 Assert.Equal(1, picker.Opacity);
                 Assert.Empty(injector.Steps);
+                Assert.Empty(completions);
                 Assert.Contains(picker.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible &&
                     text.Text == I18n.Get("vault.could_not_restore_focus_target_window_click_input"));
 
@@ -73,6 +76,7 @@ public sealed class MultiAccountVaultTests
                 PressEnter();
                 await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
                 Assert.Equal("demo", Assert.IsType<TextAutoTypeStep>(Assert.Single(injector.Steps)).Value);
+                Assert.False(Assert.Single(completions));
             }
             finally
             {
@@ -816,7 +820,7 @@ public sealed class MultiAccountVaultTests
             Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
             var entry = Assert.Single(controller.Entries);
             var candidate = new RankedCandidate { Entry = entry, Tier = MatchTier.Unmatched };
-            Task<bool> Fill() => controller.PerformAutoTypeAsync(new CapturedWindowTarget { Context = new WindowContext() },
+            Task<AutoTypeResult> Fill() => controller.PerformAutoTypeAsync(new CapturedWindowTarget { Context = new WindowContext() },
                 candidate, FillPreset.UsernameOnly, false, null, CancellationToken.None);
 
             var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -827,7 +831,7 @@ public sealed class MultiAccountVaultTests
             };
             var sync = controller.TrySilentBackgroundSyncAsync();
             var syncToken = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.True(await Fill().WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(AutoTypeResult.Completed, await Fill().WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.True(syncToken.IsCancellationRequested);
             await sync.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -836,7 +840,7 @@ public sealed class MultiAccountVaultTests
             try
             {
                 string before = controller.LastStatusMessage;
-                Assert.False(await Fill());
+                Assert.Equal(AutoTypeResult.Failed, await Fill());
                 Assert.NotEqual(before, controller.LastStatusMessage);
             }
             finally { operationLock.Release(); }
@@ -872,15 +876,17 @@ public sealed class MultiAccountVaultTests
             Assert.False(blockedFill.IsCompleted);
             Assert.Empty(injector.Steps);
             restoration.SetResult(false);
-            Assert.False(await blockedFill);
+            Assert.Equal(AutoTypeResult.Failed, await blockedFill);
             Assert.Empty(injector.Steps);
 
             windowPlatform.PendingFocus = null;
-            Assert.True(await controller.PerformAutoTypeAsync(target, candidate, FillPreset.SmartSequence, false, null, CancellationToken.None));
+            Assert.Equal(AutoTypeResult.Completed,
+                await controller.PerformAutoTypeAsync(target, candidate, FillPreset.SmartSequence, false, null, CancellationToken.None));
             Assert.Equal(new SpecialKey[] { SpecialKey.Tab }, injector.Steps.OfType<KeyAutoTypeStep>().Select(step => step.Key));
             Assert.Equal(new[] { "demo", "pw" }, injector.Steps.OfType<TextAutoTypeStep>().Select(step => step.Value));
 
-            Assert.True(await controller.PerformAutoTypeAsync(target, candidate, FillPreset.FillAndSubmit, false, null, CancellationToken.None));
+            Assert.Equal(AutoTypeResult.Completed,
+                await controller.PerformAutoTypeAsync(target, candidate, FillPreset.FillAndSubmit, false, null, CancellationToken.None));
             Assert.Equal(new SpecialKey[] { SpecialKey.Tab, SpecialKey.Enter }, injector.Steps.OfType<KeyAutoTypeStep>().Select(step => step.Key));
             Assert.Equal("{PASSWORD}", preferences.DefaultAutoTypeSequence);
         }
