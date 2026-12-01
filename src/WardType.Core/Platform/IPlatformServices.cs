@@ -38,7 +38,14 @@ public sealed record InspectedWindowInfo
     public uint ProcessId { get; init; }
     public required WindowContext Context { get; init; }
     public string? UnreadableFieldReason { get; init; }
+    public DesktopWindowBounds? Bounds { get; init; }
 }
+
+/// <summary>
+/// Screen coordinates with the origin at the primary display's top-left corner.
+/// Windows uses physical pixels and macOS uses points.
+/// </summary>
+public readonly record struct DesktopWindowBounds(double X, double Y, double Width, double Height);
 
 /// <summary>
 /// Runtime timing and safety parameters governing keystroke simulation.

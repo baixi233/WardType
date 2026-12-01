@@ -106,6 +106,7 @@ public sealed class Win32WindowPlatform : IWindowPlatform
             WindowHandle = root,
             ProcessId = effectivePid,
             UnreadableFieldReason = unreadableReason,
+            Bounds = ReadVisibleBounds(root),
             Context = new WindowContext
             {
                 Platform = DesktopPlatform.Windows,
@@ -116,6 +117,16 @@ public sealed class Win32WindowPlatform : IWindowPlatform
                 IsElevated = targetElevated && !_isCurrentProcessElevated
             }
         };
+    }
+
+    private static DesktopWindowBounds? ReadVisibleBounds(nint window)
+    {
+        const int extendedFrameBounds = 9;
+        if (DwmGetWindowAttribute(window, extendedFrameBounds, out var rect, Marshal.SizeOf<RECT>()) != 0 &&
+            !GetWindowRect(window, out rect))
+            return null;
+
+        return new DesktopWindowBounds(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
     }
 
     public ValueTask<bool> RestoreTargetWindowAsync(CapturedWindowTarget target, nint? pickerWindowHandle, CancellationToken token)
@@ -389,6 +400,17 @@ public sealed class Win32WindowPlatform : IWindowPlatform
         public uint biClrImportant;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out RECT value, int size);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out RECT rect);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern nint GetShellWindow();
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT pt);

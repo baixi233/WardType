@@ -163,6 +163,7 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
         int selfPid = Environment.ProcessId;
         int hitPid = 0;
         nint hitWindowId = nint.Zero;
+        DesktopWindowBounds? hitBounds = null;
         string cgTitle = string.Empty;
         string cgOwnerName = string.Empty;
 
@@ -178,36 +179,35 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
                 if (!MacOsInterop.TryReadCfInt(dict, "kCGWindowLayer", out int layer) || layer != 0)
                     continue;
 
-                if (!MacOsInterop.TryReadCfInt(dict, "kCGWindowOwnerPID", out int pid) || pid <= 0 || pid == selfPid)
+                if (!MacOsInterop.TryReadCfInt(dict, "kCGWindowOwnerPID", out int pid) || pid <= 0)
                     continue;
 
                 int winId = 0;
                 MacOsInterop.TryReadCfInt(dict, "kCGWindowNumber", out winId);
-                if (ignoredWindows != null && winId != 0 && ignoredWindows.Contains(winId))
-                    continue;
-
                 nint boundsKey = MacOsInterop.CreateCfString("kCGWindowBounds");
                 if (boundsKey == nint.Zero) continue;
-                bool inside = false;
+                MacOsInterop.CGRect rect;
                 try
                 {
                     nint boundsDict = MacOsInterop.CFDictionaryGetValue(dict, boundsKey);
-                    if (boundsDict != nint.Zero &&
-                        MacOsInterop.CGRectMakeWithDictionaryRepresentation(boundsDict, out var rect) &&
-                        rect.Contains(cursor))
-                    {
-                        inside = true;
-                    }
+                    if (boundsDict == nint.Zero ||
+                        !MacOsInterop.CGRectMakeWithDictionaryRepresentation(boundsDict, out rect) ||
+                        !rect.Contains(cursor))
+                        continue;
                 }
                 finally
                 {
                     MacOsInterop.CFRelease(boundsKey);
                 }
 
-                if (!inside) continue;
+                // The outline is above the normal window layer. A normal WardType window
+                // still blocks inspection of any app behind it.
+                if (pid == selfPid || (winId != 0 && ignoredWindows?.Contains(winId) == true))
+                    return null;
 
                 hitPid = pid;
                 hitWindowId = winId;
+                hitBounds = new DesktopWindowBounds(rect.Origin.X, rect.Origin.Y, rect.Size.Width, rect.Size.Height);
                 cgTitle = MacOsInterop.ReadCfDictString(dict, "kCGWindowName");
                 cgOwnerName = MacOsInterop.ReadCfDictString(dict, "kCGWindowOwnerName");
                 break;
@@ -242,6 +242,7 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
             WindowHandle = hitWindowId,
             ProcessId = (uint)hitPid,
             UnreadableFieldReason = unreadableReason,
+            Bounds = hitBounds,
             Context = new WindowContext
             {
                 Platform = DesktopPlatform.MacOS,

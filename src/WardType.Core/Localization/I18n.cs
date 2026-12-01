@@ -596,8 +596,8 @@ public static class I18n
         Seed("vault.saved_as_never_match_bitwarden_so_browser_autofill", "在 Bitwarden 中设为「永不匹配」，不影响网页扩展填充", "Saved as 'Never match' in Bitwarden so browser autofill is unaffected", "Bitwarden 側では「一致しない (Never)」として保存され、ブラウザ拡張機能に影響しません");
         Seed("vault.website_uris", "关联网站 URI", "Website URIs", "関連ウェブサイト URI");
         Seed("vault.secure_notes", "安全备注", "Secure Notes", "セキュリティメモ");
-        Seed("vault.capturing_window_drag_onto_target_desktop_window_release", "正在捕获窗口：按住鼠标拖到目标桌面软件窗口上松开…", "Capturing window: drag onto the target desktop window and release…", "ウィンドウ検出中：対象アプリのウィンドウ上でマウスを離してください…");
-        Seed("vault.target_release_to_preview_rule", "瞄准窗口：{0}  ·  {1}（松开鼠标打开规则预览）", "Target: {0}  ·  {1} (release to preview rule)", "ターゲット：{0}  ·  {1}（マウスを離すとルールプレビューを開きます）");
+        Seed("vault.capturing_window_drag_onto_target_desktop_window_release", "拖到目标窗口后松开，按 Esc 取消。", "Drag to the target window and release. Press Esc to cancel.", "対象ウィンドウにドラッグして離します。Esc でキャンセル。", "拖到目標視窗後放開，按 Esc 取消。");
+        Seed("vault.target_release_to_preview_rule", "松开预览，Esc 取消 · {0} · {1}", "Release to preview, Esc to cancel · {0} · {1}", "離してプレビュー、Esc でキャンセル · {0} · {1}", "放開預覽，Esc 取消 · {0} · {1}");
 
         // Guided Empty State Card
         Seed("onboarding.install_or_select_official_bitwarden_cli", "安装或选择 Bitwarden 官方 CLI 核心", "Install or Select Official Bitwarden CLI", "公式 Bitwarden CLI コアの導入・選択");
@@ -1152,7 +1152,7 @@ public static class I18n
         Seed("accounts.encrypting_and_saving_item", "正在加密保存条目…", "Encrypting and saving item…", "項目を暗号化して保存中…");
         Seed("vault.syncing_latest_item_merging_desktop_rules", "正在同步最新条目并合并桌面规则…", "Syncing latest item and merging desktop rules…", "最新データを同期してデスクトップルールをマージ中…");
         Seed("common.recording_press_new_key_combination_now_ctrl_alt", "正在录制「{0}」：请直接按下新组合键（支持 Ctrl / Alt / Shift / Win + 字母、数字、空格、回车或功能键；按 Esc 取消）。", "Recording '{0}': press a new key combination now (Ctrl / Alt / Shift / Win + key; press Esc to cancel).", "「{0}」を録音中: 新しいキーの組み合わせを押してください（Esc でキャンセル）。");
-        Seed("rules.detecting_move_cursor_over_target_window_release", "正在探测… 将指针移到目标应用窗口上松开鼠标！", "Detecting… Move cursor over target window and release!", "検出中… 対象アプリウィンドウ上へ移動してマウスを離してください！");
+        Seed("rules.detecting_move_cursor_over_target_window_release", "拖到目标窗口后松开，按 Esc 取消。", "Drag to the target window and release. Press Esc to cancel.", "対象ウィンドウにドラッグして離します。Esc でキャンセル。", "拖到目標視窗後放開，按 Esc 取消。");
         Seed("updates.checking_wardtype_updates_on_github", "正在从官方 GitHub 检查 WardType 更新…", "Checking for WardType updates on GitHub…", "公式 GitHub で WardType の更新を確認中…");
         Seed("cli.querying_cli_releases_directly_from_github", "正在直连 GitHub 查询 CLI 版本…", "Querying CLI releases directly from GitHub…", "GitHub から直接 CLI バージョン一覧を取得中…");
         Seed("updates.fetching_sha256sums_txt", "正在获取发布校验文件 SHA256SUMS.txt…", "Fetching SHA256SUMS.txt…", "チェックサムファイル SHA256SUMS.txt を取得中…");

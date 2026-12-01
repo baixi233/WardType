@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -12,6 +13,7 @@ using WardType.App.UI;
 using WardType.App.Views;
 using WardType.Core.AutoType;
 using WardType.Core.Configuration;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Platform;
 using WardType.Core.Rules;
@@ -39,6 +41,90 @@ public sealed class UiHeadlessRenderTests
     public void ApplicationUsesWardTypeName()
     {
         Assert.Equal("WardType", Application.Current?.Name);
+    }
+
+    [AvaloniaFact]
+    public async Task EscapeCancelsWindowRuleDragsBeforeMouseRelease()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-rule-drag-");
+        var windowPlatform = new RuleDragWindowPlatform();
+        var defaults = PlatformServices.CreateDefault();
+        var platform = new PlatformServices
+        {
+            WindowPlatform = windowPlatform,
+            AutoTypeInjector = defaults.AutoTypeInjector,
+            HotkeyService = defaults.HotkeyService,
+            SessionMonitor = defaults.SessionMonitor,
+            SignatureVerifier = defaults.SignatureVerifier
+        };
+
+        try
+        {
+            using var controller = new AppController(platform, new InMemoryVault(), new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            await controller.UnlockWithMasterPasswordAsync("demo");
+            var main = new MainWindow(controller);
+            var editor = new RuleEditorDialog(controller, new WindowContext
+            {
+                Platform = DesktopPlatform.Windows,
+                ExecutableName = "original.exe",
+                WindowTitle = "Original target"
+            });
+
+            try
+            {
+                main.Show();
+                Dispatcher.UIThread.RunJobs();
+                var entries = Assert.Single(main.GetVisualDescendants().OfType<ListBox>(), list => list.IsEffectivelyVisible);
+                entries.SelectedIndex = 0;
+                Dispatcher.UIThread.RunJobs();
+                var entryDragButton = Assert.Single(main.GetVisualDescendants().OfType<Button>(), button =>
+                    button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == I18n.Get("vault.drag_to_target_window")));
+                CancelDrag(main, entryDragButton, entryDragButton);
+
+                editor.Show();
+                Dispatcher.UIThread.RunJobs();
+                var hint = Assert.Single(editor.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text == I18n.Get("rules.press_hold_here_drag_cursor_onto_target_app"));
+                var dragPad = hint.GetVisualAncestors().OfType<Border>().First();
+                var pattern = Assert.Single(editor.GetVisualDescendants().OfType<TextBox>(), box =>
+                    box.Text == "original.exe" && Equals(box.Watermark, I18n.Get("rules.e_g_wechat_exe_or_finance")));
+                CancelDrag(editor, dragPad, pattern);
+
+                Assert.True(editor.IsVisible);
+                Assert.Equal("original.exe", pattern.Text);
+                Assert.Contains(editor.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains("Original target") == true);
+                editor.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                Assert.False(editor.IsVisible);
+            }
+            finally
+            {
+                if (editor.IsVisible) editor.Close();
+                main.RequestRealExit();
+            }
+        }
+        finally
+        {
+            dataDirectory.Delete(recursive: true);
+        }
+
+        void CancelDrag(Window window, Control source, Control focusedControl)
+        {
+            Assert.True(focusedControl.Focus());
+            var origin = source.TranslatePoint(new Point(source.Bounds.Width / 2, source.Bounds.Height / 2), window);
+            Assert.True(origin.HasValue);
+            int beforeHover = windowPlatform.Inspections;
+            window.MouseDown(origin.Value, MouseButton.Left);
+            var hover = origin.Value + new Vector(1, 0);
+            window.MouseMove(hover, RawInputModifiers.LeftMouseButton);
+            int afterHover = windowPlatform.Inspections;
+            Assert.True(afterHover > beforeHover);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.LeftMouseButton);
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.LeftMouseButton);
+            window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(hover, MouseButton.Left);
+            Assert.Equal(afterHover, windowPlatform.Inspections);
+        }
     }
 
     [AvaloniaFact]
@@ -547,6 +633,26 @@ public sealed class UiHeadlessRenderTests
         var frame = window.CaptureRenderedFrame();
         Assert.NotNull(frame);
         frame!.Save(path);
+    }
+
+    private sealed class RuleDragWindowPlatform : IWindowPlatform
+    {
+        public DesktopPlatform Platform => DesktopPlatform.Windows;
+        public int Inspections { get; private set; }
+
+        public InspectedWindowInfo? InspectWindowAtCursor(ISet<nint>? ignoredWindows = null)
+        {
+            Inspections++;
+            return new InspectedWindowInfo
+            {
+                Bounds = new DesktopWindowBounds(1500, 60, 450, 350),
+                Context = new WindowContext { Platform = Platform, ExecutableName = "hover.exe", WindowTitle = "Hover target" }
+            };
+        }
+
+        public CapturedWindowTarget? CaptureForegroundTarget(ISet<nint>? ignoredWindows = null) => null;
+        public ValueTask<bool> RestoreTargetWindowAsync(CapturedWindowTarget target, nint? pickerWindowHandle, CancellationToken token) =>
+            ValueTask.FromResult(false);
     }
 
     private sealed class InMemoryVault : IVault

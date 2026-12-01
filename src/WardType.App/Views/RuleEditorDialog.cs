@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using WardType.App.Services;
@@ -20,6 +21,7 @@ public sealed class RuleEditorDialog : Window
     private readonly AppController _controller;
     private readonly DesktopPlatform _platform;
     private readonly ISet<nint> _ignoredWindowHandles;
+    internal WindowTargetOutline TargetOutline { private get; init; } = new();
 
     private readonly Border _dragPad;
     private readonly TextBlock _dragHintText;
@@ -42,7 +44,9 @@ public sealed class RuleEditorDialog : Window
     private readonly Button _saveButton;
 
     private WindowContext? _detectedContext;
-    private bool _isDraggingProbe;
+    private IPointer? _probePointer;
+    private string? _summaryBeforeProbe;
+    private bool _ignoreEscapeUntilKeyUp;
     private bool _suppressFieldAutoFill;
 
     public DesktopUriRule? CreatedRule { get; private set; }
@@ -125,12 +129,14 @@ public sealed class RuleEditorDialog : Window
         _dragPad.PointerPressed += OnDragProbePressed;
         _dragPad.PointerMoved += OnDragProbeMoved;
         _dragPad.PointerReleased += OnDragProbeReleased;
-        _dragPad.PointerCaptureLost += (_, _) =>
+        _dragPad.PointerCaptureLost += (_, e) =>
         {
-            if (!_isDraggingProbe) return;
-            _isDraggingProbe = false;
-            _dragPad.BorderBrush = UiPalette.AccentSoftBorder;
-            _dragHintText.Text = I18n.Get("rules.press_hold_here_drag_cursor_onto_target_app");
+            if (_probePointer == e.Pointer) StopDragProbe();
+        };
+        Closed += (_, _) =>
+        {
+            StopDragProbe();
+            TargetOutline.Clear();
         };
 
         _warningText = new TextBlock
@@ -374,6 +380,20 @@ public sealed class RuleEditorDialog : Window
             footer: ruleFooter,
             onClose: () => Close(null));
 
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Escape || (_probePointer == null && !_ignoreEscapeUntilKeyUp)) return;
+            e.Handled = true;
+            _ignoreEscapeUntilKeyUp = true;
+            StopDragProbe();
+        }, RoutingStrategies.Tunnel);
+
+        AddHandler(KeyUpEvent, (_, e) =>
+        {
+            if (e.Key == Key.Escape) _ignoreEscapeUntilKeyUp = false;
+        }, RoutingStrategies.Tunnel);
+        Deactivated += (_, _) => _ignoreEscapeUntilKeyUp = false;
+
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
@@ -408,8 +428,10 @@ public sealed class RuleEditorDialog : Window
 
     private void OnDragProbePressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(_dragPad).Properties.IsLeftButtonPressed) return;
-        _isDraggingProbe = true;
+        if (_probePointer != null || e.GetCurrentPoint(_dragPad).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+        TargetOutline.Clear();
+        _summaryBeforeProbe = _detectedSummaryText.Text;
+        _probePointer = e.Pointer;
         e.Pointer.Capture(_dragPad);
         _dragPad.BorderBrush = UiPalette.Accent;
         _dragHintText.Text = I18n.Get("rules.detecting_move_cursor_over_target_window_release");
@@ -418,8 +440,9 @@ public sealed class RuleEditorDialog : Window
 
     private void OnDragProbeMoved(object? sender, PointerEventArgs e)
     {
-        if (!_isDraggingProbe) return;
+        if (_probePointer != e.Pointer) return;
         var inspected = _controller.Platform.WindowPlatform.InspectWindowAtCursor(_ignoredWindowHandles);
+        TargetOutline.Update(inspected);
         if (inspected != null)
         {
             string appPart = GetPrimaryIdentityLabel(inspected.Context, I18n.Get("rules.unknown"));
@@ -434,13 +457,10 @@ public sealed class RuleEditorDialog : Window
 
     private void OnDragProbeReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (!_isDraggingProbe) return;
-        _isDraggingProbe = false;
-        e.Pointer.Capture(null);
-        _dragPad.BorderBrush = UiPalette.AccentSoftBorder;
-        _dragHintText.Text = I18n.Get("rules.press_hold_here_drag_cursor_onto_target_app");
-
+        if (_probePointer != e.Pointer || e.InitialPressMouseButton != MouseButton.Left) return;
         var inspected = _controller.Platform.WindowPlatform.InspectWindowAtCursor(_ignoredWindowHandles);
+        StopDragProbe(inspected);
+
         if (inspected != null)
         {
             ApplyInspectedWindow(inspected);
@@ -450,6 +470,19 @@ public sealed class RuleEditorDialog : Window
             _detectedSummaryText.Text = I18n.Get("rules.no_external_window_captured_drag_again_or_enter");
         }
         e.Handled = true;
+    }
+
+    private void StopDragProbe(InspectedWindowInfo? capturedWindow = null)
+    {
+        if (_probePointer is not { } pointer) return;
+        _probePointer = null;
+        if (pointer.Captured == _dragPad)
+            pointer.Capture(null);
+        TargetOutline.ConfirmCapture(capturedWindow);
+        _dragPad.BorderBrush = UiPalette.AccentSoftBorder;
+        _dragHintText.Text = I18n.Get("rules.press_hold_here_drag_cursor_onto_target_app");
+        _detectedSummaryText.Text = _summaryBeforeProbe;
+        _summaryBeforeProbe = null;
     }
 
     private void ApplyInspectedWindow(InspectedWindowInfo inspected)

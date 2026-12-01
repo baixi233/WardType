@@ -1,5 +1,8 @@
 # 项目历史记录
 
+- **[2026-11-29] [Bug] `已完成` macOS 快捷键与辅助功能授权刷新**
+  - 原因与修复：`9b49110` 更新平台专用默认键位，并在回到应用后复核授权。涉及 [快捷键注册](../src/WardType.Core/Configuration/ShortcutRegistry.cs) 与 [平台服务](../src/WardType.App/Platform/PlatformServices.cs)。
+
 - **[2026-11-28] [需求/决策] `已完成` 记住快捷面板默认填充模式**
   - 来源与影响：`12cb08b` 持久化偏好设置中的默认模式，面板内切换只影响本次打开。涉及 [偏好设置](../src/WardType.Core/Configuration/Preferences.cs)。
 

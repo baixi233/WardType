@@ -17,6 +17,7 @@ using WardType.Core.Configuration;
 using WardType.Core.CoreManagement;
 using WardType.Core.Localization;
 using WardType.Core.Models;
+using WardType.Core.Platform;
 using WardType.Core.Rules;
 using WardType.Core.Security;
 using WardType.Core.Vault;
@@ -115,7 +116,8 @@ public sealed partial class MainWindow : Window
     private TextBlock? _liveTotpCountdownText;
     private ProgressBar? _liveTotpProgressBar;
     private Button? _liveTotpCopyBtn;
-    private bool _isDraggingQuickRuleProbe;
+    private readonly WindowTargetOutline _quickRuleOutline = new();
+    private (IPointer Pointer, Button Source)? _quickRuleProbe;
 
     // Core Page Controls
     private TextBlock _coreActiveLabel = null!;
@@ -529,6 +531,8 @@ public sealed partial class MainWindow : Window
 
         Closing += (_, e) =>
         {
+            StopQuickRuleProbe();
+            _quickRuleOutline.Clear();
             if (!_allowRealClose && e.CloseReason is not (WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown))
             {
                 e.Cancel = true;
@@ -1208,6 +1212,7 @@ public sealed partial class MainWindow : Window
 
     private void RenderInspectorPane()
     {
+        StopQuickRuleProbe();
         _inspectorHost.Children.Clear();
         _loadingStatusSubtitle = null;
         _liveTotpCodeText = null;
@@ -1742,19 +1747,21 @@ public sealed partial class MainWindow : Window
     {
         dragBtn.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (!e.GetCurrentPoint(dragBtn).Properties.IsLeftButtonPressed) return;
-            _isDraggingQuickRuleProbe = true;
+            if (_quickRuleProbe != null || e.GetCurrentPoint(dragBtn).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
+            _quickRuleOutline.Clear();
+            _quickRuleProbe = (e.Pointer, dragBtn);
             e.Pointer.Capture(dragBtn);
             _footerStatusText.Text = I18n.Get("vault.capturing_window_drag_onto_target_desktop_window_release");
             e.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
-        dragBtn.AddHandler(PointerMovedEvent, (_, _) =>
+        dragBtn.AddHandler(PointerMovedEvent, (_, e) =>
         {
-            if (!_isDraggingQuickRuleProbe) return;
+            if (_quickRuleProbe?.Pointer != e.Pointer) return;
             var ignored = new HashSet<nint>();
             if (TryGetPlatformHandle()?.Handle is { } h && h != nint.Zero) ignored.Add(h);
             var hit = _controller.Platform.WindowPlatform.InspectWindowAtCursor(ignored);
+            _quickRuleOutline.Update(hit);
             if (hit != null)
             {
                 string appIdentity = !string.IsNullOrEmpty(hit.Context.BundleId)
@@ -1765,25 +1772,38 @@ public sealed partial class MainWindow : Window
                     string.IsNullOrEmpty(appIdentity) ? I18n.Get("vault.unknown_app") : appIdentity,
                     string.IsNullOrEmpty(hit.Context.WindowTitle) ? I18n.Get("common.untitled") : hit.Context.WindowTitle);
             }
+            else
+            {
+                _footerStatusText.Text = I18n.Get("vault.capturing_window_drag_onto_target_desktop_window_release");
+            }
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
         dragBtn.AddHandler(PointerReleasedEvent, async (_, e) =>
         {
-            if (!_isDraggingQuickRuleProbe) return;
-            _isDraggingQuickRuleProbe = false;
-            e.Pointer.Capture(null);
-            e.Handled = true;
-
+            if (_quickRuleProbe?.Pointer != e.Pointer || e.InitialPressMouseButton != MouseButton.Left) return;
             var ignored = new HashSet<nint>();
             if (TryGetPlatformHandle()?.Handle is { } h && h != nint.Zero) ignored.Add(h);
             var hit = _controller.Platform.WindowPlatform.InspectWindowAtCursor(ignored);
+            StopQuickRuleProbe(hit);
+            e.Handled = true;
+
             await OpenRuleEditorForEntryAsync(accountId, entryId, hit?.Context);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
-        dragBtn.AddHandler(PointerCaptureLostEvent, (_, _) =>
+        dragBtn.PointerCaptureLost += (_, e) =>
         {
-            _isDraggingQuickRuleProbe = false;
-        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            if (_quickRuleProbe?.Pointer == e.Pointer) StopQuickRuleProbe();
+        };
+    }
+
+    private void StopQuickRuleProbe(InspectedWindowInfo? capturedWindow = null)
+    {
+        if (_quickRuleProbe is not { } probe) return;
+        _quickRuleProbe = null;
+        if (probe.Pointer.Captured == probe.Source)
+            probe.Pointer.Capture(null);
+        _quickRuleOutline.ConfirmCapture(capturedWindow);
+        _footerStatusText.Text = _steadyFooterStatus;
     }
 
     private async Task OpenRuleEditorForEntryAsync(string accountId, string entryId, WindowContext? initialWindow, DesktopUriRule? existingRule = null)
@@ -1791,7 +1811,10 @@ public sealed partial class MainWindow : Window
         var ignored = new HashSet<nint>();
         if (TryGetPlatformHandle()?.Handle is { } h && h != nint.Zero) ignored.Add(h);
 
-        var dlg = new RuleEditorDialog(_controller, initialWindow, ignored, existingRule);
+        var dlg = new RuleEditorDialog(_controller, initialWindow, ignored, existingRule)
+        {
+            TargetOutline = _quickRuleOutline
+        };
         _activeSensitiveDialog = dlg;
         try
         {
@@ -4279,6 +4302,13 @@ public sealed partial class MainWindow : Window
     {
         _controller.TouchActivity();
 
+        if (e.Key == Key.Escape && _quickRuleProbe != null)
+        {
+            e.Handled = true;
+            StopQuickRuleProbe();
+            return;
+        }
+
         if (_recordingShortcutActionId is { } targetActionId)
         {
             e.Handled = true;
@@ -4861,6 +4891,7 @@ public sealed partial class MainWindow : Window
 
     private void OnVaultLocked()
     {
+        _quickRuleOutline.Clear();
         _inspectedDetails = null;
         _inspectedDataVersion = -1;
         _inspectorPasswordVisible = false;

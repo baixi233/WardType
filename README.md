@@ -40,7 +40,7 @@
   - **2FA Handoff**: Optionally copies the live TOTP verification code to clipboard automatically after autofilling a 2FA login.
   - After Auto-Type, a brief toast confirms that typing finished and indicates when the verification code was copied. The target app keeps keyboard focus.
 - **🎯 Drag-to-Detect Window Crosshair & Live Regex Preview**
-  - Press and drag the "Drag to Target Window" crosshair from the item inspector or rule editor onto any desktop application window to capture its attributes automatically.
+  - Press and drag the "Drag to Target Window" crosshair from the item inspector or rule editor. An outline shows which desktop window is under the cursor. Release to capture its attributes, and the outline flashes twice to confirm. Press **Esc** during the drag to cancel.
   - Test **Exact Match** or **Regular Expression** (Pro, with a 50 ms timeout) against a sample. **Advanced Options** shows the generated URI and optional custom keystroke sequence.
 - **🔄 Zero-Intrusion Cross-Device Rule Sync (`wardtype://`)**
   - Stores desktop rules in Bitwarden's native `login.uris` with **`Never match` (`Never = 5`)**, syncing end-to-end across devices without polluting official browser extensions or mobile autofill.
