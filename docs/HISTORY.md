@@ -1,4 +1,7 @@
 # 项目历史记录
 
 - **[2026-11-28] [需求/决策] `已完成` 记住快捷面板默认填充模式**
-  - 来源与影响：`12cb08b` 持久化偏好设置中的默认模式，面板内切换只影响本次打开。涉及 [偏好设置](src/WardType.Core/Configuration/Preferences.cs)。
+  - 来源与影响：`12cb08b` 持久化偏好设置中的默认模式，面板内切换只影响本次打开。涉及 [偏好设置](../src/WardType.Core/Configuration/Preferences.cs)。
+
+- **[2026-11-28] [Bug] `已完成` 修正不可用语言包处理与模板导出**
+  - 原因与修复：`518bd07` 拒绝不可用语言包，并保留已导出的语言包模板。涉及 [本地化](../src/WardType.Core/Localization/I18n.cs)。
