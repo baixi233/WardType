@@ -49,3 +49,6 @@ desktop.ini
 /settings.json
 /quick-*.bin
 /credentials.bin
+
+# Local agent instructions
+/AGENTS.md
