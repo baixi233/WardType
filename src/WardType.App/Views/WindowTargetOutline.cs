@@ -51,9 +51,9 @@ internal sealed class WindowTargetOutline
         }
 
         _confirmation?.Dispose();
-        // Hide the outline first so both confirmation flashes are distinct from the steady drag outline.
+        // Hide the outline first to separate the confirmation flashes from the steady drag outline.
         border.Opacity = 0;
-        const int flashCount = 2;
+        const int flashCount = 3;
         int step = 0;
         _confirmation = DispatcherTimer.Run(() =>
         {

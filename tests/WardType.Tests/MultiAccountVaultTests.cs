@@ -1018,6 +1018,7 @@ public sealed class MultiAccountVaultTests
         public Task<bool>? PendingFocus { get; set; }
         public CapturedWindowTarget? CaptureForegroundTarget(ISet<nint>? ignoredWindows = null) => null;
         public InspectedWindowInfo? InspectWindowAtCursor(ISet<nint>? ignoredWindows = null) => null;
+        public IReadOnlyList<InspectedWindowInfo> ListVisibleWindows(bool readTitles, CancellationToken token) => [];
         public ValueTask<bool> RestoreTargetWindowAsync(CapturedWindowTarget target, nint? pickerWindowHandle, CancellationToken token) =>
             PendingFocus is { } pending ? new(pending.WaitAsync(token)) : ValueTask.FromResult(true);
     }

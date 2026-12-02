@@ -14,7 +14,7 @@ using WardType.Core.Rules;
 namespace WardType.App.Views;
 
 /// <summary>
-/// Implements the Drag-to-Detect Crosshair + Live Regex / Exact Rule Preview &amp; URI Builder.
+/// Edits a desktop rule and checks it against open windows.
 /// </summary>
 public sealed class RuleEditorDialog : Window
 {
@@ -34,9 +34,9 @@ public sealed class RuleEditorDialog : Window
     private readonly RadioButton _regexRadio;
     private readonly DesktopUriRule? _existingRule;
     private readonly TextBox _patternBox;
-    private readonly TextBox _sampleBox;
-    private readonly Border _matchResultBadge;
-    private readonly TextBlock _matchResultText;
+    private readonly Button _checkWindowButton;
+    private readonly TextBlock _windowCheckStatus;
+    private readonly WindowTargetOutline _windowCheckOutline = new();
     private readonly TextBox _generatedUriBox;
     private readonly ComboBox _sequencePresetCombo;
     private readonly TextBox _customSequenceBox;
@@ -48,6 +48,7 @@ public sealed class RuleEditorDialog : Window
     private string? _summaryBeforeProbe;
     private bool _ignoreEscapeUntilKeyUp;
     private bool _suppressFieldAutoFill;
+    private CancellationTokenSource? _windowCheck;
 
     public DesktopUriRule? CreatedRule { get; private set; }
 
@@ -137,6 +138,7 @@ public sealed class RuleEditorDialog : Window
         {
             StopDragProbe();
             TargetOutline.Clear();
+            ResetWindowCheck();
         };
 
         _warningText = new TextBlock
@@ -175,21 +177,14 @@ public sealed class RuleEditorDialog : Window
         };
         _patternBox.Classes.Add("clearButton");
 
-        _sampleBox = new TextBox
+        _checkWindowButton = UiControls.ActionButton(I18n.Get("rules.check_window"), UiIcons.Search);
+        _checkWindowButton.Click += async (_, _) => await CheckWindowsAsync();
+        _windowCheckStatus = new TextBlock
         {
-            Watermark = I18n.Get("rules.enter_sample_text_test_matching_live"),
-            Height = 36,
-            CornerRadius = new CornerRadius(8)
-        };
-        _sampleBox.Classes.Add("clearButton");
-
-        _matchResultText = new TextBlock { FontSize = 12, FontWeight = FontWeight.SemiBold };
-        _matchResultBadge = new Border
-        {
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(9, 3),
-            BorderThickness = new Thickness(1),
-            Child = _matchResultText
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = false
         };
 
         _generatedUriBox = new TextBox
@@ -246,9 +241,9 @@ public sealed class RuleEditorDialog : Window
         {
             if (_exactRadio.IsChecked == true && _detectedContext != null && !_suppressFieldAutoFill)
             {
-                string sample = GetDetectedValueForSelectedField(_detectedContext);
-                if (!string.IsNullOrEmpty(sample))
-                    _patternBox.Text = sample;
+                string detectedValue = GetDetectedValueForSelectedField(_detectedContext);
+                if (!string.IsNullOrEmpty(detectedValue))
+                    _patternBox.Text = detectedValue;
             }
             UpdatePreview();
         };
@@ -267,7 +262,6 @@ public sealed class RuleEditorDialog : Window
         };
 
         _patternBox.TextChanged += (_, _) => UpdatePreview();
-        _sampleBox.TextChanged += (_, _) => UpdatePreview();
         _sequencePresetCombo.SelectionChanged += (_, _) =>
         {
             int idx = _sequencePresetCombo.SelectedIndex;
@@ -309,13 +303,12 @@ public sealed class RuleEditorDialog : Window
         Grid.SetColumn(matchRadios, 2);
         modeGrid.Children.Add(matchRadios);
 
-        var previewHeader = new Grid
+        var windowCheckRow = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            Children = { UiControls.SectionLabel(I18n.Get("rules.sample_input_editable_live_preview")) }
+            ColumnDefinitions = new ColumnDefinitions("Auto,10,*"),
+            Children = { _checkWindowButton, _windowCheckStatus }
         };
-        Grid.SetColumn(_matchResultBadge, 1);
-        previewHeader.Children.Add(_matchResultBadge);
+        Grid.SetColumn(_windowCheckStatus, 2);
 
         var advanced = new Expander
         {
@@ -357,10 +350,12 @@ public sealed class RuleEditorDialog : Window
                 _dragPad,
                 _warningBanner,
                 modeGrid,
-                new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("rules.match_value_regex_pattern")), _patternBox } },
-                new StackPanel { Spacing = 5, Children = { previewHeader, _sampleBox } },
-                advanced,
-                _validationErrorText
+                new StackPanel
+                {
+                    Spacing = 6,
+                    Children = { UiControls.SectionLabel(I18n.Get("rules.match_value_regex_pattern")), _patternBox, _validationErrorText, windowCheckRow }
+                },
+                advanced
             }
         });
 
@@ -430,6 +425,7 @@ public sealed class RuleEditorDialog : Window
     {
         if (_probePointer != null || e.GetCurrentPoint(_dragPad).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed) return;
         TargetOutline.Clear();
+        UpdatePreview();
         _summaryBeforeProbe = _detectedSummaryText.Text;
         _probePointer = e.Pointer;
         e.Pointer.Capture(_dragPad);
@@ -543,7 +539,6 @@ public sealed class RuleEditorDialog : Window
     private void ApplyDetectedFieldToInputs(WindowContext ctx, bool convertToRegexAnchor)
     {
         string val = GetDetectedValueForSelectedField(ctx);
-        _sampleBox.Text = val;
         if (!string.IsNullOrEmpty(val))
         {
             _patternBox.Text = convertToRegexAnchor
@@ -576,7 +571,6 @@ public sealed class RuleEditorDialog : Window
             _exactRadio.IsChecked = rule.MatchKind == RuleMatchKind.Exact;
             _regexRadio.IsChecked = rule.MatchKind == RuleMatchKind.Regex;
             _patternBox.Text = rule.Value;
-            _sampleBox.Text = rule.Value;
 
             if (!string.IsNullOrWhiteSpace(rule.CustomSequence))
             {
@@ -631,10 +625,11 @@ public sealed class RuleEditorDialog : Window
 
     private void UpdatePreview()
     {
+        ResetWindowCheck();
+        _checkWindowButton.IsEnabled = false;
         var selectedField = (_fieldCombo.SelectedItem as FieldOption)?.Field ?? DesktopRuleField.Exe;
         var matchKind = _regexRadio.IsChecked == true ? RuleMatchKind.Regex : RuleMatchKind.Exact;
         string pattern = (_patternBox.Text ?? string.Empty).Trim();
-        string sample = _sampleBox.Text ?? string.Empty;
         string? customSeq = GetSelectedCustomSequence();
 
         _validationErrorText.IsVisible = false;
@@ -643,7 +638,6 @@ public sealed class RuleEditorDialog : Window
             (matchKind == RuleMatchKind.Regex || _sequencePresetCombo.SelectedIndex > 0 ||
              (_existingRule != null && AppEdition.IsProRule(_existingRule))))
         {
-            SetMatchBadge("Pro", UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkMuted);
             _validationErrorText.Text = AppEdition.ProRequired;
             _validationErrorText.IsVisible = true;
             _generatedUriBox.Text = _existingRule?.RawUri ?? string.Empty;
@@ -653,7 +647,6 @@ public sealed class RuleEditorDialog : Window
 
         if (_detectedContext is { IsBrowser: true } && selectedField is DesktopRuleField.Exe or DesktopRuleField.Bundle or DesktopRuleField.App)
         {
-            SetMatchBadge(I18n.Get("rules.browser_exe_ignored"), UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText);
             _validationErrorText.Text = I18n.Get("rules.browser_process_names_match_all_tabs_select_window");
             _validationErrorText.IsVisible = true;
             _generatedUriBox.Text = string.Empty;
@@ -663,7 +656,6 @@ public sealed class RuleEditorDialog : Window
 
         if (string.IsNullOrEmpty(pattern))
         {
-            SetMatchBadge(I18n.Get("rules.enter_pattern"), UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkMuted);
             _generatedUriBox.Text = string.Empty;
             _saveButton.IsEnabled = false;
             return;
@@ -671,7 +663,6 @@ public sealed class RuleEditorDialog : Window
 
         if (matchKind == RuleMatchKind.Regex && !DesktopUriRule.IsValidRegex(pattern, out var regexErr))
         {
-            SetMatchBadge(I18n.Get("rules.invalid_regex"), UiPalette.DangerBg, UiPalette.DangerBorder, UiPalette.DangerText);
             _validationErrorText.Text = I18n.Format("rules.invalid_regex_syntax", regexErr ?? string.Empty);
             _validationErrorText.IsVisible = true;
             _generatedUriBox.Text = string.Empty;
@@ -681,7 +672,6 @@ public sealed class RuleEditorDialog : Window
 
         if (_sequencePresetCombo.SelectedIndex == 4 && !AutoTypeSequence.TryValidateTemplate(customSeq, out var seqErr))
         {
-            SetMatchBadge(I18n.Get("rules.invalid_sequence"), UiPalette.DangerBg, UiPalette.DangerBorder, UiPalette.DangerText);
             _validationErrorText.Text = seqErr ?? I18n.Get("rules.invalid_custom_keystroke_sequence");
             _validationErrorText.IsVisible = true;
             // Preserve the base desktop rule URI preview while the user edits an incomplete/invalid custom sequence
@@ -693,28 +683,97 @@ public sealed class RuleEditorDialog : Window
         string uri = DesktopUriRule.BuildUri(_platform, pattern, selectedField, matchKind, customSeq);
         _generatedUriBox.Text = uri;
         _saveButton.IsEnabled = true;
+        _checkWindowButton.IsEnabled = _platform == _controller.Platform.WindowPlatform.Platform &&
+            _platform is DesktopPlatform.Windows or DesktopPlatform.MacOS;
+        if (!_checkWindowButton.IsEnabled)
+            ShowWindowCheckStatus(I18n.Get("rules.check_window_platform_unavailable"), UiPalette.InkMuted);
+    }
 
-        if (string.IsNullOrEmpty(sample))
+    private async Task CheckWindowsAsync()
+    {
+        if (!_checkWindowButton.IsEnabled || _probePointer != null ||
+            !DesktopUriRule.TryParse(_generatedUriBox.Text, out var rule) || rule == null)
+            return;
+
+        TargetOutline.Clear();
+        ResetWindowCheck();
+        using var check = new CancellationTokenSource();
+        _windowCheck = check;
+        _checkWindowButton.IsEnabled = false;
+        ShowWindowCheckStatus(I18n.Get("rules.checking_open_windows"), UiPalette.InkMuted);
+
+        var windowPlatform = _controller.Platform.WindowPlatform;
+        bool readTitles = rule.Field is DesktopRuleField.Title or DesktopRuleField.Unspecified;
+        var token = check.Token;
+        try
         {
-            SetMatchBadge(I18n.Get("rules.enter_sample"), UiPalette.SubtleSurfaceBg, UiPalette.BorderStrong, UiPalette.InkMuted);
-        }
-        else
-        {
-            bool ignoreCase = selectedField is DesktopRuleField.Exe or DesktopRuleField.Bundle;
-            bool matched = DesktopUriRule.EvaluateText(sample, pattern, matchKind, ignoreCase);
-            if (matched)
-                SetMatchBadge(I18n.Get("rules.matched"), UiPalette.EmeraldBg, UiPalette.EmeraldBorder, UiPalette.EmeraldText);
+            var result = await Task.Run(() =>
+            {
+                var windows = windowPlatform.ListVisibleWindows(readTitles, token);
+                int matchCount = 0;
+                InspectedWindowInfo? firstMatch = null;
+                bool hasUnreadableTitle = false;
+                foreach (var window in windows)
+                {
+                    token.ThrowIfCancellationRequested();
+                    hasUnreadableTitle |= string.IsNullOrWhiteSpace(window.Context.WindowTitle);
+                    if (window.Context.Platform == rule.Platform && window.Bounds is { Width: > 0, Height: > 0 } &&
+                        CandidateRanker.EvaluateRuleAgainstWindow(rule, window.Context) != MatchTier.Unmatched)
+                    {
+                        matchCount++;
+                        firstMatch ??= window;
+                    }
+                }
+                return (FirstMatch: firstMatch, MatchCount: matchCount, HasUnreadableTitle: hasUnreadableTitle);
+            }, token);
+            token.ThrowIfCancellationRequested();
+
+            if (result.FirstMatch is { } firstMatch)
+            {
+                _windowCheckOutline.ConfirmCapture(firstMatch);
+                ShowWindowCheckStatus(I18n.Format("rules.matching_open_windows", result.MatchCount), UiPalette.EmeraldText);
+            }
+            else if (readTitles && _platform == DesktopPlatform.MacOS && result.HasUnreadableTitle &&
+                _controller.Platform.CheckAccessibilityTrust?.Invoke() == false)
+            {
+                ShowWindowCheckStatus(I18n.Get("rules.no_matching_windows_check_mac_permission"), UiPalette.AmberText);
+            }
             else
-                SetMatchBadge(I18n.Get("rules.no_match"), UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText);
+            {
+                ShowWindowCheckStatus(I18n.Get("rules.no_matching_open_windows"), UiPalette.AmberText);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception)
+        {
+            if (!token.IsCancellationRequested)
+                ShowWindowCheckStatus(I18n.Get("rules.check_window_failed"), UiPalette.DangerText);
+        }
+        finally
+        {
+            if (_windowCheck == check)
+            {
+                _windowCheck = null;
+                _checkWindowButton.IsEnabled = true;
+            }
         }
     }
 
-    private void SetMatchBadge(string text, IBrush bg, IBrush border, IBrush fg)
+    private void ResetWindowCheck()
     {
-        _matchResultText.Text = text;
-        _matchResultText.Foreground = fg;
-        _matchResultBadge.Background = bg;
-        _matchResultBadge.BorderBrush = border;
+        _windowCheck?.Cancel();
+        _windowCheck = null;
+        _windowCheckOutline.Clear();
+        _windowCheckStatus.IsVisible = false;
+    }
+
+    private void ShowWindowCheckStatus(string text, IBrush foreground)
+    {
+        _windowCheckStatus.Text = text;
+        _windowCheckStatus.Foreground = foreground;
+        _windowCheckStatus.IsVisible = true;
     }
 
     private void CommitRule()

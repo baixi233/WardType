@@ -44,23 +44,110 @@ public sealed class UiHeadlessRenderTests
     }
 
     [AvaloniaFact]
-    public async Task EscapeCancelsWindowRuleDragsBeforeMouseRelease()
+    public async Task RuleEditorChecksOpenWindowsUsingTheCurrentRule()
     {
-        var dataDirectory = Directory.CreateTempSubdirectory("wt-rule-drag-");
-        var windowPlatform = new RuleDragWindowPlatform();
-        var defaults = PlatformServices.CreateDefault();
-        var platform = new PlatformServices
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-rule-check-");
+        var windowPlatform = new TestRuleWindowPlatform
         {
-            WindowPlatform = windowPlatform,
-            AutoTypeInjector = defaults.AutoTypeInjector,
-            HotkeyService = defaults.HotkeyService,
-            SessionMonitor = defaults.SessionMonitor,
-            SignatureVerifier = defaults.SignatureVerifier
+            VisibleWindows =
+            [
+                CreateWindow("WeChat.exe", "First window", DesktopPlatform.Windows),
+                CreateWindow("wechat.exe", "Second window", DesktopPlatform.Windows),
+                CreateWindow("chrome.exe", "Web login", DesktopPlatform.Windows),
+                CreateWindow("wechat.exe", "Other platform", DesktopPlatform.MacOS)
+            ]
         };
 
         try
         {
-            using var controller = new AppController(platform, new InMemoryVault(), new Preferences(),
+            using var controller = new AppController(CreateRuleTestPlatform(windowPlatform), new InMemoryVault(), new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            var editor = new RuleEditorDialog(controller);
+            editor.Show();
+            Dispatcher.UIThread.RunJobs();
+            try
+            {
+                var check = FindButton("rules.check_window");
+                var save = FindButton("rules.save_desktop_rule");
+                var pattern = Assert.Single(editor.GetVisualDescendants().OfType<TextBox>(), box =>
+                    Equals(box.Watermark, I18n.Get("rules.e_g_wechat_exe_or_finance")));
+                Assert.False(check.IsEnabled);
+
+                pattern.Text = "  WECHAT.exe  ";
+                Dispatcher.UIThread.RunJobs();
+                await CheckAsync(check);
+                Assert.True(Shows(I18n.Format("rules.matching_open_windows", 2)));
+                Assert.False(windowPlatform.ReadTitles);
+
+                pattern.Text = "chrome.exe";
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(Shows(I18n.Format("rules.matching_open_windows", 2)));
+                await CheckAsync(check);
+                Assert.True(Shows(I18n.Get("rules.no_matching_open_windows")));
+                Assert.True(save.IsEnabled);
+
+                var field = Assert.Single(editor.GetVisualDescendants().OfType<ComboBox>(), combo =>
+                    combo.IsEffectivelyVisible && combo.Items.Count == 2);
+                field.SelectedIndex = 1;
+                pattern.Text = "Web login";
+                Dispatcher.UIThread.RunJobs();
+                await CheckAsync(check);
+                Assert.True(windowPlatform.ReadTitles);
+                Assert.True(Shows(I18n.Format("rules.matching_open_windows", 1)));
+            }
+            finally
+            {
+                editor.Close();
+            }
+
+            bool Shows(string text) => editor.GetVisualDescendants().OfType<TextBlock>()
+                .Any(control => control.IsEffectivelyVisible && control.Text == text);
+
+            Button FindButton(string key) => Assert.Single(editor.GetVisualDescendants().OfType<Button>(), button =>
+                button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == I18n.Get(key)));
+        }
+        finally
+        {
+            dataDirectory.Delete(recursive: true);
+        }
+
+        static InspectedWindowInfo CreateWindow(string exe, string title, DesktopPlatform platform) => new()
+        {
+            Context = new WindowContext { Platform = platform, ExecutableName = exe, WindowTitle = title },
+            Bounds = new DesktopWindowBounds(1500, 60, 400, 300)
+        };
+
+        static async Task CheckAsync(Button button)
+        {
+            Assert.True(button.IsEnabled);
+            var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property == InputElement.IsEnabledProperty && button.IsEnabled) finished.TrySetResult();
+            }
+
+            button.PropertyChanged += OnPropertyChanged;
+            try
+            {
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            finally
+            {
+                button.PropertyChanged -= OnPropertyChanged;
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task EscapeCancelsWindowRuleDragsBeforeMouseRelease()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-rule-drag-");
+        var windowPlatform = new TestRuleWindowPlatform();
+
+        try
+        {
+            using var controller = new AppController(CreateRuleTestPlatform(windowPlatform), new InMemoryVault(), new Preferences(),
                 customDataDirectory: dataDirectory.FullName);
             await controller.UnlockWithMasterPasswordAsync("demo");
             var main = new MainWindow(controller);
@@ -635,10 +722,31 @@ public sealed class UiHeadlessRenderTests
         frame!.Save(path);
     }
 
-    private sealed class RuleDragWindowPlatform : IWindowPlatform
+    private static PlatformServices CreateRuleTestPlatform(IWindowPlatform windowPlatform)
+    {
+        var defaults = PlatformServices.CreateDefault();
+        return new PlatformServices
+        {
+            WindowPlatform = windowPlatform,
+            AutoTypeInjector = defaults.AutoTypeInjector,
+            HotkeyService = defaults.HotkeyService,
+            SessionMonitor = defaults.SessionMonitor,
+            SignatureVerifier = defaults.SignatureVerifier
+        };
+    }
+
+    private sealed class TestRuleWindowPlatform : IWindowPlatform
     {
         public DesktopPlatform Platform => DesktopPlatform.Windows;
         public int Inspections { get; private set; }
+        public IReadOnlyList<InspectedWindowInfo> VisibleWindows { get; init; } = [];
+        public bool ReadTitles { get; private set; }
+
+        public IReadOnlyList<InspectedWindowInfo> ListVisibleWindows(bool readTitles, CancellationToken token)
+        {
+            ReadTitles = readTitles;
+            return VisibleWindows;
+        }
 
         public InspectedWindowInfo? InspectWindowAtCursor(ISet<nint>? ignoredWindows = null)
         {

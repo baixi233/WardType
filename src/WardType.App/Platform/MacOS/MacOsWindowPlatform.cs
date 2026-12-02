@@ -155,82 +155,102 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
             MacOsInterop.CFRelease(ev);
         }
 
+        foreach (var window in EnumerateVisibleWindows(readTitles: true, cursor))
+        {
+            // A normal WardType window blocks probing any app behind it.
+            if (window.Pid == Environment.ProcessId || ignoredWindows?.Contains(window.Id) == true)
+                return null;
+
+            string title = string.IsNullOrWhiteSpace(window.Title) ? ReadFocusedWindowTitleViaAx(window.Pid) : window.Title;
+            return CreateInspectedWindow(window, MacOsInterop.GetRunningApplication(window.Pid), title, readTitle: true);
+        }
+
+        return null;
+    }
+
+    public IReadOnlyList<InspectedWindowInfo> ListVisibleWindows(bool readTitles, CancellationToken token)
+    {
+        if (!OperatingSystem.IsMacOS()) return [];
+
+        var apps = new Dictionary<int, MacOsInterop.RunningAppInfo?>();
+        var accessibleTitles = new Dictionary<int, List<(DesktopWindowBounds Bounds, string Title)>>();
+        bool canReadAxTitles = readTitles && IsAccessibilityTrusted();
+        var windows = new List<InspectedWindowInfo>();
+        foreach (var window in EnumerateVisibleWindows(readTitles))
+        {
+            token.ThrowIfCancellationRequested();
+            if (window.Pid == Environment.ProcessId) continue;
+
+            if (!apps.TryGetValue(window.Pid, out var app))
+                apps.Add(window.Pid, app = MacOsInterop.GetRunningApplication(window.Pid));
+
+            string title = window.Title;
+            if (canReadAxTitles)
+            {
+                if (!accessibleTitles.TryGetValue(window.Pid, out var titles))
+                    accessibleTitles.Add(window.Pid, titles = ReadWindowTitlesViaAx(window.Pid, token));
+                string accessibleTitle = ResolveWindowTitle(window.Bounds, titles);
+                if (!string.IsNullOrWhiteSpace(accessibleTitle)) title = accessibleTitle;
+            }
+
+            windows.Add(CreateInspectedWindow(window, app, title, readTitle: false));
+        }
+        return windows;
+    }
+
+    private readonly record struct VisibleWindow(int Pid, int Id, DesktopWindowBounds Bounds, string Title, string OwnerName);
+
+    private static IEnumerable<VisibleWindow> EnumerateVisibleWindows(bool readTitles, MacOsInterop.CGPoint? cursor = null)
+    {
         nint list = MacOsInterop.CGWindowListCopyWindowInfo(
-            MacOsInterop.kCGWindowListOptionOnScreenOnly | MacOsInterop.kCGWindowListExcludeDesktopElements,
-            0);
-        if (list == nint.Zero) return null;
+            MacOsInterop.kCGWindowListOptionOnScreenOnly | MacOsInterop.kCGWindowListExcludeDesktopElements, 0);
+        if (list == nint.Zero) yield break;
 
-        int selfPid = Environment.ProcessId;
-        int hitPid = 0;
-        nint hitWindowId = nint.Zero;
-        DesktopWindowBounds? hitBounds = null;
-        string cgTitle = string.Empty;
-        string cgOwnerName = string.Empty;
-
+        nint boundsKey = MacOsInterop.CreateCfString("kCGWindowBounds");
         try
         {
+            if (boundsKey == nint.Zero) yield break;
             nint count = MacOsInterop.CFArrayGetCount(list);
-            for (nint i = 0; i < count; i++)
+            for (nint index = 0; index < count; index++)
             {
-                nint dict = MacOsInterop.CFArrayGetValueAtIndex(list, i);
-                if (dict == nint.Zero) continue;
-
-                // Normal application windows sit at layer 0 (skip menubar, dock, overlays, desktop wallpaper)
-                if (!MacOsInterop.TryReadCfInt(dict, "kCGWindowLayer", out int layer) || layer != 0)
+                nint dict = MacOsInterop.CFArrayGetValueAtIndex(list, index);
+                if (dict == nint.Zero ||
+                    !MacOsInterop.TryReadCfInt(dict, "kCGWindowLayer", out int layer) || layer != 0 ||
+                    !MacOsInterop.TryReadCfInt(dict, "kCGWindowOwnerPID", out int pid) || pid <= 0 ||
+                    !MacOsInterop.TryReadCfInt(dict, "kCGWindowNumber", out int id) || id == 0)
                     continue;
 
-                if (!MacOsInterop.TryReadCfInt(dict, "kCGWindowOwnerPID", out int pid) || pid <= 0)
+                nint boundsDict = MacOsInterop.CFDictionaryGetValue(dict, boundsKey);
+                if (boundsDict == nint.Zero ||
+                    !MacOsInterop.CGRectMakeWithDictionaryRepresentation(boundsDict, out var rect) ||
+                    rect.Size.Width <= 0 || rect.Size.Height <= 0 ||
+                    (cursor is { } point && !rect.Contains(point)))
                     continue;
 
-                int winId = 0;
-                MacOsInterop.TryReadCfInt(dict, "kCGWindowNumber", out winId);
-                nint boundsKey = MacOsInterop.CreateCfString("kCGWindowBounds");
-                if (boundsKey == nint.Zero) continue;
-                MacOsInterop.CGRect rect;
-                try
-                {
-                    nint boundsDict = MacOsInterop.CFDictionaryGetValue(dict, boundsKey);
-                    if (boundsDict == nint.Zero ||
-                        !MacOsInterop.CGRectMakeWithDictionaryRepresentation(boundsDict, out rect) ||
-                        !rect.Contains(cursor))
-                        continue;
-                }
-                finally
-                {
-                    MacOsInterop.CFRelease(boundsKey);
-                }
-
-                // The outline is above the normal window layer. A normal WardType window
-                // still blocks inspection of any app behind it.
-                if (pid == selfPid || (winId != 0 && ignoredWindows?.Contains(winId) == true))
-                    return null;
-
-                hitPid = pid;
-                hitWindowId = winId;
-                hitBounds = new DesktopWindowBounds(rect.Origin.X, rect.Origin.Y, rect.Size.Width, rect.Size.Height);
-                cgTitle = MacOsInterop.ReadCfDictString(dict, "kCGWindowName");
-                cgOwnerName = MacOsInterop.ReadCfDictString(dict, "kCGWindowOwnerName");
-                break;
+                yield return new VisibleWindow(pid, id,
+                    new DesktopWindowBounds(rect.Origin.X, rect.Origin.Y, rect.Size.Width, rect.Size.Height),
+                    readTitles ? MacOsInterop.ReadCfDictString(dict, "kCGWindowName") : string.Empty,
+                    MacOsInterop.ReadCfDictString(dict, "kCGWindowOwnerName"));
             }
         }
         finally
         {
+            if (boundsKey != nint.Zero) MacOsInterop.CFRelease(boundsKey);
             MacOsInterop.CFRelease(list);
         }
+    }
 
-        if (hitPid <= 0)
-            return null;
-
-        var appInfo = MacOsInterop.GetRunningApplication(hitPid);
+    private static InspectedWindowInfo CreateInspectedWindow(VisibleWindow window,
+        MacOsInterop.RunningAppInfo? appInfo, string title, bool readTitle)
+    {
         string bundleId = appInfo?.BundleId ?? string.Empty;
-        string appName = !string.IsNullOrWhiteSpace(appInfo?.LocalizedName) ? appInfo!.Value.LocalizedName : cgOwnerName;
+        string appName = appInfo is { LocalizedName.Length: > 0 } app ? app.LocalizedName : window.OwnerName;
         string exePath = appInfo?.ExecutablePath ?? string.Empty;
         string exeName = appInfo?.ExecutableName ?? string.Empty;
 
-        string title = !string.IsNullOrWhiteSpace(cgTitle) ? cgTitle : ReadFocusedWindowTitleViaAx(hitPid);
         string? unreadableReason = null;
 
-        if (string.IsNullOrEmpty(title))
+        if (readTitle && string.IsNullOrEmpty(title))
         {
             unreadableReason = !IsAccessibilityTrusted()
                 ? I18n.Get("macos.window_title_permission_required")
@@ -239,10 +259,10 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
 
         return new InspectedWindowInfo
         {
-            WindowHandle = hitWindowId,
-            ProcessId = (uint)hitPid,
+            WindowHandle = window.Id,
+            ProcessId = (uint)window.Pid,
             UnreadableFieldReason = unreadableReason,
-            Bounds = hitBounds,
+            Bounds = window.Bounds,
             Context = new WindowContext
             {
                 Platform = DesktopPlatform.MacOS,
@@ -292,6 +312,106 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
     {
         var fg = MacOsInterop.GetFrontmostApplication();
         return fg is { Pid: int pid } && pid == (int)expectedPid;
+    }
+
+    private static List<(DesktopWindowBounds Bounds, string Title)> ReadWindowTitlesViaAx(int pid, CancellationToken token)
+    {
+        var titles = new List<(DesktopWindowBounds, string)>();
+        nint app = MacOsInterop.AXUIElementCreateApplication(pid);
+        if (app == nint.Zero) return titles;
+
+        nint windowsKey = MacOsInterop.CreateCfString("AXWindows");
+        nint titleKey = MacOsInterop.CreateCfString("AXTitle");
+        nint positionKey = MacOsInterop.CreateCfString("AXPosition");
+        nint sizeKey = MacOsInterop.CreateCfString("AXSize");
+        nint windows = nint.Zero;
+        try
+        {
+            if (windowsKey == nint.Zero || titleKey == nint.Zero || positionKey == nint.Zero || sizeKey == nint.Zero)
+                return titles;
+
+            const float timeoutSeconds = 0.15f;
+            MacOsInterop.AXUIElementSetMessagingTimeout(app, timeoutSeconds);
+            windows = CopyAxAttribute(app, windowsKey);
+            if (windows == nint.Zero || MacOsInterop.CFGetTypeID(windows) != MacOsInterop.CFArrayGetTypeID())
+                return titles;
+
+            nint count = MacOsInterop.CFArrayGetCount(windows);
+            for (nint index = 0; index < count; index++)
+            {
+                token.ThrowIfCancellationRequested();
+                nint window = MacOsInterop.CFArrayGetValueAtIndex(windows, index);
+                if (window == nint.Zero) continue;
+                MacOsInterop.AXUIElementSetMessagingTimeout(window, timeoutSeconds);
+                if (ReadAxWindowBounds(window, positionKey, sizeKey) is not { } bounds) continue;
+
+                nint title = CopyAxAttribute(window, titleKey);
+                try
+                {
+                    titles.Add((bounds, MacOsInterop.ReadCfString(title)));
+                }
+                finally
+                {
+                    if (title != nint.Zero) MacOsInterop.CFRelease(title);
+                }
+            }
+            return titles;
+        }
+        finally
+        {
+            if (windows != nint.Zero) MacOsInterop.CFRelease(windows);
+            if (sizeKey != nint.Zero) MacOsInterop.CFRelease(sizeKey);
+            if (positionKey != nint.Zero) MacOsInterop.CFRelease(positionKey);
+            if (titleKey != nint.Zero) MacOsInterop.CFRelease(titleKey);
+            if (windowsKey != nint.Zero) MacOsInterop.CFRelease(windowsKey);
+            MacOsInterop.CFRelease(app);
+        }
+    }
+
+    private static nint CopyAxAttribute(nint element, nint key) =>
+        MacOsInterop.AXUIElementCopyAttributeValue(element, key, out nint value) == MacOsInterop.kAXErrorSuccess
+            ? value
+            : nint.Zero;
+
+    private static DesktopWindowBounds? ReadAxWindowBounds(nint window, nint positionKey, nint sizeKey)
+    {
+        const int pointType = 1;
+        const int sizeType = 2;
+        nint position = CopyAxAttribute(window, positionKey);
+        nint size = CopyAxAttribute(window, sizeKey);
+        try
+        {
+            nuint valueType = MacOsInterop.AXValueGetTypeID();
+            if (position == nint.Zero || size == nint.Zero ||
+                MacOsInterop.CFGetTypeID(position) != valueType || MacOsInterop.CFGetTypeID(size) != valueType ||
+                !MacOsInterop.AXValueGetPoint(position, pointType, out var point) ||
+                !MacOsInterop.AXValueGetSize(size, sizeType, out var dimensions))
+                return null;
+
+            return new DesktopWindowBounds(point.X, point.Y, dimensions.Width, dimensions.Height);
+        }
+        finally
+        {
+            if (size != nint.Zero) MacOsInterop.CFRelease(size);
+            if (position != nint.Zero) MacOsInterop.CFRelease(position);
+        }
+    }
+
+    private static string ResolveWindowTitle(DesktopWindowBounds bounds, List<(DesktopWindowBounds Bounds, string Title)> titles)
+    {
+        // Core Graphics and Accessibility can round the same window's geometry differently.
+        const double roundingTolerance = 1;
+        string? title = null;
+        foreach (var (candidate, candidateTitle) in titles)
+        {
+            if (Math.Abs(bounds.X - candidate.X) > roundingTolerance || Math.Abs(bounds.Y - candidate.Y) > roundingTolerance ||
+                Math.Abs(bounds.Width - candidate.Width) > roundingTolerance || Math.Abs(bounds.Height - candidate.Height) > roundingTolerance)
+                continue;
+
+            if (title != null && title != candidateTitle) return string.Empty;
+            title = candidateTitle;
+        }
+        return title ?? string.Empty;
     }
 
     private static string ReadFocusedWindowTitleViaAx(int pid)

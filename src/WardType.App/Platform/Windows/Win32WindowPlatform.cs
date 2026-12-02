@@ -82,22 +82,50 @@ public sealed class Win32WindowPlatform : IWindowPlatform
 
         nint root = GetAncestor(hit, GA_ROOT);
         if (root == nint.Zero) root = hit;
-        if (root == GetShellWindow()) return null;
-        if (ignoredWindows != null && ignoredWindows.Contains(root)) return null;
+        if (root == GetShellWindow() || ignoredWindows?.Contains(root) == true) return null;
+        return InspectWindow(root, readTitle: true);
+    }
 
+    public IReadOnlyList<InspectedWindowInfo> ListVisibleWindows(bool readTitles, CancellationToken token)
+    {
+        if (!OperatingSystem.IsWindows()) return [];
+
+        const int cloakedAttribute = 14;
+        const uint monitorDefaultToNull = 0;
+        nint shell = GetShellWindow();
+        var windows = new List<InspectedWindowInfo>();
+        EnumWindows((window, _) =>
+        {
+            if (token.IsCancellationRequested) return false;
+            if (window == shell || !IsWindowVisible(window) || IsIconic(window) ||
+                MonitorFromWindow(window, monitorDefaultToNull) == nint.Zero ||
+                (DwmGetWindowAttribute(window, cloakedAttribute, out int cloaked, sizeof(int)) == 0 && cloaked != 0))
+                return true;
+
+            var inspected = InspectWindow(window, readTitles);
+            if (inspected?.Bounds is { Width: > 0, Height: > 0 })
+                windows.Add(inspected);
+            return true;
+        }, nint.Zero);
+        token.ThrowIfCancellationRequested();
+        return windows;
+    }
+
+    private InspectedWindowInfo? InspectWindow(nint root, bool readTitle)
+    {
         uint threadId = GetWindowThreadProcessId(root, out uint pid);
         if (threadId == 0 || pid == 0 || pid == GetCurrentProcessId())
             return null;
 
         uint effectivePid = UnwrapApplicationFrameHostPid(root, pid);
-        string title = ReadWindowTitle(root);
+        string title = readTitle ? ReadWindowTitle(root) : string.Empty;
         string exePath = QueryExecutablePath(effectivePid);
         string exeName = string.IsNullOrEmpty(exePath) ? string.Empty : Path.GetFileName(exePath);
 
         string? unreadableReason = null;
         if (string.IsNullOrEmpty(exeName))
             unreadableReason = I18n.Get("windows.target_window_elevated_or_protected_by_os_exe");
-        else if (string.IsNullOrEmpty(title))
+        else if (readTitle && string.IsNullOrEmpty(title))
             unreadableReason = I18n.Get("windows.target_window_has_no_visible_title_matching_by");
 
         bool targetElevated = IsProcessElevated(effectivePid);
@@ -122,7 +150,7 @@ public sealed class Win32WindowPlatform : IWindowPlatform
     private static DesktopWindowBounds? ReadVisibleBounds(nint window)
     {
         const int extendedFrameBounds = 9;
-        if (DwmGetWindowAttribute(window, extendedFrameBounds, out var rect, Marshal.SizeOf<RECT>()) != 0 &&
+        if (DwmGetWindowAttribute(window, extendedFrameBounds, out RECT rect, Marshal.SizeOf<RECT>()) != 0 &&
             !GetWindowRect(window, out rect))
             return null;
 
@@ -410,7 +438,11 @@ public sealed class Win32WindowPlatform : IWindowPlatform
     }
 
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out RECT value, int size);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out RECT rect);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, nint state);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint window, uint flags);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern nint GetShellWindow();
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT pt);

@@ -1,5 +1,8 @@
 # 项目历史记录
 
+- **[2026-11-29] [需求/决策] `已完成` 暂停 Linux 应用测试**
+  - 来源与影响：`39fc968` 将应用 CI 测试矩阵限定在 Windows、macOS，Linux 原生集成仍属 Phase 3。
+
 - **[2026-11-29] [Bug] `已完成` macOS 快捷键与辅助功能授权刷新**
   - 原因与修复：`9b49110` 更新平台专用默认键位，并在回到应用后复核授权。涉及 [快捷键注册](../src/WardType.Core/Configuration/ShortcutRegistry.cs) 与 [平台服务](../src/WardType.App/Platform/PlatformServices.cs)。
 

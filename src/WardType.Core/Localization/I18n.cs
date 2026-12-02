@@ -982,8 +982,13 @@ public static class I18n
         Seed("windows.bw_exe_certificate_publisher_does_not_match_bitwarden", "bw.exe 的证书发布者与 Bitwarden Inc. 不符，核心已拒绝安装。", "bw.exe certificate publisher does not match Bitwarden Inc.; installation refused.", "bw.exe の署名発行者が Bitwarden Inc. と一致しないため、インストールを中止しました。");
         Seed("macos.auto_type.keyboard_event_allocation_failed", "macOS 无法创建键盘输入事件，已停止填充。", "macOS failed to allocate a keyboard event; autofill stopped.", "macOS でキーボードイベントを作成できなかったため、自動入力を中止しました。");
         Seed("macos.auto_type.special_key_post_failed", "macOS 无法发送功能键事件，已停止填充。", "macOS failed to post special key event; autofill stopped.", "macOS で特殊キーイベントを送信できなかったため、自動入力を中止しました。");
-        Seed("rules.matched", "✓ 样本匹配命中", "✓ Matched", "✓ サンプル一致");
-        Seed("rules.no_match", "✕ 样本未命中", "✕ No Match", "✕ 一致しません");
+        Seed("rules.check_window", "校验窗口", "Check Windows", "ウィンドウを照合", "校驗視窗");
+        Seed("rules.checking_open_windows", "正在查找已打开的窗口…", "Checking open windows…", "開いているウィンドウを照合中…", "正在尋找已開啟的視窗…");
+        Seed("rules.matching_open_windows", "找到 {0} 个匹配窗口", "Matching windows: {0}", "一致したウィンドウ：{0} 件", "找到 {0} 個符合的視窗");
+        Seed("rules.no_matching_open_windows", "没有找到匹配的窗口", "No matching open windows", "一致するウィンドウがありません", "找不到符合的視窗");
+        Seed("rules.no_matching_windows_check_mac_permission", "没有找到匹配窗口。读取更多窗口标题需要辅助功能权限。", "No matching windows found. Accessibility permission can help read more window titles.", "一致するウィンドウがありません。さらにタイトルを取得するにはアクセシビリティ権限が必要です。", "找不到符合的視窗。讀取更多視窗標題需要輔助使用權限。");
+        Seed("rules.check_window_platform_unavailable", "请在规则对应的 Windows 或 macOS 上校验。", "Check this rule on its corresponding Windows or macOS system.", "ルールの対象である Windows または macOS で照合してください。", "請在規則對應的 Windows 或 macOS 上校驗。");
+        Seed("rules.check_window_failed", "无法查询窗口，请重试。", "Could not check windows. Try again.", "ウィンドウを照合できませんでした。もう一度お試しください。", "無法查詢視窗，請重試。");
         Seed("auto_type.unsupported_control_characters", "「{0}」包含控制字符，无法通过模拟键盘输入，请使用安全复制。", "'{0}' contains control characters that cannot be typed via keyboard simulation. Use Secure Copy instead.", "「{0}」に制御文字が含まれているため自動入力できません。安全コピーをご利用ください。");
         Seed("about.last_checked", "上次检查时间：{0:yyyy-MM-dd HH:mm}。", "Last checked: {0:yyyy-MM-dd HH:mm}.", "最終確認: {0:yyyy-MM-dd HH:mm}。");
         Seed("cli.download_size_exceeded", "下载体积超出 GitHub 发布声明大小，已中止。", "Downloaded size exceeded the published GitHub asset size; aborted.", "ダウンロードサイズが GitHub リリース情報の上限を超えたため中止しました。");
@@ -1065,7 +1070,6 @@ public static class I18n
         Seed("auto_type.unexpected_in_auto_type_sequence", "序列中存在多余的 '}'。", "Unexpected '}' in Auto-Type sequence.", "入力シーケンスに余分な '}' があります。");
         Seed("auto_type.unclosed_in_auto_type_sequence", "序列中存在未闭合的 '{'。", "Unclosed '{' in Auto-Type sequence.", "入力シーケンスに閉じられていない '{' があります。");
         Seed("auto_type.auto_type_literals_cannot_contain_control_characters", "序列字面量不能包含控制字符。", "Auto-Type literals cannot contain control characters.", "入力シーケンスのリテラルに制御文字は使用できません。");
-        Seed("rules.invalid_sequence", "序列语法有误", "Invalid Sequence", "シーケンス構文エラー");
         Seed("common.app_exe", "应用 EXE", "App EXE", "アプリ EXE");
         Seed("rules.exe_filename_preferred", "应用 EXE 文件名（推荐）", "EXE Filename (Preferred)", "アプリ EXE ファイル名（推奨）");
         Seed("shortcuts.reset_global_conflict", "应用内快捷键已全部恢复默认，但默认全局快捷键 {0} 当前被其他程序占用。", "In-app shortcuts restored to defaults, but default global shortcut {0} is currently occupied by another app.", "アプリ内ショートカットを既定値に戻しましたが、グローバルショートカット {0} は他アプリに使用されています。");
@@ -1144,7 +1148,6 @@ public static class I18n
         Seed("windows.auto_type.focus_changed_before_typing", "检测到目标输入框在开始前已改变，已中止自动输入。", "Focused input control changed before typing started; auto-type aborted.", "入力開始前に対象フィールドが変更されたため、自動入力を中止しました。");
         Seed("macos.auto_type.mouse_click_detected_autofill_aborted_safely", "检测到鼠标点击，已安全中止填充。", "Mouse click detected; autofill aborted safely.", "マウスクリックを検出したため、自動入力を安全に中止しました。");
         Seed("common.regex_match", "正则匹配", "Regex Match", "正規表現一致");
-        Seed("rules.invalid_regex", "正则无效", "Invalid Regex", "無効な正規表現");
         Seed("rules.invalid_regex_syntax", "正则表达式语法错误：{0}", "Invalid regex syntax: {0}", "正規表現の構文エラー: {0}");
         Seed("about.downloading_wardtype_v", "正在下载 WardType v{0} · {1}%", "Downloading WardType v{0} · {1}%", "WardType v{0} をダウンロード中 · {1}%");
         Seed("updates.downloading_wardtype_v", "正在下载 WardType v{0}…", "Downloading WardType v{0}…", "WardType v{0} をダウンロード中…");
@@ -1159,7 +1162,6 @@ public static class I18n
         Seed("cli.querying_cli_releases_via_github_mirror", "正在通过 GitHub 加速地址查询 CLI 版本…", "Querying CLI releases via GitHub mirror…", "GitHub ミラー経由で CLI バージョン一覧を取得中…");
         Seed("vault.configuring_server_verifying_credentials_bitwarden_cli", "正在配置服务器并向 Bitwarden CLI 验证凭据…", "Configuring server and verifying credentials with Bitwarden CLI…", "サーバーを設定し Bitwarden CLI で認証中…");
         Seed("quick_access.no_matching_login_items_found", "没有匹配的登录条目。", "No matching login items found.", "一致するログイン項目がありません。");
-        Seed("rules.browser_exe_ignored", "浏览器 EXE 不参与应用匹配", "Browser EXE Ignored", "ブラウザ EXE は除外");
         Seed("quick_access.browser_use_browser_extension_sites", "浏览器 · 网页推荐用官方扩展", "Browser · Use Browser Extension for Sites", "ブラウザ · Web サイトは公式拡張を推奨");
         Seed("rules.browser_process_names_match_all_tabs_select_window", "浏览器进程名代表整个浏览器，请改选「窗口标题」或使用官方浏览器扩展。", "Browser process names match all tabs. Select 'Window Title' or use the browser extension.", "ブラウザ実行ファイルは全タブに一致するため、「ウィンドウタイトル」を選ぶか公式ブラウザ拡張をご利用ください。");
         Seed("entry.add_drag_window_rule", "添加 / 拖动捕获窗口规则…", "Add / Drag Window Rule…", "ウィンドウルールを追加 / ドラッグ取得…");
@@ -1179,7 +1181,6 @@ public static class I18n
         Seed("windows.target_window_has_no_visible_title_matching_by", "目标窗口未公开窗口标题，建议使用应用 EXE 名称匹配。", "Target window has no visible title; matching by App EXE Name is recommended.", "対象ウィンドウにタイトルがありません。アプリ EXE 名での一致をおすすめします。");
         Seed("windows.target_window_elevated_or_protected_by_os_exe", "目标窗口权限较高或受系统保护，无法读取其 EXE 名称（可手动输入或改用窗口标题）。", "Target window is elevated or protected by the OS; EXE name cannot be read (enter manually or match by window title).", "対象ウィンドウが保護されているため EXE 名を読み取れません（手動入力するかタイトル一致を使用してください）。");
         Seed("auto_type.aborted_on_focus_loss", "目标窗口焦点已切换，已立即中止自动输入以保护密码。", "Target window lost focus; auto-type aborted immediately to protect credentials.", "対象ウィンドウからフォーカスが外れたため、保護のため自動入力を中止しました。");
-        Seed("rules.enter_pattern", "等待输入规则值", "Enter Pattern", "パターンを入力");
         Seed("accounts.paste_personal_api_key_client_secret", "粘贴 Personal API Key 的 client_secret", "Paste Personal API Key client_secret", "Personal API Key の client_secret を貼り付け");
         Seed("rules.exact_match", "精确匹配", "Exact Match", "完全一致");
         Seed("rules.exact_match_recommended", "精确匹配（推荐）", "Exact Match", "完全一致（推奨）");
@@ -1204,7 +1205,6 @@ public static class I18n
         Seed("accounts.authentication_method", "认证方式", "Authentication Method", "認証方式");
         Seed("entry.favorite_prioritize_in_lists", "设为收藏条目（优先排序）", "Favorite (prioritize in lists)", "お気に入りに登録（優先表示）");
         Seed("security.set_local_quick_pin", "设置本地快捷 PIN", "Set Local Quick PIN", "ローカル クイック PIN の設定");
-        Seed("rules.sample_input_editable_live_preview", "试匹配样本（可修改文本测试边界情况）", "Sample Input (Editable for Live Preview)", "テストサンプル（編集して一致確認可能）");
         Seed("quick_access.no_password_saved_on_item", "该条目没有保存密码。", "No password saved on this item.", "この項目にはパスワードが保存されていません。");
         Seed("quick_access.no_username_saved_on_item", "该条目没有保存用户名。", "No username saved on this item.", "この項目にはユーザー名が保存されていません。");
         Seed("auto_type.field_empty_on_entry_choose_another_fill_mode", "该条目的「{0}」为空，请改用其他填充方式或先补充条目内容。", "The '{0}' field is empty on this entry. Choose another fill mode or edit the entry first.", "この項目の「{0}」は空です。別の入力方式を選ぶか先に内容を編集してください。");
@@ -1241,9 +1241,7 @@ public static class I18n
         Seed("quick_access.enter_master_password_press_enter", "输入主密码按 Enter…", "Enter Master Password and press Enter…", "マスターパスワードを入力して Enter…");
         Seed("quick_access.enter_quick_pin_press_enter", "输入快捷 PIN 按 Enter…", "Enter Quick PIN and press Enter…", "クイック PIN を入力して Enter…");
         Seed("quick_access.unlock_with_quick_pin", "输入快捷 PIN 解锁", "Unlock with Quick PIN", "クイック PIN でロック解除");
-        Seed("rules.enter_sample_text_test_matching_live", "输入或使用检测到的窗口属性值进行实时试匹配…", "Enter sample text to test matching live…", "サンプルテキストを入力してリアルタイムで一致テスト…");
         Seed("security.enter_local_quick_pin", "输入本地快捷 PIN", "Enter Local Quick PIN", "ローカル クイック PIN を入力");
-        Seed("rules.enter_sample", "输入样本可预览命中", "Enter Sample", "サンプルを入力");
         Seed("cli.response_not_valid_github_release_json", "返回内容不是有效的 GitHub Release JSON。", "Response is not valid GitHub Release JSON.", "応答が有効な GitHub Release JSON ではありません。");
         Seed("cli.item_not_login_record", "这个条目不是登录类型记录。", "This item is not a login record.", "この項目はログイン形式のレコードではありません。");
         Seed("cli.item_does_not_have_valid_totp_verification_code", "这个条目没有可用的动态验证码 (TOTP)。", "This item does not have a valid TOTP verification code.", "この項目には有効な 2FA コード (TOTP) がありません。");

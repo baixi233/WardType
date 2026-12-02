@@ -39,9 +39,9 @@
   - **Smart Fill (Rule Sequence)** runs the matched rule's custom keystrokes when available, otherwise the global default sequence. Pro supports customizing both. **Standard Fill** always types `Username → Tab → Password`. The single-field modes type only the selected field. All modes use the same entry recommendations.
   - **2FA Handoff**: Optionally copies the live TOTP verification code to clipboard automatically after autofilling a 2FA login.
   - After Auto-Type, a brief toast confirms that typing finished and indicates when the verification code was copied. The target app keeps keyboard focus.
-- **🎯 Drag-to-Detect Window Crosshair & Live Regex Preview**
-  - Press and drag the "Drag to Target Window" crosshair from the item inspector or rule editor. An outline shows which desktop window is under the cursor. Release to capture its attributes, and the outline flashes twice to confirm. Press **Esc** during the drag to cancel.
-  - Test **Exact Match** or **Regular Expression** (Pro, with a 50 ms timeout) against a sample. **Advanced Options** shows the generated URI and optional custom keystroke sequence.
+- **🎯 Drag-to-Detect and Check Open Windows**
+  - Press and drag the "Drag to Target Window" crosshair from the item inspector or rule editor. An outline shows which desktop window is under the cursor. Release to capture its attributes, and the outline flashes three times to confirm. Press **Esc** during the drag to cancel.
+  - Click **Check Windows** below the match value to test an **Exact Match** or **Regular Expression** (Pro, with a 50 ms timeout) against open windows. The result shows the number of matches and flashes an outline around one matching window three times. **Advanced Options** shows the generated URI and optional custom keystroke sequence.
 - **🔄 Zero-Intrusion Cross-Device Rule Sync (`wardtype://`)**
   - Stores desktop rules in Bitwarden's native `login.uris` with **`Never match` (`Never = 5`)**, syncing end-to-end across devices without polluting official browser extensions or mobile autofill.
   - **Dual-Device Concurrency Merge**: Automatically syncs the latest cloud revision before adding or removing desktop rules, preserving concurrent password, website URI match mode, TOTP secret, and custom field changes from other devices; aborts full-item overwrites when a revision conflict is detected.
@@ -75,7 +75,7 @@
 ### Master-Detail Vault Browser & Live Inspector
 ![WardType Main Window](docs/images/en/main-vault.png)
 
-| Spotlight Global Quick Access Panel | Drag-to-Detect Rule Editor & Live Preview |
+| Spotlight Global Quick Access Panel | Drag-to-Detect Rule Editor & Window Check |
 | :---: | :---: |
 | ![Quick Access Panel](docs/images/en/quick-access.png) | ![Rule Editor](docs/images/en/rule-editor.png) |
 

@@ -81,6 +81,7 @@ public sealed class PlatformServices : IDisposable
         public DesktopPlatform Platform => DesktopPlatformExtensions.Current;
         public CapturedWindowTarget? CaptureForegroundTarget(ISet<nint>? ignoredWindows = null) => null;
         public InspectedWindowInfo? InspectWindowAtCursor(ISet<nint>? ignoredWindows = null) => null;
+        public IReadOnlyList<InspectedWindowInfo> ListVisibleWindows(bool readTitles, CancellationToken token) => [];
         public ValueTask<bool> RestoreTargetWindowAsync(CapturedWindowTarget target, nint? pickerWindowHandle, CancellationToken token) =>
             ValueTask.FromResult(false);
     }

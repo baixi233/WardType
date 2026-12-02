@@ -103,6 +103,7 @@ internal static class MacOsInterop
     [DllImport(CoreFoundationLib)] internal static extern nint CFStringGetMaximumSizeForEncoding(nint length, uint encoding);
     [DllImport(CoreFoundationLib)] [return: MarshalAs(UnmanagedType.I1)] internal static extern bool CFStringGetCString(nint theString, byte[] buffer, nint bufferSize, uint encoding);
     [DllImport(CoreFoundationLib)] internal static extern nint CFArrayGetCount(nint theArray);
+    [DllImport(CoreFoundationLib)] internal static extern nuint CFArrayGetTypeID();
     [DllImport(CoreFoundationLib)] internal static extern nint CFArrayGetValueAtIndex(nint theArray, nint idx);
     [DllImport(CoreFoundationLib)] internal static extern nint CFDictionaryGetValue(nint theDict, nint key);
     [DllImport(CoreFoundationLib)] internal static extern nint CFDictionaryCreate(nint allocator, nint[] keys, nint[] values, nint numValues, nint keyCallBacks, nint valueCallBacks);
@@ -289,6 +290,20 @@ internal static class MacOsInterop
 
     [DllImport(ApplicationServicesLib)]
     internal static extern int AXUIElementCopyAttributeValue(nint element, nint attribute, out nint value);
+
+    [DllImport(ApplicationServicesLib)]
+    internal static extern int AXUIElementSetMessagingTimeout(nint element, float seconds);
+
+    [DllImport(ApplicationServicesLib)]
+    internal static extern nuint AXValueGetTypeID();
+
+    [DllImport(ApplicationServicesLib, EntryPoint = "AXValueGetValue")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal static extern bool AXValueGetPoint(nint value, int type, out CGPoint point);
+
+    [DllImport(ApplicationServicesLib, EntryPoint = "AXValueGetValue")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal static extern bool AXValueGetSize(nint value, int type, out CGSize size);
 
     #endregion
 
