@@ -114,8 +114,13 @@ public sealed class Preferences
         _ => FillPreset.SmartSequence
     };
 
+    public const int AutoLockNever = -1;
+
     public bool CopyTotpAfterAutofill { get; set; } = false;
     public int AutoLockMinutes { get; set; } = 15;
+
+    [JsonIgnore]
+    public bool IsNeverLockEnabled => AutoLockMinutes == AutoLockNever;
     public int AutoSyncMinutes { get; set; } = 15;
     public int ClipboardClearSeconds { get; set; } = 30;
     public bool UsePrivateCliPipe { get; set; } = true;
@@ -410,7 +415,9 @@ public sealed class Preferences
         AutoSubmitEnter = DefaultFillPreset == FillPreset.FillAndSubmit;
         Delay = Math.Clamp(Delay, 50, 3000);
         KeyPressIntervalMs = Math.Clamp(KeyPressIntervalMs, 0, 50);
-        AutoLockMinutes = Math.Clamp(AutoLockMinutes, 0, 240);
+        AutoLockMinutes = AutoLockMinutes == AutoLockNever
+            ? AutoLockNever
+            : Math.Clamp(AutoLockMinutes, 0, 240);
         AutoSyncMinutes = Math.Clamp(AutoSyncMinutes, 0, 240);
         ClipboardClearSeconds = Math.Clamp(ClipboardClearSeconds, 5, 300);
 

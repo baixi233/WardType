@@ -768,6 +768,11 @@ public static class I18n
         Seed("security.auto_lock.after_30_minutes_of_inactivity", "30 分钟闲置后锁定", "After 30 minutes of inactivity", "30 分間のアイドル後にロック");
         Seed("security.auto_lock.after_60_minutes_of_inactivity", "60 分钟闲置后锁定", "After 60 minutes of inactivity", "60 分間のアイドル後にロック");
         Seed("security.auto_lock.only_on_system_lock_or_sleep", "仅在系统锁屏或睡眠时锁定", "Only on system lock or sleep", "OS ロック画面またはスリープ時のみ");
+        Seed("security.auto_lock.never",
+            "永不自动锁定（退出后仍需解锁）",
+            "Never auto-lock (unlock required after restart)",
+            "自動ロックしない（再起動時はロック解除が必要）",
+            "永不自動鎖定（結束後仍需解鎖）");
         Seed("security.auto_lock.clear_clipboard_after_seconds", "剪贴板密码自动清空（秒）", "Clear Clipboard After (seconds)", "クリップボード自動消去（秒）");
 
         // Auto-Type & Server Card

@@ -3114,6 +3114,7 @@ public sealed partial class MainWindow : Window
         _autoLockCombo.Items.Add(I18n.Get("security.auto_lock.after_30_minutes_of_inactivity"));
         _autoLockCombo.Items.Add(I18n.Get("security.auto_lock.after_60_minutes_of_inactivity"));
         _autoLockCombo.Items.Add(I18n.Get("security.auto_lock.only_on_system_lock_or_sleep"));
+        _autoLockCombo.Items.Add(I18n.Get("security.auto_lock.never"));
         _autoLockCombo.SelectionChanged += (_, _) =>
         {
             if (_suppressThemeSelectionEvent || _autoLockCombo.SelectedIndex < 0) return;
@@ -3124,11 +3125,20 @@ public sealed partial class MainWindow : Window
                 2 => 15,
                 3 => 30,
                 4 => 60,
+                5 => 0,
+                6 => Preferences.AutoLockNever,
                 _ => 0
             };
-            if (minutes == _controller.Preferences.AutoLockMinutes) return;
-            _controller.Preferences.AutoLockMinutes = minutes;
-            _controller.Preferences.Save();
+            try
+            {
+                if (!_controller.SetAutoLockPolicy(minutes)) return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                RefreshSettingsControls();
+                ShowTransientFooterNotice(ex.Message, isError: true);
+                return;
+            }
             string label = _autoLockCombo.SelectedItem?.ToString() ?? string.Empty;
             ShowTransientFooterNotice(I18n.Format("settings.applied_auto_lock_policy_set", label));
         };
@@ -3714,6 +3724,7 @@ public sealed partial class MainWindow : Window
         {
             _autoLockCombo.SelectedIndex = p.AutoLockMinutes switch
             {
+                Preferences.AutoLockNever => 6,
                 0 => 5,
                 <= 1 => 0,
                 <= 5 => 1,

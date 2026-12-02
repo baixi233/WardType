@@ -152,6 +152,8 @@ public sealed class AppController : IDisposable
         Platform.SessionMonitor.SessionLockedOrSuspended += () =>
             Dispatcher.UIThread.Post(() =>
             {
+                if (Preferences.IsNeverLockEnabled)
+                    return;
                 LockVault(I18n.Get("vault.system_locked_or_suspended_vault_locked_automatically"));
             });
 
@@ -666,6 +668,30 @@ public sealed class AppController : IDisposable
             Preferences.AutoSubmitEnter = previous == FillPreset.FillAndSubmit;
             throw;
         }
+    }
+
+    public bool SetAutoLockPolicy(int minutes)
+    {
+        int normalized = minutes == Preferences.AutoLockNever
+            ? Preferences.AutoLockNever
+            : Math.Clamp(minutes, 0, 240);
+        if (normalized == Preferences.AutoLockMinutes)
+            return false;
+
+        int previous = Preferences.AutoLockMinutes;
+        Preferences.AutoLockMinutes = normalized;
+        try
+        {
+            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
+        }
+        catch
+        {
+            Preferences.AutoLockMinutes = previous;
+            throw;
+        }
+
+        TouchActivity();
+        return true;
     }
 
     public string BuildRedactedDiagnosticReport()

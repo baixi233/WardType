@@ -707,6 +707,79 @@ public sealed class UiHeadlessRenderTests
         dataDirectory.Delete(recursive: true);
     }
 
+    [AvaloniaFact]
+    public async Task SettingsAutoLockComboIncludesNeverLockAndPersistsSelection()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-ui-never-lock-");
+        string settingsPath = Path.Combine(dataDirectory.FullName, "settings.json");
+        MainWindow? mainWin = null;
+        MainWindow? reopenedWin = null;
+
+        try
+        {
+            var prefs = Preferences.Load(settingsPath);
+            prefs.Language = I18n.ZhCnCode;
+            prefs.ThemeMode = "light";
+            prefs.Save(settingsPath);
+
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                new InMemoryVault(),
+                prefs,
+                customDataDirectory: dataDirectory.FullName);
+            await controller.UnlockWithMasterPasswordAsync("demo");
+
+            mainWin = new MainWindow(controller);
+            mainWin.Show();
+            Dispatcher.UIThread.RunJobs();
+            mainWin.SwitchPage(3);
+            Dispatcher.UIThread.RunJobs();
+
+            ComboBox FindAutoLockCombo(Window window) => Assert.Single(
+                window.GetVisualDescendants().OfType<ComboBox>(),
+                combo => combo.IsEffectivelyVisible &&
+                         combo.Items.Cast<object?>().Any(item =>
+                             Equals(item?.ToString(), I18n.Get("security.auto_lock.only_on_system_lock_or_sleep"))));
+
+            var autoLockCombo = FindAutoLockCombo(mainWin);
+            Assert.Equal(7, autoLockCombo.Items.Count);
+            Assert.Equal(I18n.Get("security.auto_lock.never"), autoLockCombo.Items[6]?.ToString());
+
+            autoLockCombo.SelectedIndex = 6;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(Preferences.AutoLockNever, controller.Preferences.AutoLockMinutes);
+            Assert.True(controller.Preferences.IsNeverLockEnabled);
+            Assert.Equal(Preferences.AutoLockNever, Preferences.Load(settingsPath).AutoLockMinutes);
+
+            mainWin.RequestRealExit();
+            mainWin = null;
+
+            var reloadedPrefs = Preferences.Load(settingsPath);
+            using var reopenedController = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                new InMemoryVault(),
+                reloadedPrefs,
+                customDataDirectory: dataDirectory.FullName);
+            await reopenedController.UnlockWithMasterPasswordAsync("demo");
+
+            reopenedWin = new MainWindow(reopenedController);
+            reopenedWin.Show();
+            Dispatcher.UIThread.RunJobs();
+            reopenedWin.SwitchPage(3);
+            Dispatcher.UIThread.RunJobs();
+
+            var reopenedCombo = FindAutoLockCombo(reopenedWin);
+            Assert.Equal(6, reopenedCombo.SelectedIndex);
+        }
+        finally
+        {
+            mainWin?.RequestRealExit();
+            reopenedWin?.RequestRealExit();
+            try { dataDirectory.Delete(recursive: true); } catch { }
+        }
+    }
+
     private static void SaveAboutPreview(MainWindow window, string path)
     {
         Dispatcher.UIThread.RunJobs();
