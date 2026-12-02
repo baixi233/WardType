@@ -161,17 +161,199 @@ public sealed class Win32WindowPlatform : IWindowPlatform
     {
         token.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows()) return ValueTask.FromResult(false);
-        if (!IsSameWindowProcess(target.WindowHandle, target.ThreadId, target.ProcessId))
-            return ValueTask.FromResult(false);
-
-        nint fg = GetForegroundWindow();
-        if (fg == target.WindowHandle) return ValueTask.FromResult(true);
-
-        if (IsIconic(target.WindowHandle))
-            ShowWindow(target.WindowHandle, SW_RESTORE);
-
-        return ValueTask.FromResult(SetForegroundWindow(target.WindowHandle) || GetForegroundWindow() == target.WindowHandle);
+        return new ValueTask<bool>(RestoreTargetWindowCoreAsync(target, DefaultRestoreOps, token));
     }
+
+    internal static async Task<bool> RestoreTargetWindowCoreAsync(
+        CapturedWindowTarget target,
+        RestoreFocusOps ops,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (target.WindowHandle == nint.Zero ||
+            !ops.IsSameWindowProcess(target.WindowHandle, target.ThreadId, target.ProcessId))
+            return false;
+
+        bool alreadyForeground = ops.GetForegroundWindow() == target.WindowHandle;
+        if (!alreadyForeground)
+        {
+            bool wasIconic = ops.IsIconic(target.WindowHandle);
+            if (wasIconic)
+                ops.RestoreIconicWindow(target.WindowHandle);
+
+            bool requested = ops.SetForegroundWindow(target.WindowHandle);
+            if (ops.GetForegroundWindow() != target.WindowHandle)
+            {
+                if (!requested && !wasIconic)
+                    return false;
+
+                for (int i = 0; i < 10; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    await ops.DelayAsync(15, token);
+                    if (!ops.IsSameWindowProcess(target.WindowHandle, target.ThreadId, target.ProcessId))
+                        return false;
+                    if (ops.GetForegroundWindow() == target.WindowHandle)
+                        break;
+                }
+            }
+
+            if (ops.GetForegroundWindow() != target.WindowHandle)
+                return false;
+        }
+
+        await RestoreControlFocusIfNeededAsync(target, justActivated: !alreadyForeground, ops, token);
+        return ops.IsSameWindowProcess(target.WindowHandle, target.ThreadId, target.ProcessId) &&
+               ops.GetForegroundWindow() == target.WindowHandle;
+    }
+
+    private static async Task RestoreControlFocusIfNeededAsync(
+        CapturedWindowTarget target,
+        bool justActivated,
+        RestoreFocusOps ops,
+        CancellationToken token)
+    {
+        nint focusHandle = target.FocusHandle;
+        if (focusHandle == nint.Zero || focusHandle == target.WindowHandle)
+            return;
+
+        if (justActivated)
+        {
+            // Flush synchronous WM_ACTIVATE handlers, then let brief deferred focus resets settle.
+            ops.FlushWindowMessages(target.WindowHandle);
+            await ops.DelayAsync(35, token);
+        }
+
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            if (ops.GetForegroundWindow() != target.WindowHandle)
+                return;
+
+            if (ops.GetFocusedControl(target.ThreadId, target.WindowHandle) == focusHandle)
+                return;
+
+            if (!CanRestoreControlFocus(target, focusHandle, ops, out uint focusThreadId))
+                return;
+
+            if (!ops.FlushWindowMessages(focusHandle))
+                return;
+
+            if (!TrySetControlFocus(target.WindowHandle, focusHandle, focusThreadId, ops))
+                return;
+
+            ops.FlushWindowMessages(focusHandle);
+            if (ops.GetFocusedControl(target.ThreadId, target.WindowHandle) == focusHandle)
+                return;
+
+            if (attempt < 2)
+                await ops.DelayAsync(20, token);
+        }
+    }
+
+    private static bool CanRestoreControlFocus(
+        CapturedWindowTarget target,
+        nint focusHandle,
+        RestoreFocusOps ops,
+        out uint focusThreadId)
+    {
+        focusThreadId = 0;
+        if (focusHandle == nint.Zero || focusHandle == target.WindowHandle)
+            return false;
+
+        if (!ops.IsSameWindowProcess(target.WindowHandle, target.ThreadId, target.ProcessId) ||
+            !ops.IsWindowEnabled(target.WindowHandle) ||
+            !ops.IsWindow(focusHandle) ||
+            !ops.IsWindowVisible(focusHandle) ||
+            !ops.IsWindowEnabled(focusHandle) ||
+            ops.GetRootAncestor(focusHandle) != target.WindowHandle)
+        {
+            return false;
+        }
+
+        var (threadId, pid) = ops.GetWindowThreadProcessId(focusHandle);
+        if (threadId == 0 || pid == 0 || pid == ops.GetCurrentProcessId())
+            return false;
+
+        focusThreadId = threadId;
+        return true;
+    }
+
+    private static bool TrySetControlFocus(
+        nint rootWindow,
+        nint focusHandle,
+        uint focusThreadId,
+        RestoreFocusOps ops)
+    {
+        uint currentThreadId = ops.GetCurrentThreadId();
+        bool attached = false;
+        if (currentThreadId != focusThreadId)
+        {
+            // Ensure the calling thread has a message queue before AttachThreadInput.
+            ops.EnsureThreadMessageQueue();
+            attached = ops.AttachThreadInput(currentThreadId, focusThreadId, true);
+            if (!attached)
+                return false;
+        }
+
+        try
+        {
+            if (ops.GetForegroundWindow() != rootWindow)
+                return false;
+
+            ops.SetFocus(focusHandle);
+            return true;
+        }
+        finally
+        {
+            if (attached)
+                ops.AttachThreadInput(currentThreadId, focusThreadId, false);
+        }
+    }
+
+    internal readonly record struct RestoreFocusOps(
+        Func<nint, uint, uint, bool> IsSameWindowProcess,
+        Func<nint> GetForegroundWindow,
+        Func<nint, bool> IsIconic,
+        Func<nint, bool> RestoreIconicWindow,
+        Func<nint, bool> SetForegroundWindow,
+        Func<nint, bool> FlushWindowMessages,
+        Func<uint, nint, nint> GetFocusedControl,
+        Func<nint, bool> IsWindow,
+        Func<nint, bool> IsWindowVisible,
+        Func<nint, bool> IsWindowEnabled,
+        Func<nint, nint> GetRootAncestor,
+        Func<nint, (uint ThreadId, uint ProcessId)> GetWindowThreadProcessId,
+        Func<uint> GetCurrentProcessId,
+        Func<uint> GetCurrentThreadId,
+        Func<bool> EnsureThreadMessageQueue,
+        Func<uint, uint, bool, bool> AttachThreadInput,
+        Func<nint, nint> SetFocus,
+        Func<int, CancellationToken, Task> DelayAsync);
+
+    internal static readonly RestoreFocusOps DefaultRestoreOps = new(
+        IsSameWindowProcess: IsSameWindowProcess,
+        GetForegroundWindow: GetForegroundWindow,
+        IsIconic: IsIconic,
+        RestoreIconicWindow: static h => ShowWindow(h, SW_RESTORE),
+        SetForegroundWindow: SetForegroundWindow,
+        FlushWindowMessages: static h => SendMessageTimeoutW(h, WM_NULL, nint.Zero, nint.Zero, SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, out _) != nint.Zero,
+        GetFocusedControl: GetFocusedControl,
+        IsWindow: IsWindow,
+        IsWindowVisible: IsWindowVisible,
+        IsWindowEnabled: IsWindowEnabled,
+        GetRootAncestor: static h => GetAncestor(h, GA_ROOT),
+        GetWindowThreadProcessId: static h =>
+        {
+            uint tid = GetWindowThreadProcessId(h, out uint pid);
+            return (tid, pid);
+        },
+        GetCurrentProcessId: GetCurrentProcessId,
+        GetCurrentThreadId: GetCurrentThreadId,
+        EnsureThreadMessageQueue: static () => PeekMessageW(out _, nint.Zero, WM_USER, WM_USER, PM_NOREMOVE | PM_NOYIELD),
+        AttachThreadInput: AttachThreadInput,
+        SetFocus: SetFocus,
+        DelayAsync: static (ms, ct) => Task.Delay(ms, ct));
 
     public static (int Width, int Height, byte[] BgraPixels)? TryExtractExeIconBgra(string? exePath)
     {
@@ -358,6 +540,12 @@ public sealed class Win32WindowPlatform : IWindowPlatform
 
     private const uint GA_ROOT = 2;
     private const int SW_RESTORE = 9;
+    private const uint WM_NULL = 0x0000;
+    private const uint WM_USER = 0x0400;
+    private const uint PM_NOREMOVE = 0x0000;
+    private const uint PM_NOYIELD = 0x0002;
+    private const uint SMTO_BLOCK = 0x0001;
+    private const uint SMTO_ABORTIFHUNG = 0x0002;
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     private const uint TOKEN_QUERY = 0x0008;
     private const int TokenElevationClass = 20;
@@ -368,6 +556,17 @@ public sealed class Win32WindowPlatform : IWindowPlatform
 
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG
+    {
+        public nint Hwnd;
+        public uint Message;
+        public nuint WParam;
+        public nint LParam;
+        public uint Time;
+        public POINT Pt;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct GuiThreadInfo
@@ -455,6 +654,12 @@ public sealed class Win32WindowPlatform : IWindowPlatform
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hWnd);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(nint hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern bool IsWindow(nint hWnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(nint hWnd);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+    [DllImport("user32.dll")] private static extern nint SetFocus(nint hWnd);
+    [DllImport("user32.dll")] private static extern nint SendMessageTimeoutW(nint hWnd, uint msg, nint wParam, nint lParam, uint flags, uint timeoutMs, out nint result);
+    [DllImport("user32.dll")] private static extern bool PeekMessageW(out MSG lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
     [DllImport("user32.dll")] private static extern bool DestroyIcon(nint hIcon);
     [DllImport("user32.dll")] private static extern bool GetIconInfo(nint hIcon, out ICONINFO piconinfo);
     [DllImport("user32.dll")] private static extern nint GetDC(nint hWnd);
@@ -465,6 +670,7 @@ public sealed class Win32WindowPlatform : IWindowPlatform
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern nint SHGetFileInfoW(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
     [DllImport("kernel32.dll")] private static extern nint OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentProcessId();
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageNameW(nint hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(nint hObject);
     [DllImport("advapi32.dll")] private static extern bool OpenProcessToken(nint ProcessHandle, uint DesiredAccess, out nint TokenHandle);
