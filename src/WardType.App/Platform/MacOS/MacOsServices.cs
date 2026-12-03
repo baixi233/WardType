@@ -245,8 +245,7 @@ public sealed class MacOsHotkeyAndSessionService : IGlobalHotkeyPlatform, ISessi
 }
 
 /// <summary>
-/// Verifies official Bitwarden CLI binaries on macOS using Apple's <c>/usr/bin/codesign</c>
-/// when metadata/archives are fetched via a third-party HTTPS mirror.
+/// Verifies downloaded Bitwarden CLI binaries on macOS using Apple's <c>/usr/bin/codesign</c>.
 /// </summary>
 public sealed class MacOsCodeSignVerifier : ICoreSignatureVerifier
 {

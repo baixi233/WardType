@@ -58,7 +58,7 @@
   - 输入前等待修饰键释放并二次复核窗口焦点；**输入期间一旦检测到用户点击鼠标、按 `Esc` 或物理按键干预，立即中止填充**；自动识别管理员权限（UIPI 隔离）窗口，支持安全复制或按需一键提权重启。
 - **🧰 内置实时 2FA 看板、密码/短语生成器、Semi.Avalonia 主题与核心管理器**
   - 全应用基于 **Semi.Avalonia** 统一视觉体系，支持顶部快捷切换 **跟随系统 / 浅色 / 深色** 主题，内置 30 秒实时倒计时的 RFC 6238 TOTP / Steam Guard 动态验证码看板、独立**密码与随机短语 (Passphrase) 生成器**、Windows 开机静默托盘自启、单实例二次点击唤醒与脱敏诊断报告导出。
-  - 应用内支持配置 GitHub HTTPS 加速前缀（失败自动回退直连），一键下载、切换官方 `bw` 核心，强制校验压缩包字节大小、SHA-256 摘要及 Windows `Bitwarden Inc.` Authenticode 数字签名。
+  - 支持通过 HTTPS 镜像下载官方 `bw` 核心，失败时自动回退直连。每次下载均校验 ZIP 大小与 SHA-256，Windows 和 macOS 还须在运行下载的 CLI 前验证 Bitwarden 发布者签名。
 - **⬆️ 内置软件自更新与多版本更新日志（关于与更新）**
   - 直连官方 GitHub Releases 查询，可选启动时静默检查，每 24 小时最多一次。配置加速前缀后可加速安装包下载。
   - 安装前强制核验文件大小和 SHA-256 摘要（支持 `SHA256SUMS.txt` 与 GitHub 官方 digest）。Windows 自动备份旧版、原子替换并重启，失败时回滚。macOS 在 Finder 中打开已校验的 `.dmg`/`.zip`。更新日志从 GitHub Releases 获取 Markdown 正文，优先使用已配置的 HTTPS 加速地址，加载失败时可重试。
@@ -153,7 +153,7 @@ flowchart LR
 ### 安全边界说明（详见 [SECURITY.md](SECURITY.md)）
 - **默认零主密码持久化**：主密码仅通过清洗后的环境变量传递给本地官方 Bitwarden CLI 换取内存解锁会话密钥，默认绝不写入磁盘。解锁会话始终仅保留在内存中，会在主动锁定、退出应用或按所选自动锁定策略（闲置超时、系统锁屏/睡眠，或运行期永不自动锁定——退出重开后仍需重新解锁）清除并取消正在执行的保管库操作。
 - **填充焦点复核与中断保护**：快捷填充流程严格遵循 **「捕获 → 查找 → 确认 → 复核输入」** 四步闭环。切回原窗口后再次核验顶层窗口句柄、所属进程与线程及控件焦点；输入过程中实时监测物理鼠标按键与键盘修饰键/`Esc` 键，目标切换或人为干预时立即中止。
-- **供应链多重校验**：核心管理器从 GitHub Releases（或用户配置的 HTTPS 镜像加速站）获取 `bw` 发行包时，严格核验 ZIP 文件字节长度与 SHA-256 哈希；经镜像渠道取得元数据时，安装前额外调用系统原生代码签名校验（Windows Authenticode 与 macOS `codesign` 核验 `Bitwarden Inc.` 官方发布者），并在启用时复核二进制报告版本号。
+- **供应链多重校验**覆盖直连和镜像下载。WardType 核验 ZIP 大小与 SHA-256 摘要，在 Windows（Authenticode）和 macOS（`codesign`）验证 Bitwarden 发布者签名，然后运行 `--version` 核对版本并启用 CLI。
 - **统一的 `WardTypeData/` 数据目录**。Windows 和便携构建的数据目录在可执行文件旁，macOS `.app` 的数据目录在 `~/Library/Application Support/WardType/WardTypeData`。目录包含 `settings.json`、启用快捷 PIN 后生成的 `quick-pin.bin`、下载的 CLI 版本目录 `core/`、更新暂存目录 `updates/` 和可选的语言包目录 `locales/`。每个账号的可选登录凭据和 CLI 数据分别存放在 `accounts/<id>/credentials.bin` 和 `accounts/<id>/vault/`。备份时复制整个目录。迁移到其他机器或系统用户时，可能需要重新登录并设置快捷 PIN。
 
 ---

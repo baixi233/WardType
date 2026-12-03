@@ -13,7 +13,7 @@
 
 2. **Supply-Chain Verification for Bitwarden CLI (`bw`) & Self-Updates**
    - Every downloaded CLI archive and WardType self-update package is restricted to official GitHub Releases HTTPS URLs (with sanitized filenames rejecting path traversal) and checked against expected byte length and **SHA-256 digest** before extraction.
-   - When CLI metadata is fetched via a user-configured HTTPS mirror, WardType additionally runs OS code signature verification (**Windows Authenticode** / **macOS `codesign`** checking `Bitwarden Inc.`) prior to activation, and verifies the reported CLI binary version matches the release tag.
+   - Direct and mirrored CLI downloads on Windows and macOS must pass OS code signature verification (**Windows Authenticode** and **macOS `codesign`**) for the Bitwarden publisher. WardType runs the downloaded executable to verify its version against the release tag only after signature verification succeeds.
 
 3. **Auto-Type Execution Safeguards**
    - **Four-step closed loop**: Capture target window -> Match & wait for user confirmation -> Re-verify foreground window HWND, PID/TID, and input focus -> Execute typing.

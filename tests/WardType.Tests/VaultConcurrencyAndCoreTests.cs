@@ -9,6 +9,7 @@ using WardType.Core.Configuration;
 using WardType.Core.CoreManagement;
 using WardType.Core.Localization;
 using WardType.Core.Models;
+using WardType.Core.Platform;
 using WardType.Core.Rules;
 using WardType.Core.Vault;
 using Xunit;
@@ -340,6 +341,8 @@ public sealed class VaultConcurrencyAndCoreTests
                 Size = 0,
                 PlatformLabel = "Windows x64"
             };
+            var verifiedExecutables = new List<string>();
+            var signatureVerifier = new StubSignatureVerifier(verifiedExecutables.Add);
             byte[] oldArchive = ArchiveCli(await CompileFakeBitwardenCliAsync(
                 Directory.CreateDirectory(Path.Combine(root, "old")).FullName, "2025.8.0"));
             using (var client = new HttpClient(new StubHttpMessageHandler(_ =>
@@ -347,10 +350,12 @@ public sealed class VaultConcurrencyAndCoreTests
             {
                 var mismatch = release with { Digest = Convert.ToHexString(SHA256.HashData(oldArchive)).ToLowerInvariant(), Size = oldArchive.Length };
                 await Assert.ThrowsAsync<CoreException>(() => CoreManager.InstallAsync(mismatch,
-                    null, coreDirectory, null, null, CancellationToken.None, client));
+                    null, coreDirectory, signatureVerifier, null, CancellationToken.None, client));
+                Assert.Single(verifiedExecutables);
                 Assert.Empty(Directory.EnumerateFileSystemEntries(coreDirectory));
             }
 
+            verifiedExecutables.Clear();
             byte[] valid = ArchiveCli(await CompileFakeBitwardenCliAsync(
                 Directory.CreateDirectory(Path.Combine(root, "valid")).FullName, "2025.9.0"));
             release = release with { Digest = Convert.ToHexString(SHA256.HashData(valid)).ToLowerInvariant(), Size = valid.Length };
@@ -367,9 +372,73 @@ public sealed class VaultConcurrencyAndCoreTests
                 };
             }));
             string installed = await CoreManager.InstallAsync(release, "https://mirror.example.com/",
-                coreDirectory, null, null, CancellationToken.None, retryClient);
+                coreDirectory, signatureVerifier, null, CancellationToken.None, retryClient);
             Assert.Equal(new[] { "mirror.example.com", "github.com" }, fetchedHosts);
+            Assert.Equal(BitwardenCliVault.CliExecutableName, Path.GetFileName(Assert.Single(verifiedExecutables)));
             Assert.Equal(installed, Assert.Single(CoreManager.GetInstalled(coreDirectory)).FilePath);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(null, new[] { "github.com" })]
+    [InlineData("https://mirror.example.com/", new[] { "mirror.example.com", "github.com" })]
+    public async Task CoreManager_Rejects_Unverified_Download_Before_Running_Cli(string? mirror, string[] expectedHosts)
+    {
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) return;
+
+        var platform = CoreManager.GetPlatformPackageSpec();
+        var version = CoreManager.MinimumSupportedVersion;
+        byte[] archiveBytes;
+        using (var buffer = new MemoryStream())
+        {
+            using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+            using (var entry = archive.CreateEntry(platform.ExecutableName).Open())
+                entry.Write("Untrusted test CLI"u8);
+            archiveBytes = buffer.ToArray();
+        }
+
+        var release = new CoreRelease
+        {
+            Version = version,
+            Download = new Uri(
+                $"https://github.com/bitwarden/clients/releases/download/cli-v{version}/bw-oss-{platform.OsToken}-{version}.zip"),
+            Digest = Convert.ToHexString(SHA256.HashData(archiveBytes)).ToLowerInvariant(),
+            Size = archiveBytes.Length,
+            PlatformLabel = platform.PlatformLabel
+        };
+        var fetchedHosts = new List<string>();
+        using var client = new HttpClient(new StubHttpMessageHandler(request =>
+        {
+            fetchedHosts.Add(request.RequestUri!.Host);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archiveBytes) };
+        }));
+        var rejection = new CoreException("Test signature rejected.");
+        int signatureChecks = 0;
+        var verifier = new StubSignatureVerifier(_ =>
+        {
+            signatureChecks++;
+            throw rejection;
+        });
+
+        string root = Directory.CreateTempSubdirectory("vt-core-signature-").FullName;
+        string coreDirectory = Path.Combine(root, "core");
+        try
+        {
+            var missingVerifier = await Assert.ThrowsAsync<CoreException>(() => CoreManager.InstallAsync(
+                release, mirror, coreDirectory, null, null, CancellationToken.None, client));
+            Assert.Equal(I18n.Get("cli.signature_verifier_unavailable"), missingVerifier.Message);
+            Assert.Empty(fetchedHosts);
+
+            var rejected = await Assert.ThrowsAsync<CoreException>(() => CoreManager.InstallAsync(
+                release, mirror, coreDirectory, verifier, null, CancellationToken.None, client));
+            Assert.Same(rejection, rejected);
+            Assert.Equal(expectedHosts, fetchedHosts);
+            Assert.Equal(expectedHosts.Length, signatureChecks);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(coreDirectory));
         }
         finally
         {
@@ -540,6 +609,11 @@ public sealed class VaultConcurrencyAndCoreTests
         await proc.WaitForExitAsync();
         Assert.Equal(0, proc.ExitCode);
         return exePath;
+    }
+
+    private sealed class StubSignatureVerifier(Action<string> verify) : ICoreSignatureVerifier
+    {
+        public void VerifyPublisher(string executablePath, CancellationToken token) => verify(executablePath);
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler

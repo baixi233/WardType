@@ -42,7 +42,8 @@ public sealed record InstalledCore
 /// Downloads, verifies, and manages official Bitwarden CLI OSS distributions from GitHub Releases:
 /// - Selects the platform-appropriate archive (Windows x64, macOS x64/arm64, Linux x64/arm64).
 /// - Supports optional HTTPS acceleration mirrors with automatic fallback to direct GitHub.
-/// - Enforces strict byte-length limits, SHA-256 archive verification, and OS publisher signature checks.
+/// - Enforces strict byte-length limits and SHA-256 archive verification.
+/// - Requires OS publisher signature checks for all Windows and macOS downloads.
 /// </summary>
 public static class CoreManager
 {
@@ -375,6 +376,10 @@ public static class CoreManager
                 $"{ReleaseDownloads}cli-v{release.Version}/{name}", StringComparison.Ordinal)))
             throw new CoreException(OssRequiredMessage());
 
+        bool requirePlatformSignature = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+        if (requirePlatformSignature && signatureVerifier == null)
+            throw new CoreException(I18n.Get("cli.signature_verifier_unavailable"));
+
         Directory.CreateDirectory(coreDirectory);
         string stageDir = Path.Combine(coreDirectory, ".download-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stageDir);
@@ -412,7 +417,8 @@ public static class CoreManager
                 }
             }
 
-            stagedExe ??= await StageAsync(release.Download, "direct", release.FromMirror);
+            stagedExe ??= await StageAsync(release.Download, "direct",
+                verifySignature: requirePlatformSignature || release.FromMirror);
             deadline.Token.ThrowIfCancellationRequested();
             return PublishVerifiedExecutable(stagedExe, release, coreDirectory);
         }

@@ -1044,7 +1044,7 @@ public static class I18n
         Seed("quick_access.copy_pass", "复制密码", "Copy Pass", "パスワードコピー");
         Seed("quick_access.copy_password_auto_clear_clipboard_after_s", "复制密码并在 {0} 秒后自动清空剪贴板 ({1})", "Copy password and auto-clear clipboard after {0}s ({1})", "パスワードをコピーし {0} 秒後にクリップボードを自動消去 ({1})");
         Seed("entry.encrypted_notes_synced_with_bitwarden", "安全备注（随 Bitwarden 加密同步）", "Encrypted notes (synced with Bitwarden)", "暗号化メモ（Bitwarden と同期）");
-        Seed("common.verifies_zip_size_sha_256_digest_before_installation", "安装前强制校验 ZIP 大小与 SHA-256 摘要；通过加速站获取元数据时，额外调用系统签名校验（Windows Authenticode / macOS codesign）核验 Bitwarden Inc. 官方发布者。", "Verifies ZIP size and SHA-256 digest before installation; when metadata comes via a mirror, also enforces OS code signature verification (Windows Authenticode / macOS codesign) for Bitwarden Inc.", "インストール前に ZIP サイズと SHA-256 を検証します。ミラー経由の場合は OS のコード署名（Windows Authenticode / macOS codesign）で Bitwarden Inc. を追加検証します。");
+        Seed("common.verifies_zip_size_sha_256_digest_before_installation", "安装前校验 ZIP 大小与 SHA-256 摘要。Windows 和 macOS 的直连与镜像下载均须验证 Bitwarden 发布者签名。", "Verifies ZIP size and SHA-256 before installation. Direct and mirrored downloads on Windows and macOS also require Bitwarden publisher signature verification.", "インストール前に ZIP サイズと SHA-256 を検証します。Windows と macOS では、直接取得とミラー経由の両方で Bitwarden の発行元署名を検証します。");
         Seed("rules.full_window_title", "完整窗口标题", "Window Title", "ウィンドウタイトル");
         Seed("accounts.login.device_verification_required", "官方云触发了新设备邮件或验证码拦截。请改选上方「API Key + 主密码」方式登录（网页端 Settings → Security → Keys 查看 API Key，可免新设备验证直接连接）。", "Bitwarden Cloud triggered new-device verification or CAPTCHA. Please switch to 'API Key + Master Password' mode above (Web Vault -> Settings -> Security -> Keys) to connect directly.", "公式クラウドで新デバイス確認または CAPTCHA が発生しました。上の「API キー + マスターパスワード」方式（Web 保管庫の Settings → Security → Keys）をご利用ください。");
         Seed("accounts.official_eu", "官方欧洲云 (EU)", "Official EU", "公式 EU クラウド");
@@ -1140,6 +1140,7 @@ public static class I18n
         Seed("about.verified_opened_update_package_drag_wardtype_app_into", "校验通过并已打开安装包，请将新版 WardType.app 拖入应用程序目录。", "Verified and opened update package. Drag WardType.app into Applications.", "検証に成功しパッケージを開きました。新しい WardType.app をアプリケーションフォルダへドラッグしてください。");
         Seed("about.verified_applying_update_restarting_wardtype", "校验通过，正在自动替换并重启 WardType…", "Verified! Applying update and restarting WardType…", "検証成功。WardType を自動置換して再起動しています…");
         Seed("cli.cli_archive_sha_256_mismatch_installation_refused", "核心压缩包 SHA-256 校验不匹配，已拒绝安装。", "CLI archive SHA-256 mismatch; installation refused.", "CLI アーカイブの SHA-256 が一致しないためインストールを中止しました。");
+        Seed("cli.signature_verifier_unavailable", "无法验证 Bitwarden CLI 的发布者签名，已取消安装。", "Bitwarden CLI publisher signature verification is unavailable. Installation was canceled.", "Bitwarden CLI の発行元署名を検証できないため、インストールを中止しました。", "無法驗證 Bitwarden CLI 的發行者簽章，已取消安裝。");
         Seed("entry.desktop_auto_type_rules", "桌面 Auto-Type 规则", "Desktop Auto-Type Rules", "デスクトップ自動入力ルール");
         Seed("vault.desktop_auto_type_rules_updated_synced", "桌面匹配规则已更新并同步。", "Desktop Auto-Type rules updated and synced.", "デスクトップ自動入力ルールを更新・同期しました。");
         Seed("updates.update_check_failed", "检查更新失败：{0}", "Update check failed: {0}", "更新の確認に失敗しました: {0}");
