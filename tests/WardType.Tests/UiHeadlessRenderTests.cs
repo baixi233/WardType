@@ -17,6 +17,7 @@ using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Platform;
 using WardType.Core.Rules;
+using WardType.Core.Updates;
 using Xunit;
 
 [assembly: AvaloniaTestApplication(typeof(WardType.Tests.HeadlessTestAppBuilder))]
@@ -776,6 +777,107 @@ public sealed class UiHeadlessRenderTests
         {
             mainWin?.RequestRealExit();
             reopenedWin?.RequestRealExit();
+            try { dataDirectory.Delete(recursive: true); } catch { }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AboutChangelogSwitchesDisplayedLanguageWithUiLocaleAndKeepsSelectedRelease()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-about-lang-");
+        string previousCode = I18n.ConfiguredCode;
+        MainWindow? mainWin = null;
+        try
+        {
+            string settingsPath = Path.Combine(dataDirectory.FullName, "settings.json");
+            var prefs = Preferences.Load(settingsPath);
+            prefs.Language = I18n.ZhCnCode;
+            prefs.ThemeMode = "light";
+            prefs.Save(settingsPath);
+
+            I18n.Configure(I18n.ZhCnCode, forceNotify: true);
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                new InMemoryVault(),
+                prefs,
+                customDataDirectory: dataDirectory.FullName);
+            await controller.UnlockWithMasterPasswordAsync("demo");
+
+            mainWin = new MainWindow(controller);
+            mainWin.Show();
+            Dispatcher.UIThread.RunJobs();
+            mainWin.SwitchPage(4);
+            Dispatcher.UIThread.RunJobs();
+
+            const string bilingualBody = """
+                ## English
+
+                ### ✨ New Features
+                - Added localized release note view.
+
+                ---
+
+                ## 简体中文
+
+                ### ✨ 新增功能
+                - 支持按界面语言区分展示更新日志。
+                """;
+
+            var releases = new AppReleaseInfo[]
+            {
+                new("v1.1.0", new Version(1, 1, 0), "WardType v1.1.0", "Latest single-language release",
+                    "https://github.com/test-owner/wardtype-builds/releases/tag/v1.1.0",
+                    DateTimeOffset.UtcNow, false, false, Array.Empty<AppUpdateAsset>(), null),
+                new("v1.0.0", new Version(1, 0, 0), "WardType v1.0.0", bilingualBody,
+                    "https://github.com/test-owner/wardtype-builds/releases/tag/v1.0.0",
+                    DateTimeOffset.UtcNow.AddDays(-7), false, false, Array.Empty<AppUpdateAsset>(), null)
+            };
+
+            mainWin.SetChangelogReleasesForTest(releases, "v1.0.0");
+            Dispatcher.UIThread.RunJobs();
+
+            void AssertChineseDisplayed()
+            {
+                Assert.Equal("v1.0.0", mainWin.SelectedChangelogTagForTest);
+                var texts = mainWin.GetRenderedChangelogTextsForTest();
+                Assert.Contains("✨ 新增功能", texts);
+                Assert.Contains("支持按界面语言区分展示更新日志。", texts);
+                Assert.DoesNotContain("简体中文", texts);
+                Assert.DoesNotContain("English", texts);
+                Assert.DoesNotContain("✨ New Features", texts);
+                Assert.DoesNotContain("Added localized release note view.", texts);
+            }
+
+            void AssertEnglishDisplayed()
+            {
+                Assert.Equal("v1.0.0", mainWin.SelectedChangelogTagForTest);
+                var texts = mainWin.GetRenderedChangelogTextsForTest();
+                Assert.Contains("✨ New Features", texts);
+                Assert.Contains("Added localized release note view.", texts);
+                Assert.DoesNotContain("English", texts);
+                Assert.DoesNotContain("简体中文", texts);
+                Assert.DoesNotContain("✨ 新增功能", texts);
+                Assert.DoesNotContain("支持按界面语言区分展示更新日志。", texts);
+            }
+
+            AssertChineseDisplayed();
+
+            I18n.Configure(I18n.ZhTwCode, forceNotify: true);
+            Dispatcher.UIThread.RunJobs();
+            AssertChineseDisplayed();
+
+            I18n.Configure(I18n.EnUsCode, forceNotify: true);
+            Dispatcher.UIThread.RunJobs();
+            AssertEnglishDisplayed();
+
+            I18n.Configure(I18n.JaJpCode, forceNotify: true);
+            Dispatcher.UIThread.RunJobs();
+            AssertEnglishDisplayed();
+        }
+        finally
+        {
+            mainWin?.RequestRealExit();
+            I18n.Configure(previousCode, forceNotify: true);
             try { dataDirectory.Delete(recursive: true); } catch { }
         }
     }

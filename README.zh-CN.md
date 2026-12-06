@@ -61,7 +61,7 @@
   - 支持通过 HTTPS 镜像下载官方 `bw` 核心，失败时自动回退直连。每次下载均校验 ZIP 大小与 SHA-256，Windows 和 macOS 还须在运行下载的 CLI 前验证 Bitwarden 发布者签名。
 - **⬆️ 内置软件自更新与多版本更新日志（关于与更新）**
   - 直连官方 GitHub Releases 查询，可选启动时静默检查，每 24 小时最多一次。配置加速前缀后可加速安装包下载。
-  - 安装前强制核验文件大小和 SHA-256 摘要（支持 `SHA256SUMS.txt` 与 GitHub 官方 digest）。Windows 自动备份旧版、原子替换并重启，失败时回滚。macOS 在 Finder 中打开已校验的 `.dmg`/`.zip`。更新日志从 GitHub Releases 获取 Markdown 正文，优先使用已配置的 HTTPS 加速地址，加载失败时可重试。
+  - 安装前强制核验文件大小和 SHA-256 摘要（支持 `SHA256SUMS.txt` 与 GitHub 官方 digest）。Windows 自动备份旧版、原子替换并重启，失败时回滚。macOS 在 Finder 中打开已校验的 `.dmg`/`.zip`。更新日志从 GitHub Releases 获取 Markdown 正文（优先使用已配置的 HTTPS 加速地址，加载失败时可重试），对中英双语日志会按当前界面语言自动展示中文（`zh*`）或英文分段，其余格式则完整回退展示。
 - **🌐 可扩展单语言包国际化 (`WardTypeData/locales/*.json`)**
   - 默认跟随系统语言（`auto`），内置 **简体中文（`zh-CN`）**、**繁體中文（`zh-TW`）**、**English（`en-US`）** 和 **日本語（`ja-JP`）**。切换语言后，主窗口和托盘菜单立即刷新，已打开的弹窗在重新打开时使用新语言。
   - 默认 4 套语言纯内嵌于 `WardType.exe`，启动时不自动创建 `WardTypeData/locales/` 目录；有需要时可按需放入外部 `.json` 语言包（如 `de-DE.json`、`fr-FR.json`、`ko-KR.json`，也支持局部或完整覆写内置 4 种语言）到 `WardTypeData/locales/` 并点击「刷新语言包」即刻生效。

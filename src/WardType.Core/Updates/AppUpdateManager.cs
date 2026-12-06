@@ -72,6 +72,10 @@ public static class AppUpdateManager
     private static readonly Regex VersionRegex = new(@"^v?(?<maj>\d+)\.(?<min>\d+)(?:\.(?<pat>\d+))?", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex Sha256HexRegex = new(@"^[0-9a-f]{64}$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex NoticePathSegmentRegex = new(@"\A[A-Za-z0-9][A-Za-z0-9._-]*\z", RegexOptions.Compiled);
+    private static readonly Regex Level2HeadingRegex = new(@"^##(?!#)\s+(?<title>.+?)(?:\s+#+)?\s*$", RegexOptions.Compiled);
+    private static readonly Regex EnglishSectionTitleRegex = new(@"^English(?:\s*\([^)]*\))?$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex ChineseSectionTitleRegex = new(@"^(?:简体中文|繁體中文|繁体中文|中文)(?:\s*\([^)]*\))?$", RegexOptions.Compiled);
+    private static readonly Regex HorizontalRuleRegex = new(@"^([-*_])(?:\s*\1){2,}$", RegexOptions.Compiled);
 
     private static readonly HttpClient Http = CreateHttpClient();
 
@@ -90,6 +94,199 @@ public static class AppUpdateManager
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("WardType", $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}"));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
+    }
+
+    private enum ReleaseNoteSectionKind
+    {
+        Other,
+        English,
+        Chinese
+    }
+
+    private sealed record ReleaseNoteSection(
+        ReleaseNoteSectionKind Kind,
+        string HeadingLine,
+        List<string> BodyLines);
+
+    /// <summary>
+    /// Selects only the Chinese or English section of bilingual GitHub release notes
+    /// based on the active UI language, stripping the outer language heading while
+    /// preserving any extra non-language sections. Falls back to the full release body
+    /// whenever clean bilingual sections are not present.
+    /// </summary>
+    public static string SelectLocalizedReleaseNotes(string? releaseBody, string? languageCode = null)
+    {
+        if (string.IsNullOrWhiteSpace(releaseBody))
+            return releaseBody ?? string.Empty;
+
+        string code = string.IsNullOrWhiteSpace(languageCode) ? I18n.ActiveCode : languageCode.Trim();
+        bool preferChinese = code.Equals("zh", StringComparison.OrdinalIgnoreCase)
+            || code.StartsWith("zh-", StringComparison.OrdinalIgnoreCase)
+            || code.StartsWith("zh_", StringComparison.OrdinalIgnoreCase);
+
+        string normalized = releaseBody.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        string[] lines = normalized.Split('\n');
+
+        var preamble = new List<string>();
+        var sections = new List<ReleaseNoteSection>();
+        ReleaseNoteSection? currentSection = null;
+
+        bool inFence = false;
+        char activeFenceChar = '\0';
+        int activeFenceLength = 0;
+
+        foreach (string line in lines)
+        {
+            string trimmed = line.Trim();
+            if (UpdateFenceState(trimmed, ref inFence, ref activeFenceChar, ref activeFenceLength))
+            {
+                AppendReleaseNoteLine(currentSection, preamble, line);
+                continue;
+            }
+
+            if (!inFence)
+            {
+                var headingMatch = Level2HeadingRegex.Match(trimmed);
+                if (headingMatch.Success)
+                {
+                    string title = headingMatch.Groups["title"].Value.Trim();
+                    var kind = ClassifyReleaseNoteSection(title);
+                    currentSection = new ReleaseNoteSection(kind, line, new List<string>());
+                    sections.Add(currentSection);
+                    continue;
+                }
+            }
+
+            AppendReleaseNoteLine(currentSection, preamble, line);
+        }
+
+        ReleaseNoteSection? englishSection = null;
+        ReleaseNoteSection? chineseSection = null;
+        int englishCount = 0;
+        int chineseCount = 0;
+
+        foreach (var section in sections)
+        {
+            if (section.Kind == ReleaseNoteSectionKind.English)
+            {
+                englishSection = section;
+                englishCount++;
+            }
+            else if (section.Kind == ReleaseNoteSectionKind.Chinese)
+            {
+                chineseSection = section;
+                chineseCount++;
+            }
+        }
+
+        if (englishCount != 1 || chineseCount != 1 || englishSection == null || chineseSection == null)
+            return releaseBody;
+
+        var trimmedEnglish = TrimOuterBlankAndRuleLines(englishSection.BodyLines);
+        var trimmedChinese = TrimOuterBlankAndRuleLines(chineseSection.BodyLines);
+        if (trimmedEnglish.Count == 0 || trimmedChinese.Count == 0)
+            return releaseBody;
+
+        var blocks = new List<string>();
+        var trimmedPreamble = TrimOuterBlankAndRuleLines(preamble);
+        if (trimmedPreamble.Count > 0)
+            blocks.Add(string.Join("\n", trimmedPreamble));
+
+        ReleaseNoteSectionKind targetKind = preferChinese
+            ? ReleaseNoteSectionKind.Chinese
+            : ReleaseNoteSectionKind.English;
+
+        foreach (var section in sections)
+        {
+            if (section.Kind == targetKind)
+            {
+                var body = section.Kind == ReleaseNoteSectionKind.Chinese ? trimmedChinese : trimmedEnglish;
+                blocks.Add(string.Join("\n", body));
+            }
+            else if (section.Kind == ReleaseNoteSectionKind.Other)
+            {
+                var body = TrimOuterBlankAndRuleLines(section.BodyLines);
+                blocks.Add(body.Count > 0
+                    ? section.HeadingLine + "\n" + string.Join("\n", body)
+                    : section.HeadingLine);
+            }
+        }
+
+        return blocks.Count > 0 ? string.Join("\n\n", blocks) : releaseBody;
+    }
+
+    private static bool UpdateFenceState(string trimmedLine, ref bool inFence, ref char activeFenceChar, ref int activeFenceLength)
+    {
+        if (trimmedLine.Length < 3)
+            return false;
+
+        char first = trimmedLine[0];
+        if (first != '`' && first != '~')
+            return false;
+
+        int runLength = 0;
+        while (runLength < trimmedLine.Length && trimmedLine[runLength] == first)
+            runLength++;
+
+        if (runLength < 3)
+            return false;
+
+        if (!inFence)
+        {
+            if (first == '`' && trimmedLine.AsSpan(runLength).Contains('`'))
+                return false;
+
+            inFence = true;
+            activeFenceChar = first;
+            activeFenceLength = runLength;
+            return true;
+        }
+
+        if (first == activeFenceChar && runLength >= activeFenceLength && trimmedLine.AsSpan(runLength).IsWhiteSpace())
+        {
+            inFence = false;
+            activeFenceChar = '\0';
+            activeFenceLength = 0;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void AppendReleaseNoteLine(ReleaseNoteSection? currentSection, List<string> preamble, string line)
+    {
+        if (currentSection != null)
+            currentSection.BodyLines.Add(line);
+        else
+            preamble.Add(line);
+    }
+
+    private static ReleaseNoteSectionKind ClassifyReleaseNoteSection(string title)
+    {
+        if (EnglishSectionTitleRegex.IsMatch(title))
+            return ReleaseNoteSectionKind.English;
+        if (ChineseSectionTitleRegex.IsMatch(title))
+            return ReleaseNoteSectionKind.Chinese;
+        return ReleaseNoteSectionKind.Other;
+    }
+
+    private static List<string> TrimOuterBlankAndRuleLines(List<string> lines)
+    {
+        int start = 0;
+        int end = lines.Count - 1;
+
+        while (start <= end && IsBlankOrHorizontalRule(lines[start]))
+            start++;
+        while (end >= start && IsBlankOrHorizontalRule(lines[end]))
+            end--;
+
+        return start <= end ? lines.GetRange(start, end - start + 1) : new List<string>();
+    }
+
+    private static bool IsBlankOrHorizontalRule(string line)
+    {
+        string trimmed = line.Trim();
+        return trimmed.Length == 0 || HorizontalRuleRegex.IsMatch(trimmed);
     }
 
     public static bool IsSafeAssetFileName(string? fileName)

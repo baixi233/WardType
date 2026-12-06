@@ -6,6 +6,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using WardType.App.UI;
 using WardType.Core.Configuration;
 using WardType.Core.Localization;
@@ -34,6 +35,7 @@ public sealed partial class MainWindow
     private StackPanel _changelogBodyPanel = null!;
     private bool _suppressChangelogComboEvent;
     private IReadOnlyList<AppReleaseInfo>? _changelogReleases;
+    private string? _selectedChangelogTag;
     private string? _changelogMirror;
     private CancellationTokenSource? _changelogCts;
     private string? _changelogError;
@@ -254,7 +256,10 @@ public sealed partial class MainWindow
         {
             if (_suppressChangelogComboEvent) return;
             if (_changelogVersionCombo.SelectedItem is AppReleaseInfo selected)
+            {
+                _selectedChangelogTag = selected.TagName;
                 RenderChangelogRelease(selected);
+            }
         };
 
         _changelogDateText = new TextBlock
@@ -507,8 +512,10 @@ public sealed partial class MainWindow
     private void RefreshChangelog()
     {
         var releases = _changelogReleases ?? Array.Empty<AppReleaseInfo>();
-        var selectedTag = (_changelogVersionCombo.SelectedItem as AppReleaseInfo)?.TagName;
+        var selectedTag = (_changelogVersionCombo.SelectedItem as AppReleaseInfo)?.TagName ?? _selectedChangelogTag;
         var selected = releases.FirstOrDefault(release => release.TagName == selectedTag) ?? releases.FirstOrDefault();
+        if (selected != null)
+            _selectedChangelogTag = selected.TagName;
 
         _suppressChangelogComboEvent = true;
         try
@@ -553,7 +560,7 @@ public sealed partial class MainWindow
         _changelogBodyPanel.Children.Clear();
         string rawBody = string.IsNullOrWhiteSpace(release.Body)
             ? I18n.Get("about.no_detailed_release_notes_provided_version_open_release")
-            : release.Body;
+            : AppUpdateManager.SelectLocalizedReleaseNotes(release.Body, I18n.ActiveCode);
 
         foreach (string rawLine in rawBody.Replace("\r\n", "\n").Split('\n'))
         {
@@ -621,6 +628,26 @@ public sealed partial class MainWindow
         cleaned = cleaned.Replace("**", string.Empty).Replace("__", string.Empty);
         return cleaned;
     }
+
+    internal string? SelectedChangelogTagForTest =>
+        (_changelogVersionCombo.SelectedItem as AppReleaseInfo)?.TagName ?? _selectedChangelogTag;
+
+    internal void SetChangelogReleasesForTest(IReadOnlyList<AppReleaseInfo> releases, string? selectedTag = null)
+    {
+        _changelogCts?.Cancel();
+        _changelogCts = null;
+        _changelogMirror = _controller.Preferences.GitHubMirror;
+        _changelogReleases = releases;
+        _changelogError = null;
+        _selectedChangelogTag = selectedTag;
+        RefreshChangelog();
+    }
+
+    internal IReadOnlyList<string> GetRenderedChangelogTextsForTest() =>
+        _changelogBodyPanel.GetVisualDescendants()
+            .OfType<TextBlock>()
+            .Select(tb => tb.Text ?? string.Empty)
+            .ToArray();
 
     private async Task CheckAppUpdatesInteractiveAsync()
     {

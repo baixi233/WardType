@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Updates;
 using Xunit;
@@ -349,5 +350,169 @@ public sealed class AppUpdateManagerTests
         Assert.Equal(Repository.ReleasesPageUrl, releases[0].HtmlUrl);
         Assert.Single(releases[0].Assets);
         Assert.Equal("WardType-v2.5.0-win-x64-standalone.zip", releases[0].Assets[0].FileName);
+    }
+
+    [Theory]
+    [InlineData("zh-CN", true)]
+    [InlineData("zh-TW", true)]
+    [InlineData("zh-HK", true)]
+    [InlineData("zh", true)]
+    [InlineData("en-US", false)]
+    [InlineData("ja-JP", false)]
+    [InlineData("de-DE", false)]
+    public void SelectLocalizedReleaseNotes_Picks_Matching_Language_And_Strips_Wrapper_Heading(
+        string languageCode, bool expectChinese)
+    {
+        const string bilingualNotes = """
+            ## English
+
+            ### ✨ New Features
+            - Added custom Auto-Type delay tokens.
+
+            ---
+
+            ## 简体中文
+
+            ### ✨ 新增功能
+            - 新增自定义自动输入延时标记。
+            """;
+
+        string selected = AppUpdateManager.SelectLocalizedReleaseNotes(bilingualNotes, languageCode);
+
+        if (expectChinese)
+        {
+            Assert.Equal("### ✨ 新增功能\n- 新增自定义自动输入延时标记。", selected);
+            Assert.DoesNotContain("简体中文", selected);
+            Assert.DoesNotContain("English", selected);
+            Assert.DoesNotContain("---", selected);
+        }
+        else
+        {
+            Assert.Equal("### ✨ New Features\n- Added custom Auto-Type delay tokens.", selected);
+            Assert.DoesNotContain("English", selected);
+            Assert.DoesNotContain("简体中文", selected);
+            Assert.DoesNotContain("---", selected);
+        }
+    }
+
+    [Fact]
+    public void SelectLocalizedReleaseNotes_Supports_Reversed_Order_Chinese_Heading_And_Preserves_Other_Sections()
+    {
+        const string notes =
+            "## 中文\r\n\r\n### 🐛 问题修复\r\n- 修复焦点恢复。\r\n\r\n---\r\n\r\n## English\r\n\r\n### 🐛 Bug Fixes\r\n- Fixed focus restoration.\r\n\r\n## Full Changelog\r\nhttps://example.test/compare\r\n";
+
+        string zhResult = AppUpdateManager.SelectLocalizedReleaseNotes(notes, "zh-TW");
+        Assert.Equal("### 🐛 问题修复\n- 修复焦点恢复。\n\n## Full Changelog\nhttps://example.test/compare", zhResult);
+
+        string enResult = AppUpdateManager.SelectLocalizedReleaseNotes(notes, "en-US");
+        Assert.Equal("### 🐛 Bug Fixes\n- Fixed focus restoration.\n\n## Full Changelog\nhttps://example.test/compare", enResult);
+    }
+
+    [Fact]
+    public void SelectLocalizedReleaseNotes_Falls_Back_To_Full_Body_When_Not_Cleanly_Bilingual()
+    {
+        const string conventionalOnly = """
+            ### ✨ Features
+            - **autotype**: support custom delay tokens (`1111111`)
+            """;
+        Assert.Equal(conventionalOnly, AppUpdateManager.SelectLocalizedReleaseNotes(conventionalOnly, "zh-CN"));
+
+        const string englishOnly = """
+            ## English
+
+            ### ✨ New Features
+            - Single-language notes only.
+            """;
+        Assert.Equal(englishOnly, AppUpdateManager.SelectLocalizedReleaseNotes(englishOnly, "zh-CN"));
+
+        const string chineseOnly = """
+            ## 简体中文
+
+            ### ✨ 新增功能
+            - 仅含中文日志。
+            """;
+        Assert.Equal(chineseOnly, AppUpdateManager.SelectLocalizedReleaseNotes(chineseOnly, "en-US"));
+
+        const string emptyChineseSection = """
+            ## English
+
+            ### ✨ New Features
+            - Added feature.
+
+            ---
+
+            ## 简体中文
+
+            ---
+            """;
+        Assert.Equal(emptyChineseSection, AppUpdateManager.SelectLocalizedReleaseNotes(emptyChineseSection, "zh-CN"));
+
+        const string duplicateEnglishSection = """
+            ## English
+
+            - First block.
+
+            ## English
+
+            - Second block.
+
+            ## 简体中文
+
+            - 中文说明。
+            """;
+        Assert.Equal(duplicateEnglishSection, AppUpdateManager.SelectLocalizedReleaseNotes(duplicateEnglishSection, "en-US"));
+
+        const string fencedHeadingsOnly = """
+            ### Summary
+            - Example template:
+
+            ```markdown
+            ## English
+            - Example English
+
+            ## 简体中文
+            - 中文示例
+            ```
+            """;
+        Assert.Equal(fencedHeadingsOnly, AppUpdateManager.SelectLocalizedReleaseNotes(fencedHeadingsOnly, "zh-CN"));
+
+        Assert.Equal(string.Empty, AppUpdateManager.SelectLocalizedReleaseNotes(null, "zh-CN"));
+        Assert.Equal("   ", AppUpdateManager.SelectLocalizedReleaseNotes("   ", "zh-CN"));
+    }
+
+    [Fact]
+    public void SelectLocalizedReleaseNotes_Uses_Active_I18n_Locale_When_Language_Omitted()
+    {
+        const string bilingualNotes = """
+            ## English
+
+            - English release summary.
+
+            ---
+
+            ## 简体中文
+
+            - 中文更新摘要。
+            """;
+
+        string previousCode = I18n.ConfiguredCode;
+        try
+        {
+            I18n.Configure(I18n.ZhCnCode);
+            Assert.Equal("- 中文更新摘要。", AppUpdateManager.SelectLocalizedReleaseNotes(bilingualNotes));
+
+            I18n.Configure(I18n.ZhTwCode);
+            Assert.Equal("- 中文更新摘要。", AppUpdateManager.SelectLocalizedReleaseNotes(bilingualNotes));
+
+            I18n.Configure(I18n.JaJpCode);
+            Assert.Equal("- English release summary.", AppUpdateManager.SelectLocalizedReleaseNotes(bilingualNotes));
+
+            I18n.Configure(I18n.EnUsCode);
+            Assert.Equal("- English release summary.", AppUpdateManager.SelectLocalizedReleaseNotes(bilingualNotes));
+        }
+        finally
+        {
+            I18n.Configure(previousCode, forceNotify: true);
+        }
     }
 }
