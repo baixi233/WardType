@@ -54,7 +54,7 @@ internal class AppEdition
     internal virtual bool ShouldSyncInBackground(Preferences preferences, TimeSpan elapsed) => false;
 
     internal virtual Task<bool> TryHandoffTotpAsync(AppController controller, AccountSession session,
-        LoginSummary entry, IClipboard? clipboard, FillPreset preset, string sequence, CancellationToken token) =>
+        LoginSummary entry, IClipboard? clipboard, IReadOnlyList<AutoTypeStep> steps, CancellationToken token) =>
         Task.FromResult(false);
 
     internal static bool IsProRule(DesktopUriRule rule) =>

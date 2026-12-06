@@ -38,7 +38,10 @@ public enum SpecialKey
 public abstract record AutoTypeStep;
 
 /// <summary>Types printable Unicode text; <paramref name="IsSensitive"/> marks buffers requiring extra care.</summary>
-public sealed record TextAutoTypeStep(string Value, bool IsSensitive) : AutoTypeStep;
+public sealed record TextAutoTypeStep(string Value, bool IsSensitive) : AutoTypeStep
+{
+    public bool IsTotp { get; init; }
+}
 
 /// <summary>Sends a virtual navigation or submission key (Tab, Shift+Tab, Enter).</summary>
 public sealed record KeyAutoTypeStep(SpecialKey Key) : AutoTypeStep;
@@ -194,7 +197,7 @@ public static class AutoTypeSequence
             {
                 cachedTotp ??= await credentials.FetchTotpAsync(token).ConfigureAwait(false);
                 ValidatePrintableField(cachedTotp, I18n.Get("auto_type.authenticator_code_totp"));
-                steps.Add(new TextAutoTypeStep(cachedTotp, IsSensitive: false));
+                steps.Add(new TextAutoTypeStep(cachedTotp, IsSensitive: true) { IsTotp = true });
             }
             else if (upper == "TAB")
             {

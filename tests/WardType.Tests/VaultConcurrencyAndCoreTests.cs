@@ -496,8 +496,20 @@ public sealed class VaultConcurrencyAndCoreTests
             using var vault = new BitwardenCliVault(fakeCli, workDir);
             await vault.UnlockAsync("master-pass", CancellationToken.None);
 
-            // 1. Device B mutates desktop rules from stale UI state -> should sync v2 first and merge rule cleanly!
             DesktopUriRule.TryParse("wardtype://win/erp-client.exe?field=exe", out var newRule);
+            string syncFailure = Path.Combine(workDir, "fail-sync");
+            File.WriteAllText(syncFailure, "");
+            var ruleError = await Assert.ThrowsAsync<VaultException>(() =>
+                vault.MutateDesktopRulesAsync("item-100", new[] { newRule! }, Array.Empty<string>(), CancellationToken.None));
+            var saveError = await Assert.ThrowsAsync<VaultException>(() =>
+                vault.SaveAsync("item-100", new LoginDetails { Name = "Stale edit" },
+                    expectedRevisionDate: "2026-11-24T06:00:00.000Z", CancellationToken.None));
+            Assert.Equal(I18n.Get("vault.sync_required_before_write"), ruleError.Message);
+            Assert.Equal(ruleError.Message, saveError.Message);
+            Assert.Equal(v1Item.ToJsonString(), File.ReadAllText(localCacheFile));
+            Assert.Equal(v2Cloud.ToJsonString(), File.ReadAllText(cloudServerFile));
+            File.Delete(syncFailure);
+
             var merged = await vault.MutateDesktopRulesAsync("item-100", new[] { newRule! }, Array.Empty<string>(), CancellationToken.None);
 
             Assert.Equal("new-cloud-password-from-device-A", merged.Password);
@@ -568,6 +580,11 @@ public sealed class VaultConcurrencyAndCoreTests
                 }
                 if (cmd == "sync")
                 {
+                    if (File.Exists(Path.Combine(dir, "fail-sync")))
+                    {
+                        Console.Error.WriteLine("Simulated sync failure.");
+                        return 1;
+                    }
                     if (File.Exists(cloudFile)) File.Copy(cloudFile, localFile, true);
                     Console.WriteLine("Syncing complete.");
                     return 0;

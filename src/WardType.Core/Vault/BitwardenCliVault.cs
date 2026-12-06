@@ -293,24 +293,7 @@ public sealed class BitwardenCliVault : IVault
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
         {
-            string escapedDir = _profileDirectory.Replace("'", "'\\''");
-            string escapedCli = _cliPath!.Replace("'", "'\\''");
-            string shellCmd = $"BITWARDENCLI_APPDATA_DIR='{escapedDir}' '{escapedCli}' login; echo ''; echo 'Done. You may close this terminal and return to WardType.'";
-            string appleScriptCmd = shellCmd.Replace("\\", "\\\\").Replace("\"", "\\\"");
-
-            var psi = new ProcessStartInfo("/usr/bin/osascript")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            psi.ArgumentList.Add("-e");
-            psi.ArgumentList.Add($"tell application \"Terminal\" to do script \"{appleScriptCmd}\"");
-            psi.ArgumentList.Add("-e");
-            psi.ArgumentList.Add("tell application \"Terminal\" to activate");
-
-            using var proc = Process.Start(psi)
-                ?? throw new VaultException(I18n.Get("cli.unable_to_launch_macos_terminal"));
-            await proc.WaitForExitAsync(token);
+            await MacTerminalLogin.RunAsync(_cliPath!, _profileDirectory, token);
             return;
         }
 
@@ -602,15 +585,13 @@ public sealed class BitwardenCliVault : IVault
         }
         else
         {
-            // Pull latest server state when possible to detect dual-device concurrent edits!
-            await TrySyncBestEffortAsync(key, token);
+            await SyncBeforeWriteAsync(token);
             item = await FetchItemObjectAsync(id!, key, token);
 
             if (!string.IsNullOrEmpty(expectedRevisionDate))
             {
                 string latestRevision = GetString(item, "revisionDate");
-                if (!string.IsNullOrEmpty(latestRevision) &&
-                    !string.Equals(latestRevision, expectedRevisionDate, StringComparison.Ordinal))
+                if (!string.Equals(latestRevision, expectedRevisionDate, StringComparison.Ordinal))
                 {
                     throw new ConcurrencyConflictException(I18n.Get("vault.concurrent_edit_conflict"));
                 }
@@ -664,7 +645,7 @@ public sealed class BitwardenCliVault : IVault
         CancellationToken token)
     {
         string key = RequireSession();
-        await TrySyncBestEffortAsync(key, token);
+        await SyncBeforeWriteAsync(token);
 
         var latestItem = await FetchItemObjectAsync(id, key, token);
         if (!string.IsNullOrEmpty(GetString(latestItem, "deletedDate")) || latestItem["login"] is not JsonObject login)
@@ -746,23 +727,18 @@ public sealed class BitwardenCliVault : IVault
         }
     }
 
-    private async Task TrySyncBestEffortAsync(string key, CancellationToken token)
+    private async Task SyncBeforeWriteAsync(CancellationToken token)
     {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
         try
         {
-            using var shortCts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            shortCts.CancelAfter(TimeSpan.FromSeconds(10));
-            if ((await TryPrivateRequestAsync(HttpMethod.Post, "/sync", key, shortCts.Token)).Success)
-                return;
-            await RunCliAsync(new[] { "sync" }, shortCts.Token, sessionKey: key);
+            await SyncAsync(deadline.Token);
         }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        catch (Exception ex) when (ex is VaultException or OperationCanceledException)
         {
-            // Offline or slow network: allow proceeding against local cache unless server rejects revisionDate.
-        }
-        catch (VaultException)
-        {
-            // Offline mode fallback; server conflict check on write will still guard if online.
+            token.ThrowIfCancellationRequested();
+            throw new VaultException(I18n.Get("vault.sync_required_before_write"), ex);
         }
     }
 

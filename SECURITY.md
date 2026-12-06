@@ -7,7 +7,7 @@
 1. **Zero Master Password Disk Persistence (Opt-in Credentials Separated)**
    - Your Bitwarden Master Password is never logged or written to disk during normal Master Password or Quick PIN unlock flows. It is passed strictly via scrubbed environment variables directly to the local official Bitwarden CLI (`bw`) to obtain an in-memory session key.
    - Optional local saved credentials (`WardTypeData/credentials.bin`) and built-in Quick PIN session wrappers (`WardTypeData/quick-pin.bin`) are opt-in and protected with:
-     - **AES-256-GCM** + **PBKDF2-SHA256 (210,000 iterations)** for Quick PIN, automatically wiped after 3 consecutive failed attempts
+     - **AES-256-GCM** + **PBKDF2-SHA256 (210,000 iterations)** for Quick PIN. After three consecutive failed attempts, WardType clears the local PIN data. If cleanup fails, WardType disables Quick PIN and reports the failure.
      - **Windows DPAPI** (`ProtectedData`, `DataProtectionScope.CurrentUser` with WardType-specific entropy) on Windows, and **machine + OS-user bound HKDF-SHA256 + AES-256-GCM** with strict `0600` owner-only permissions on macOS / Linux
    - All local secrets, settings, CLI cores, update packages, and caches stay strictly inside a single unified `WardTypeData/` directory (alongside `WardType.exe` on Windows, or `~/Library/Application Support/WardType/WardTypeData` when running inside a macOS `WardType.app` bundle: `WardTypeData/settings.json`, `WardTypeData/credentials.bin`, `WardTypeData/quick-pin.bin`, `WardTypeData/vault/`, `WardTypeData/core/`, `WardTypeData/updates/`, optional `WardTypeData/locales/`) with **zero telemetry or third-party analytics**.
 

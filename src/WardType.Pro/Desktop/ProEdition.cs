@@ -64,17 +64,15 @@ internal sealed partial class ProEdition : AppEdition
     internal override bool ShouldSyncInBackground(Preferences preferences, TimeSpan elapsed) =>
         IsProActive && preferences.AutoSyncMinutes > 0 && elapsed >= TimeSpan.FromMinutes(preferences.AutoSyncMinutes);
 
-    internal bool ShouldCopyTotp(Preferences preferences, FillPreset preset, string activeSequence) =>
+    internal bool ShouldCopyTotp(Preferences preferences, IReadOnlyList<AutoTypeStep> steps) =>
         IsProActive && preferences.CopyTotpAfterAutofill &&
-        preset != FillPreset.TotpOnly &&
-        (!(preset is FillPreset.SmartSequence or FillPreset.FillAndSubmit) ||
-         !AutoTypeSequence.TemplateUsesToken(activeSequence, "TOTP"));
+        !steps.Any(step => step is TextAutoTypeStep { IsTotp: true });
 
     internal override async Task<bool> TryHandoffTotpAsync(AppController controller, AccountSession session,
-        LoginSummary entry, IClipboard? clipboard, FillPreset preset, string sequence, CancellationToken token)
+        LoginSummary entry, IClipboard? clipboard, IReadOnlyList<AutoTypeStep> steps, CancellationToken token)
     {
         var preferences = controller.Preferences;
-        if (clipboard == null || !entry.HasTotp || !ShouldCopyTotp(preferences, preset, sequence))
+        if (clipboard == null || !entry.HasTotp || !ShouldCopyTotp(preferences, steps))
             return false;
 
         try

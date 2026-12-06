@@ -1733,8 +1733,7 @@ public sealed class AppController : IDisposable
 
             result = AutoTypeResult.Completed;
 
-            string activeSeq = string.IsNullOrWhiteSpace(ruleSequence) ? globalDefaultSeq : ruleSequence;
-            if (await Edition.TryHandoffTotpAsync(this, session, candidate.Entry, clipboard, preset, activeSeq, ct))
+            if (await Edition.TryHandoffTotpAsync(this, session, candidate.Entry, clipboard, steps, ct))
             {
                 result = AutoTypeResult.TotpCopied;
                 return;

@@ -111,7 +111,7 @@ public sealed class CandidateRankerAndSecurityTests
         Assert.Equal(new DelayAutoTypeStep(250), steps[2]);
         Assert.Equal(new TextAutoTypeStep("s3cr3t!", true), steps[3]);
         Assert.Equal(new KeyAutoTypeStep(SpecialKey.Tab), steps[4]);
-        Assert.Equal(new TextAutoTypeStep("654321", false), steps[5]);
+        Assert.Equal(new TextAutoTypeStep("654321", true) { IsTotp = true }, steps[5]);
         Assert.Equal(new KeyAutoTypeStep(SpecialKey.Enter), steps[6]);
     }
 
@@ -182,12 +182,52 @@ public sealed class CandidateRankerAndSecurityTests
             Assert.True(store.HasPinConfigured);
             Assert.Throws<InvalidOperationException>(() => store.UnlockWithPin("0002"));
             Assert.True(store.HasPinConfigured);
-            Assert.Throws<InvalidOperationException>(() => store.UnlockWithPin("0003"));
+            var limitError = Assert.Throws<InvalidOperationException>(() => store.UnlockWithPin("0003"));
+            Assert.Equal(I18n.Get("common.too_many_failed_pin_attempts_quick_pin_has"), limitError.Message);
             Assert.False(store.HasPinConfigured); // Wiped on 3rd failure!
         }
         finally
         {
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+        }
+    }
+
+    [Fact]
+    public void QuickUnlockStore_Disables_Pin_When_It_Cannot_Delete_The_Envelope()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var directory = Directory.CreateTempSubdirectory("wardtype-pin-locked-file-");
+        string path = Path.Combine(directory.FullName, "quick-pin.bin");
+        const string fakeSession = "test-session";
+        try
+        {
+            var store = new QuickUnlockStore(directory.FullName);
+            store.EnrollPin("2580", fakeSession);
+            Assert.Throws<InvalidOperationException>(() => store.UnlockWithPin("0001"));
+            Assert.Throws<InvalidOperationException>(() => store.UnlockWithPin("0002"));
+
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var error = Assert.Throws<InvalidOperationException>(() => store.UnlockWithPin("0003"));
+                Assert.Equal(I18n.Get("common.quick_pin_disabled_cleanup_failed"), error.Message);
+                Assert.True(File.Exists(path));
+                Assert.False(store.HasActiveSessionPin);
+                Assert.False(store.HasPinConfigured);
+
+                var reopened = new QuickUnlockStore(directory.FullName);
+                Assert.False(reopened.HasPinConfigured);
+                Assert.Equal(error.Message, Assert.Throws<InvalidOperationException>(() => reopened.UnlockWithPin("2580")).Message);
+            }
+
+            Assert.True(store.TryClearPin());
+            Assert.False(File.Exists(path));
+            store.EnrollPin("3131", fakeSession);
+            Assert.Equal(fakeSession, new QuickUnlockStore(directory.FullName).UnlockWithPin("3131"));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 

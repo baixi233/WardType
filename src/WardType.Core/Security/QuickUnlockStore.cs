@@ -18,12 +18,16 @@ public sealed class QuickUnlockStore
     private const int MaxPinFailures = 3;
     private static readonly byte[] ProtectionEntropy = "WardType.QuickUnlock.v1"u8.ToArray();
     private static readonly byte[] MemoryPinEntropy = "WardType.QuickUnlock.MemPin.v1"u8.ToArray();
+    private readonly object _fileGate = new();
     private readonly string _pinFilePath;
+    private readonly string _disabledMarkerPath;
+    private bool _pinDisabled;
     private byte[]? _activeSessionPinBlob;
 
     public QuickUnlockStore(string dataDirectory)
     {
         _pinFilePath = Path.Combine(dataDirectory, "quick-pin.bin");
+        _disabledMarkerPath = Path.Combine(dataDirectory, "quick-pin.disabled");
     }
 
     public bool HasActiveSessionPin => Volatile.Read(ref _activeSessionPinBlob) != null;
@@ -65,6 +69,14 @@ public sealed class QuickUnlockStore
     public bool TryRefreshSessions(
         IReadOnlyDictionary<string, string> freshUnlockedSessions,
         IReadOnlySet<string>? validAccountIds = null)
+    {
+        lock (_fileGate)
+            return RefreshSessions(freshUnlockedSessions, validAccountIds);
+    }
+
+    private bool RefreshSessions(
+        IReadOnlyDictionary<string, string> freshUnlockedSessions,
+        IReadOnlySet<string>? validAccountIds)
     {
         var blob = Volatile.Read(ref _activeSessionPinBlob);
         if (blob == null || !HasPinConfigured || freshUnlockedSessions == null || freshUnlockedSessions.Count == 0)
@@ -120,7 +132,8 @@ public sealed class QuickUnlockStore
         if (string.IsNullOrWhiteSpace(accountId))
             return false;
 
-        return TryPruneAccount(accountId) || TryClearPin();
+        lock (_fileGate)
+            return TryPruneAccount(accountId) || TryClearPin();
     }
 
     private bool TryPruneAccount(string accountId)
@@ -166,7 +179,14 @@ public sealed class QuickUnlockStore
         }
     }
 
-    public bool HasPinConfigured => File.Exists(_pinFilePath);
+    public bool HasPinConfigured
+    {
+        get
+        {
+            lock (_fileGate)
+                return !_pinDisabled && !File.Exists(_disabledMarkerPath) && File.Exists(_pinFilePath);
+        }
+    }
 
     /// <summary>
     /// Non-secret metadata reporting how many vaults were enrolled under the current PIN (at least 1 when configured).
@@ -175,7 +195,7 @@ public sealed class QuickUnlockStore
     {
         get
         {
-            if (!File.Exists(_pinFilePath)) return 0;
+            if (!HasPinConfigured) return 0;
             var record = ReadProtectedJson<PinEnvelope>(_pinFilePath);
             if (record == null) return 0;
             return record.AccountCount > 0 ? record.AccountCount : 1;
@@ -194,6 +214,12 @@ public sealed class QuickUnlockStore
     }
 
     public void EnrollPin(string pin, IReadOnlyDictionary<string, string> accountSessions)
+    {
+        lock (_fileGate)
+            WriteEnrollment(pin, accountSessions);
+    }
+
+    private void WriteEnrollment(string pin, IReadOnlyDictionary<string, string> accountSessions)
     {
         ValidatePin(pin);
         if (accountSessions == null || accountSessions.Count == 0)
@@ -245,6 +271,9 @@ public sealed class QuickUnlockStore
         };
 
         WriteProtectedJson(_pinFilePath, record);
+        if (!TryDeleteFile(_disabledMarkerPath))
+            throw new InvalidOperationException(I18n.Get("vault.could_not_clear_local_quick_pin_file_check"));
+        _pinDisabled = false;
         CacheActivePin(pin);
     }
 
@@ -266,11 +295,22 @@ public sealed class QuickUnlockStore
     /// </summary>
     public IReadOnlyDictionary<string, string> UnlockAllWithPin(string pin)
     {
+        lock (_fileGate)
+            return ReadEnrollment(pin);
+    }
+
+    private IReadOnlyDictionary<string, string> ReadEnrollment(string pin)
+    {
+        if (_pinDisabled || File.Exists(_disabledMarkerPath))
+            throw new InvalidOperationException(I18n.Get("common.quick_pin_disabled_cleanup_failed"));
         if (!File.Exists(_pinFilePath))
             throw new InvalidOperationException(I18n.Get("common.quick_pin_is_not_configured"));
 
         var record = ReadProtectedJson<PinEnvelope>(_pinFilePath)
             ?? throw new InvalidOperationException(I18n.Get("common.quick_pin_data_corrupted_unlock_master_password"));
+
+        if (record.Failures >= MaxPinFailures)
+            throw RetireFailedPin();
 
         byte[] salt;
         byte[] nonce;
@@ -298,30 +338,30 @@ public sealed class QuickUnlockStore
 
         try
         {
-            using var aes = new AesGcm(key, 16);
-            aes.Decrypt(nonce, cipher, tag, plain);
+            try
+            {
+                using var aes = new AesGcm(key, 16);
+                aes.Decrypt(nonce, cipher, tag, plain);
+            }
+            catch (CryptographicException)
+            {
+                record.Failures++;
+                if (record.Failures >= MaxPinFailures)
+                    throw RetireFailedPin();
+                SaveAttemptCount(record);
+                int left = MaxPinFailures - record.Failures;
+                throw new InvalidOperationException(I18n.Format("common.incorrect_pin_attempt_s_remaining", left));
+            }
 
             if (record.Failures > 0)
             {
                 record.Failures = 0;
-                WriteProtectedJson(_pinFilePath, record);
+                SaveAttemptCount(record);
             }
 
             string decoded = Encoding.UTF8.GetString(plain);
             CacheActivePin(pin);
             return ParseDecodedSessions(decoded);
-        }
-        catch (CryptographicException)
-        {
-            record.Failures++;
-            if (record.Failures >= MaxPinFailures)
-            {
-                ClearPin();
-                throw new InvalidOperationException(I18n.Get("common.too_many_failed_pin_attempts_quick_pin_has"));
-            }
-            WriteProtectedJson(_pinFilePath, record);
-            int left = MaxPinFailures - record.Failures;
-            throw new InvalidOperationException(I18n.Format("common.incorrect_pin_attempt_s_remaining", left));
         }
         finally
         {
@@ -377,10 +417,52 @@ public sealed class QuickUnlockStore
 
     public bool TryClearPin()
     {
+        lock (_fileGate)
+        {
+            WipeMemoryCache();
+            if (!TryDeleteFile(_pinFilePath) || !TryDeleteFile(_pinFilePath + ".tmp")) return false;
+            _pinDisabled = false;
+            TryDeleteFile(_disabledMarkerPath);
+            return true;
+        }
+    }
+
+    private InvalidOperationException RetireFailedPin() => TryClearPin()
+        ? new InvalidOperationException(I18n.Get("common.too_many_failed_pin_attempts_quick_pin_has"))
+        : DisablePin();
+
+    private void SaveAttemptCount(PinEnvelope record)
+    {
+        try
+        {
+            WriteProtectedJson(_pinFilePath, record);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            throw DisablePin(ex);
+        }
+    }
+
+    private InvalidOperationException DisablePin(Exception? cause = null)
+    {
+        _pinDisabled = true;
         WipeMemoryCache();
         try
         {
-            File.Delete(_pinFilePath);
+            using var marker = File.Open(_disabledMarkerPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+            return new InvalidOperationException(I18n.Get("common.quick_pin_disabled_cleanup_failed"), cause);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new InvalidOperationException(I18n.Get("common.quick_pin_disabled_until_restart"), cause ?? ex);
+        }
+    }
+
+    private static bool TryDeleteFile(string path)
+    {
+        try
+        {
+            File.Delete(path);
             return true;
         }
         catch (DirectoryNotFoundException) { return true; }

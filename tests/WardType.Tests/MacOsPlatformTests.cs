@@ -1,13 +1,53 @@
+using System.Diagnostics;
 using Avalonia.Input;
 using WardType.App.Platform.MacOS;
 using WardType.App.UI;
 using WardType.Core.Configuration;
+using WardType.Core.Vault;
 using Xunit;
 
 namespace WardType.Tests;
 
 public sealed class MacOsPlatformTests
 {
+    [Fact]
+    public async Task MacTerminalLogin_Reports_Cli_Exit_And_Quotes_Arguments()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var directory = Directory.CreateTempSubdirectory("wardtype-terminal-login-");
+        try
+        {
+            string cli = Path.Combine(directory.FullName, "test 'cli'");
+            string profile = Path.Combine(directory.FullName, "profile's data");
+            string status = Path.Combine(directory.FullName, "login exit status");
+            await File.WriteAllTextAsync(cli, """
+                #!/bin/sh
+                [ "$1" = login ] && [ -z "${BW_SESSION+x}" ] || exit 10
+                printf '%s' "$BITWARDENCLI_APPDATA_DIR" > "$PROFILE_CHECK"
+                exit 7
+                """);
+            File.SetUnixFileMode(cli, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            string receivedProfile = Path.Combine(directory.FullName, "profile used by CLI");
+            var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false };
+            start.ArgumentList.Add("-c");
+            start.ArgumentList.Add(MacTerminalLogin.BuildCommand(cli, profile, status));
+            start.Environment["BW_SESSION"] = "fake-inherited-session";
+            start.Environment["PROFILE_CHECK"] = receivedProfile;
+            using var process = Process.Start(start)!;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await process.WaitForExitAsync(timeout.Token);
+            Assert.Equal(0, process.ExitCode);
+            Assert.Equal(profile, await File.ReadAllTextAsync(receivedProfile));
+            Assert.Equal("7", (await File.ReadAllTextAsync(status)).Trim());
+            Assert.False(File.Exists(status + ".tmp"));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void MacKeyCodeMapper_Maps_Modifiers_And_Common_VirtualKeys()
     {

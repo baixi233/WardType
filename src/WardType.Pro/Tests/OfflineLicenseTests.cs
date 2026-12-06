@@ -182,7 +182,7 @@ public sealed class OfflineLicenseTests
     }
 
     [Fact]
-    public void EditionUsesExistingPreferencesAndRulesOnlyWhenActive()
+    public async Task EditionUsesExistingPreferencesAndRulesOnlyWhenActive()
     {
         using var signer = new TestLicenseSigner();
         var directory = Directory.CreateTempSubdirectory("wardtype-edition-");
@@ -202,19 +202,30 @@ public sealed class OfflineLicenseTests
             var entry = new LoginSummary { Id = "demo", Name = "Demo", DesktopRules = new[] { regex! } };
             var bindings = new Dictionary<string, string>();
             var elapsed = TimeSpan.FromMinutes(15);
+            var credentials = new ResolvedCredentials("demo", "password", _ => Task.FromResult("123456"));
+            var standardSteps = await AutoTypeSequence.CompileAsync(
+                FillPreset.SmartSequence, sequence, false, credentials, CancellationToken.None);
 
             Assert.Equal(MatchTier.Unmatched, Assert.Single(edition.Rank(new[] { entry }, context, bindings, null)).Tier);
             Assert.Equal(uri, Assert.Single(entry.DesktopRules).RawUri);
             Assert.Equal(AutoTypeSequence.DefaultSequence, edition.DefaultSequence(preferences));
             Assert.False(edition.ShouldSyncInBackground(preferences, elapsed));
-            Assert.False(edition.ShouldCopyTotp(preferences, FillPreset.SmartSequence, sequence));
+            Assert.False(edition.ShouldCopyTotp(preferences, standardSteps));
 
             Assert.Equal(LicenseStatus.Valid, edition.LicenseStore.Activate(signer.CreateKey()).Status);
             Assert.Equal(MatchTier.RegexWindowTitle, Assert.Single(edition.Rank(new[] { entry }, context, bindings, null)).Tier);
             Assert.Equal(sequence, edition.DefaultSequence(preferences));
             Assert.True(edition.ShouldSyncInBackground(preferences, elapsed));
-            Assert.True(edition.ShouldCopyTotp(preferences, FillPreset.SmartSequence, sequence));
-            Assert.False(edition.ShouldCopyTotp(preferences, FillPreset.SmartSequence, "{TOTP}"));
+            Assert.True(edition.ShouldCopyTotp(preferences, standardSteps));
+            foreach (string totpToken in new[] { "{TOTP}", "{OTP}", "{ TOTP }", "{ otp }" })
+            {
+                var totpSteps = await AutoTypeSequence.CompileAsync(
+                    FillPreset.SmartSequence, totpToken, false, credentials, CancellationToken.None);
+                Assert.False(edition.ShouldCopyTotp(preferences, totpSteps));
+            }
+            var passwordOnly = await AutoTypeSequence.CompileAsync(
+                FillPreset.PasswordOnly, "{OTP}", false, credentials, CancellationToken.None);
+            Assert.True(edition.ShouldCopyTotp(preferences, passwordOnly));
         }
         finally
         {
