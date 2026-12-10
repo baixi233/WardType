@@ -57,14 +57,21 @@ if (-not $SkipTests) {
 
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $targetExe = Join-Path $output 'WardType.exe'
+# AGENTS.md: terminate the running build and its bw.exe children, then overwrite without asking.
 $running = Get-Process -Name 'WardType' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $targetExe }
 if ($running) {
-    Write-Error "WardType.exe (PID: $($running.Id -join ', ')) is currently running. Please exit WardType from the system tray and re-run build.ps1 to replace $targetExe."
-    exit 1
+    Write-Host "Stopping running WardType.exe (PID: $($running.Id -join ', ')) to replace $targetExe."
+    $running | Stop-Process -Force -ErrorAction SilentlyContinue
+    $running | ForEach-Object { try { [void]$_.WaitForExit(5000) } catch { } }
+    $running | ForEach-Object { try { $_.Dispose() } catch { } }
 }
+$appDataPrefix = Join-Path $output 'WardTypeData'
+Get-Process -Name 'bw' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith($appDataPrefix, [StringComparison]::OrdinalIgnoreCase) } |
+    ForEach-Object { Write-Host "Stopping $($_.Path) (PID: $($_.Id))."; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
 
 $propsPath = Join-Path $PSScriptRoot 'Directory.Build.props'
-$appVersion = '1.0.0'
+$appVersion = ''
 if (-not [string]::IsNullOrWhiteSpace($Version)) {
     $appVersion = $Version.Trim().TrimStart('v', 'V')
 } elseif (Test-Path -LiteralPath $propsPath) {
@@ -72,6 +79,9 @@ if (-not [string]::IsNullOrWhiteSpace($Version)) {
     if ($propsText -match '<Version>([^<]+)</Version>') {
         $appVersion = $Matches[1].Trim()
     }
+}
+if ([string]::IsNullOrWhiteSpace($appVersion)) {
+    throw "Cannot determine the version: set -Version or add <Version> to $propsPath."
 }
 
 $selfContainedFlag = if ($SelfContained) { 'true' } else { 'false' }
