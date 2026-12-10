@@ -114,16 +114,16 @@ public sealed record DesktopUriRule
         string? customSequence = null)
     {
         if (string.IsNullOrEmpty(value))
-            throw new ArgumentException("规则匹配值不能为空。", nameof(value));
+            throw new ArgumentException(I18n.Get("rules.match_value_required"), nameof(value));
 
         if (matchKind == RuleMatchKind.Regex && field == DesktopRuleField.Unspecified)
-            throw new ArgumentException("正则匹配规则必须明确指定匹配字段（field）。", nameof(field));
+            throw new ArgumentException(I18n.Get("rules.field_required_for_regex"), nameof(field));
 
         if (!IsFieldSupportedOnPlatform(platform, field))
-            throw new ArgumentException($"平台 {platform} 不支持字段 {field}。", nameof(field));
+            throw new ArgumentException(I18n.Format("rules.platform_does_not_support_field", platform, field), nameof(field));
 
         if (matchKind == RuleMatchKind.Regex && !IsValidRegex(value, out var error))
-            throw new ArgumentException($"无效的正则表达式：{error}", nameof(value));
+            throw new ArgumentException(I18n.Format("rules.invalid_regex_syntax", error ?? string.Empty), nameof(value));
 
         var sb = new StringBuilder();
         sb.Append(SchemePrefix);
@@ -345,7 +345,7 @@ public sealed record DesktopUriRule
         error = null;
         if (string.IsNullOrEmpty(pattern))
         {
-            error = "正则表达式不能为空。";
+            error = I18n.Get("rules.regex_required");
             return false;
         }
         try

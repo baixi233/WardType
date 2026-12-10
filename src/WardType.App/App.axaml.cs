@@ -170,6 +170,8 @@ public partial class App : Application
             quickItem.Header = I18n.Get("tray.quick_auto_type");
             lockItem.Header = I18n.Get("shortcuts.vault.lock.title");
             exitItem.Header = I18n.Get("tray.quit_wardtype");
+            if (_trayIcon != null)
+                _trayIcon.ToolTipText = I18n.Get("tray.app_tooltip");
         }
 
         SyncTrayHeaders();
@@ -187,7 +189,7 @@ public partial class App : Application
         _trayIcon = new TrayIcon
         {
             Icon = UiPalette.CreateBrandWindowIcon(),
-            ToolTipText = "WardType — Bitwarden Desktop Auto-Type",
+            ToolTipText = I18n.Get("tray.app_tooltip"),
             Menu = menu,
             IsVisible = true
         };

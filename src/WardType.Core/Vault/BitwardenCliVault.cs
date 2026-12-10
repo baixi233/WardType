@@ -270,7 +270,7 @@ public sealed class BitwardenCliVault : IVault
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
-            string cmdArgs = $"/c \"\"{EscapeCmd(_cliPath!)}\" login & echo. & echo 登录流程已结束，按任意键返回 WardType... & pause >nul\"";
+            string cmdArgs = $"/c \"\"{EscapeCmd(_cliPath!)}\" login & echo. & echo {I18n.Get("cli.login_finished_press_key_to_return")} & pause >nul\"";
             var psi = new ProcessStartInfo("cmd.exe", cmdArgs)
             {
                 UseShellExecute = false,
@@ -279,7 +279,7 @@ public sealed class BitwardenCliVault : IVault
             ScrubAndConfigureEnv(psi, _profileDirectory);
 
             using var proc = Process.Start(psi)
-                ?? throw new VaultException("无法打开 Bitwarden CLI 登录终端。");
+                ?? throw new VaultException(I18n.Get("cli.could_not_open_login_terminal"));
             await proc.WaitForExitAsync(token);
 
             // Lock immediately after CLI login so WardType manages session lifecycle explicitly.
@@ -509,7 +509,7 @@ public sealed class BitwardenCliVault : IVault
 
         var itemsArray = (await TryPrivateRequestAsync(HttpMethod.Get, "/list/object/items", key, token)).Data as JsonArray;
         itemsArray ??= JsonNode.Parse(await RunCliAsync(new[] { "list", "items" }, token, sessionKey: key)) as JsonArray
-            ?? throw new VaultException("无法解析保管库条目列表。");
+            ?? throw new VaultException(I18n.Get("cli.could_not_parse_vault_items"));
 
         var list = new List<LoginSummary>(itemsArray.Count);
         foreach (var node in itemsArray)
@@ -923,7 +923,7 @@ public sealed class BitwardenCliVault : IVault
         }
 
         using var process = Process.Start(psi)
-            ?? throw new VaultException("无法启动 Bitwarden CLI 进程。");
+            ?? throw new VaultException(I18n.Get("cli.could_not_start_process"));
         WindowsChildProcessJob.Attach(process);
         int pid = 0;
         try { pid = process.Id; } catch { }
@@ -955,12 +955,12 @@ public sealed class BitwardenCliVault : IVault
         catch (OperationCanceledException)
         {
             token.ThrowIfCancellationRequested();
-            throw new VaultException("Bitwarden CLI 响应超时，请检查网络连接。");
+            throw new VaultException(I18n.Get("cli.response_timed_out_check_network"));
         }
         catch (IOException)
         {
             deadline.Token.ThrowIfCancellationRequested();
-            throw new VaultException("Bitwarden CLI 提前关闭了输入通道。");
+            throw new VaultException(I18n.Get("cli.closed_input_channel_early"));
         }
         finally
         {
@@ -1070,14 +1070,14 @@ public sealed class BitwardenCliVault : IVault
     private static void ValidateSessionFormat(string key)
     {
         if (string.IsNullOrWhiteSpace(key) || key.IndexOfAny(new[] { ' ', '\r', '\n', '\t' }) >= 0)
-            throw new VaultException("没有收到有效的解锁会话密钥。");
+            throw new VaultException(I18n.Get("cli.invalid_unlock_session_key"));
     }
 
     private static string EscapeCmd(string path) => path.Replace("\"", "");
 
     private static JsonObject ParseObject(string json) =>
         JsonNode.Parse(json) as JsonObject
-        ?? throw new VaultException("Bitwarden CLI 返回了无法解析的 JSON 数据。");
+        ?? throw new VaultException(I18n.Get("cli.unparseable_json_response"));
 
     private static string GetString(JsonObject obj, string prop) =>
         obj[prop] is JsonValue v && v.TryGetValue<string>(out var s) ? (s ?? string.Empty) : string.Empty;

@@ -42,7 +42,7 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
         CancellationToken token)
     {
         if (!OperatingSystem.IsWindows())
-            throw new AutoTypeException("当前平台暂未启用原生键盘输入注入。");
+            throw new AutoTypeException(I18n.Get("auto_type.native_input_unavailable"));
 
         if (target.Context.IsElevated)
         {
@@ -247,10 +247,10 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
         if (!enabled) return;
 
         if (IsKeyDown(VK_ESCAPE))
-            throw new AutoTypeException(I18n.Get("macos.auto_type.esc_pressed_autofill_aborted"));
+            throw new AutoTypeException(I18n.Get("auto_type.esc_pressed"));
 
         if (IsKeyDown(VK_LBUTTON) || IsKeyDown(VK_RBUTTON) || IsKeyDown(VK_MBUTTON))
-            throw new AutoTypeException(I18n.Get("macos.auto_type.mouse_click_detected_autofill_aborted_safely"));
+            throw new AutoTypeException(I18n.Get("auto_type.mouse_click_detected"));
 
         if (IsKeyDown(VK_CONTROL) || IsKeyDown(VK_MENU) || IsKeyDown(VK_LWIN) || IsKeyDown(VK_RWIN) ||
             (!allowShift && IsKeyDown(VK_SHIFT)) || IsKeyDown(VK_BACK))

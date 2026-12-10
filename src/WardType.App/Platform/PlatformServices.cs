@@ -2,6 +2,7 @@ using WardType.App.Platform.MacOS;
 using WardType.App.Platform.Windows;
 using WardType.Core.AutoType;
 using WardType.Core.Configuration;
+using WardType.Core.Localization;
 using WardType.Core.Platform;
 using WardType.Core.Rules;
 
@@ -89,7 +90,7 @@ public sealed class PlatformServices : IDisposable
     private sealed class FallbackAutoTypeInjector : IAutoTypeInjector
     {
         public Task ExecuteAsync(CapturedWindowTarget target, IReadOnlyList<AutoTypeStep> steps, AutoTypeExecutionOptions options, CancellationToken token) =>
-            Task.FromException(new WardType.Core.Models.AutoTypeException("当前桌面环境尚未启用键盘输入注入，可使用安全剪贴板复制。"));
+            Task.FromException(new WardType.Core.Models.AutoTypeException(I18n.Get("auto_type.desktop_input_not_enabled_use_clipboard")));
     }
 
     private sealed class NoOpHotkeyAndSessionService : IGlobalHotkeyPlatform, ISessionLockMonitor

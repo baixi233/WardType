@@ -552,6 +552,44 @@ public static class I18n
         Seed("shortcuts.vault.lock.title", "立即锁定保管库", "Lock Vault Now", "今すぐロック");
         Seed("tray.quit_wardtype", "退出 WardType", "Quit WardType", "WardType を終了");
         Seed("tray.vault_locked_from_system_tray", "已从系统托盘手动锁定保管库。", "Vault locked from system tray.", "システムトレイから保管庫をロックしました。");
+        Seed("tray.app_tooltip", "WardType — Bitwarden 桌面自动填充", "WardType — Bitwarden Desktop Auto-Type", "WardType — Bitwarden デスクトップ自動入力", "WardType — Bitwarden 桌面自動填入");
+
+        // Core / platform diagnostics that surface through the status bar
+        Seed("cli.login_finished_press_key_to_return", "登录流程已结束，按任意键返回 WardType...",
+            "Login finished. Press any key to return to WardType...", "ログインが完了しました。何かキーを押すと WardType に戻ります...");
+        Seed("cli.could_not_open_login_terminal", "无法打开 Bitwarden CLI 登录终端。",
+            "Could not open the Bitwarden CLI login terminal.", "Bitwarden CLI のログインターミナルを開けませんでした。");
+        Seed("cli.could_not_parse_vault_items", "无法解析保管库条目列表。",
+            "Could not parse the vault item list.", "保管庫の項目一覧を解析できませんでした。");
+        Seed("cli.cannot_edit_rule_item_missing_or_trashed", "无法修改规则：该条目不存在或已在回收站中。",
+            "Cannot edit the rule: this item is missing or in the trash.", "ルールを変更できません。項目が存在しないか、ゴミ箱にあります。");
+        Seed("cli.remote_vault_updated_concurrent_conflict", "远端保管库版本已更新（检测到并发冲突），请先同步后再重试。",
+            "The remote vault changed (concurrent edit detected). Sync and try again.", "リモート保管庫が更新されました（同時編集を検出）。同期してから再試行してください。");
+        Seed("cli.could_not_start_process", "无法启动 Bitwarden CLI 进程。",
+            "Could not start the Bitwarden CLI process.", "Bitwarden CLI プロセスを開始できませんでした。");
+        Seed("cli.response_timed_out_check_network", "Bitwarden CLI 响应超时，请检查网络连接。",
+            "The Bitwarden CLI timed out. Check your network connection.", "Bitwarden CLI の応答がタイムアウトしました。ネットワーク接続を確認してください。");
+        Seed("cli.closed_input_channel_early", "Bitwarden CLI 提前关闭了输入通道。",
+            "The Bitwarden CLI closed its input channel early.", "Bitwarden CLI が入力チャネルを早期に閉じました。");
+        Seed("cli.invalid_unlock_session_key", "没有收到有效的解锁会话密钥。",
+            "No valid unlock session key was received.", "有効なロック解除セッションキーを受信できませんでした。");
+        Seed("cli.unparseable_json_response", "Bitwarden CLI 返回了无法解析的 JSON 数据。",
+            "The Bitwarden CLI returned unparseable JSON.", "Bitwarden CLI が解析できない JSON を返しました。");
+        Seed("rules.match_value_required", "规则匹配值不能为空。",
+            "The rule match value cannot be empty.", "ルールの一致値を空にできません。");
+        Seed("rules.field_required_for_regex", "正则匹配规则必须明确指定匹配字段（field）。",
+            "A regex rule must specify a target field.", "正規表現ルールでは対象フィールドを指定してください。");
+        Seed("rules.platform_does_not_support_field", "平台 {0} 不支持字段 {1}。",
+            "Platform {0} does not support field {1}.", "プラットフォーム {0} はフィールド {1} に対応していません。");
+        Seed("rules.regex_required", "正则表达式不能为空。",
+            "The regular expression cannot be empty.", "正規表現を空にできません。");
+        Seed("auto_type.desktop_input_not_enabled_use_clipboard", "当前桌面环境尚未启用键盘输入注入，可使用安全剪贴板复制。",
+            "Keyboard injection is not available in this desktop environment. Use the secure clipboard instead.",
+            "このデスクトップ環境ではキーボード入力インジェクションを利用できません。安全なクリップボードをご利用ください。");
+        Seed("auto_type.esc_pressed", "检测到按下 Esc，已中止填充。",
+            "Esc pressed; autofill aborted.", "Esc キーが押されたため自動入力を中止しました。");
+        Seed("auto_type.mouse_click_detected", "检测到鼠标点击，已安全中止填充。",
+            "Mouse click detected; autofill aborted safely.", "マウスクリックを検出したため、自動入力を安全に中止しました。");
 
         // Vault Master-Detail
         Seed("vault.logins", "登录条目", "Logins", "ログイン項目");
