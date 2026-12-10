@@ -3,6 +3,7 @@ using System.IO.Pipes;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Win32.SafeHandles;
 
@@ -73,9 +74,12 @@ internal sealed class BitwardenPrivatePipe : IDisposable
         }
     }
 
-    internal async Task<(bool Success, JsonNode? Data)> SendAsync(HttpMethod method, string endpoint, CancellationToken token)
+    internal async Task<(bool Success, JsonNode? Data)> SendAsync(
+        HttpMethod method, string endpoint, CancellationToken token, JsonNode? body = null)
     {
         using var request = new HttpRequestMessage(method, endpoint);
+        if (body != null)
+            request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         using var response = await _http.SendAsync(request, token).ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.BadRequest)
             return (false, null); // CLI application errors are reported in the one-shot command's existing UI path.

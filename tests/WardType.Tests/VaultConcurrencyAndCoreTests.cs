@@ -537,6 +537,80 @@ public sealed class VaultConcurrencyAndCoreTests
         }
     }
 
+    /// <summary>
+    /// Guards the fast save path: a full sync right before every write costs seconds on large
+    /// vaults, so it is skipped while the last sync is fresh, and a genuine concurrent edit is
+    /// retried once after a forced sync instead of failing the save.
+    /// </summary>
+    [Fact]
+    public async Task MutateDesktopRules_Skips_Redundant_Sync_And_Retries_On_Concurrency_Conflict()
+    {
+        if (!OperatingSystem.IsWindows()) return; // the fake bw.exe compiler helper is Windows-only
+
+        string workDir = Path.Combine(Path.GetTempPath(), "vt-save-path-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(workDir);
+
+        try
+        {
+            string fakeCli = await CompileFakeBitwardenCliAsync(workDir);
+            var item = new JsonObject
+            {
+                ["id"] = "item-100",
+                ["type"] = 1,
+                ["name"] = "Corporate ERP",
+                ["revisionDate"] = "2026-11-24T06:00:00.000Z",
+                ["login"] = new JsonObject
+                {
+                    ["username"] = "corp_user",
+                    ["password"] = "old-password-v1",
+                    ["uris"] = new JsonArray()
+                }
+            };
+            File.WriteAllText(Path.Combine(workDir, "local_item.json"), item.ToJsonString());
+            File.WriteAllText(Path.Combine(workDir, "cloud_item.json"), item.ToJsonString());
+
+            using var vault = new BitwardenCliVault(fakeCli, workDir);
+            await vault.UnlockAsync("master-pass", CancellationToken.None);
+
+            DesktopUriRule.TryParse("wardtype://win/erp-client.exe?field=exe", out var firstRule);
+            DesktopUriRule.TryParse("wardtype://win/erp-client-2.exe?field=exe", out var secondRule);
+
+            // No recent sync yet: the first write must sync before editing.
+            await vault.MutateDesktopRulesAsync("item-100", new[] { firstRule! }, Array.Empty<string>(), CancellationToken.None);
+            Assert.Equal(1, CountSyncs(workDir));
+
+            // Inside the freshness window the write must not pay for another full sync.
+            await vault.MutateDesktopRulesAsync("item-100", new[] { secondRule! }, Array.Empty<string>(), CancellationToken.None);
+            Assert.Equal(1, CountSyncs(workDir));
+            Assert.Equal(2, ReadCloudRulesCount(workDir));
+
+            // A concurrent edit from another device is merged after one forced sync, not rejected.
+            File.WriteAllText(Path.Combine(workDir, "fail-edit-once"), string.Empty);
+            var merged = await vault.MutateDesktopRulesAsync("item-100",
+                Array.Empty<DesktopUriRule>(), new[] { firstRule!.CanonicalUri }, CancellationToken.None);
+            Assert.Equal(2, CountSyncs(workDir));
+            Assert.Single(merged.DesktopRules);
+            Assert.Equal(secondRule!.Value, merged.DesktopRules[0].Value);
+        }
+        finally
+        {
+            try { Directory.Delete(workDir, true); } catch { }
+        }
+    }
+
+    private static int CountSyncs(string workDir)
+    {
+        string log = Path.Combine(workDir, "sync_log.txt");
+        return File.Exists(log) ? File.ReadAllLines(log).Length : 0;
+    }
+
+    private static int ReadCloudRulesCount(string workDir)
+    {
+        var cloud = JsonNode.Parse(File.ReadAllText(Path.Combine(workDir, "cloud_item.json")))!.AsObject();
+        var uris = cloud["login"]!["uris"]!.AsArray();
+        return uris.Count(u => u?["uri"]?.GetValue<string>().StartsWith(DesktopUriRule.SchemePrefix, StringComparison.Ordinal) == true);
+    }
+
     private static async Task<string> CompileFakeBitwardenCliAsync(string workDir,
         string reportedVersion = "2026.10.0", bool commercial = false)
     {
@@ -585,6 +659,7 @@ public sealed class VaultConcurrencyAndCoreTests
                         Console.Error.WriteLine("Simulated sync failure.");
                         return 1;
                     }
+                    File.AppendAllText(Path.Combine(dir, "sync_log.txt"), "sync\n");
                     if (File.Exists(cloudFile)) File.Copy(cloudFile, localFile, true);
                     Console.WriteLine("Syncing complete.");
                     return 0;
@@ -602,6 +677,14 @@ public sealed class VaultConcurrencyAndCoreTests
                 }
                 if (cmd == "edit" && args.Length >= 3 && args[1] == "item")
                 {
+                    // Simulate a concurrent edit from another device exactly once.
+                    string conflictOnce = Path.Combine(dir, "fail-edit-once");
+                    if (File.Exists(conflictOnce))
+                    {
+                        File.Delete(conflictOnce);
+                        Console.Error.WriteLine("The item is out of date.");
+                        return 1;
+                    }
                     string b64 = Console.In.ReadToEnd().Trim();
                     string json = Encoding.UTF8.GetString(Convert.FromBase64String(b64));
                     // Update revisionDate on server write

@@ -32,6 +32,7 @@ public sealed class BitwardenCliVault : IVault
     private string? _sessionKey;
     private List<VaultFolder>? _cachedFolders;
     private DateTimeOffset _cachedFoldersAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastSyncAt = DateTimeOffset.MinValue;
     private bool _disposed;
 
     public BitwardenCliVault(string? cliPath, string profileDirectory, bool usePrivatePipe = false)
@@ -92,6 +93,7 @@ public sealed class BitwardenCliVault : IVault
         }
         _cachedFolders = null;
         _cachedFoldersAt = DateTimeOffset.MinValue;
+        _lastSyncAt = DateTimeOffset.MinValue;
     }
 
     public async Task<Version> GetVersionAsync(CancellationToken token)
@@ -146,7 +148,7 @@ public sealed class BitwardenCliVault : IVault
     }
 
     private async Task<(bool Success, JsonNode? Data)> TryPrivateRequestAsync(
-        HttpMethod method, string path, string key, CancellationToken token)
+        HttpMethod method, string path, string key, CancellationToken token, JsonNode? body = null)
     {
         if (!OperatingSystem.IsWindows()) return (false, null);
 
@@ -166,6 +168,7 @@ public sealed class BitwardenCliVault : IVault
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
             budget.CancelAfter(TimeSpan.FromSeconds(10));
             bool syncRequest = method == HttpMethod.Post && path == "/sync";
+            bool writeRequest = method != HttpMethod.Get;
             bool sendingRequest = false;
             try
             {
@@ -209,8 +212,8 @@ public sealed class BitwardenCliVault : IVault
                 }
 
                 sendingRequest = true;
-                budget.CancelAfter(TimeSpan.FromSeconds(syncRequest ? 30 : 5));
-                var result = await pipe.SendAsync(method, path, budget.Token).ConfigureAwait(false);
+                budget.CancelAfter(TimeSpan.FromSeconds(syncRequest ? 30 : (writeRequest ? 15 : 5)));
+                var result = await pipe.SendAsync(method, path, budget.Token, body).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 return result;
             }
@@ -463,8 +466,12 @@ public sealed class BitwardenCliVault : IVault
         _cachedFolders = null;
         _cachedFoldersAt = DateTimeOffset.MinValue;
         if ((await TryPrivateRequestAsync(HttpMethod.Post, "/sync", key, token)).Success)
+        {
+            _lastSyncAt = DateTimeOffset.UtcNow;
             return;
+        }
         await RunCliAsync(new[] { "sync" }, token, sessionKey: key);
+        _lastSyncAt = DateTimeOffset.UtcNow;
     }
 
     public async Task<List<VaultFolder>> ListFoldersAsync(CancellationToken token)
@@ -645,11 +652,31 @@ public sealed class BitwardenCliVault : IVault
         CancellationToken token)
     {
         string key = RequireSession();
-        await SyncBeforeWriteAsync(token);
+        try
+        {
+            return await MergeDesktopRulesCoreAsync(id, rulesToAdd, rawUrisToRemove, key, forceSync: false, token);
+        }
+        catch (ConcurrencyConflictException)
+        {
+            // The pre-write sync is skipped when it ran recently, so a write from another device
+            // can surface as a revision conflict. Sync once and re-merge before giving up.
+            return await MergeDesktopRulesCoreAsync(id, rulesToAdd, rawUrisToRemove, key, forceSync: true, token);
+        }
+    }
+
+    private async Task<LoginDetails> MergeDesktopRulesCoreAsync(
+        string id,
+        IReadOnlyList<DesktopUriRule> rulesToAdd,
+        IReadOnlyList<string> rawUrisToRemove,
+        string key,
+        bool forceSync,
+        CancellationToken token)
+    {
+        await SyncBeforeWriteAsync(token, forceSync);
 
         var latestItem = await FetchItemObjectAsync(id, key, token);
         if (!string.IsNullOrEmpty(GetString(latestItem, "deletedDate")) || latestItem["login"] is not JsonObject login)
-            throw new VaultException("无法修改规则：该条目不存在或已在回收站中。");
+            throw new VaultException(I18n.Get("cli.cannot_edit_rule_item_missing_or_trashed"));
 
         var (websites, existingRules) = ExtractUris(login["uris"] as JsonArray);
         var removeSet = new HashSet<string>(rawUrisToRemove, StringComparer.Ordinal);
@@ -697,6 +724,16 @@ public sealed class BitwardenCliVault : IVault
 
     private async Task<JsonObject> PersistItemObjectAsync(string? id, JsonObject item, string key, CancellationToken token)
     {
+        // Prefer the long-lived worker: the one-shot `bw edit` path has to kill the worker and pay
+        // a fresh ~2s process start for every save.
+        string? pipePath = string.IsNullOrEmpty(id)
+            ? "/object/item"
+            : $"/object/item/{Uri.EscapeDataString(id!)}";
+        var pipeMethod = string.IsNullOrEmpty(id) ? HttpMethod.Post : HttpMethod.Put;
+        var fast = await TryPrivateRequestAsync(pipeMethod, pipePath!, key, token, item);
+        if (fast.Success && fast.Data is JsonObject savedItem && savedItem["login"] is JsonObject)
+            return savedItem;
+
         // Bitwarden accepts base64-encoded UTF-8 JSON on stdin.
         byte[] utf8 = Encoding.UTF8.GetBytes(item.ToJsonString());
         string encoded;
@@ -723,12 +760,17 @@ public sealed class BitwardenCliVault : IVault
             ex.Message.Contains("revision", StringComparison.OrdinalIgnoreCase) ||
             ex.Message.Contains("conflict", StringComparison.OrdinalIgnoreCase))
         {
-            throw new ConcurrencyConflictException("远端保管库版本已更新（检测到并发冲突），请先同步后再重试。");
+            throw new ConcurrencyConflictException(I18n.Get("cli.remote_vault_updated_concurrent_conflict"));
         }
     }
 
-    private async Task SyncBeforeWriteAsync(CancellationToken token)
+    private async Task SyncBeforeWriteAsync(CancellationToken token, bool force = false)
     {
+        // A full sync of a large vault costs seconds. Skip it when a recent sync already ran and
+        // let the item revision check surface a genuine concurrent edit.
+        if (!force && (DateTimeOffset.UtcNow - _lastSyncAt) < TimeSpan.FromSeconds(60))
+            return;
+
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         try
