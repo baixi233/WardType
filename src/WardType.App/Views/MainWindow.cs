@@ -608,6 +608,10 @@ public sealed partial class MainWindow : Window
     public void ShowFromTray()
     {
         _activeQuickAccess?.Close();
+        // Undo the silent tray-start presentation flags before the window becomes visible again.
+        Opacity = 1;
+        ShowInTaskbar = true;
+        ShowActivated = true;
         Show();
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;

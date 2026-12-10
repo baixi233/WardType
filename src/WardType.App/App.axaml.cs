@@ -16,6 +16,12 @@ public partial class App : Application
 {
     public static bool StartInTrayMode { get; set; }
 
+    /// <summary>
+    /// The single main window instance. Kept separate from <see cref="IClassicDesktopStyleApplicationLifetime.MainWindow"/>
+    /// so tray startup can opt out of the lifetime's automatic <c>Show()</c>.
+    /// </summary>
+    internal static MainWindow? CurrentWindow { get; private set; }
+
     private AppController? _controller;
     private MainWindow? _mainWindow;
     private TrayIcon? _trayIcon;
@@ -38,7 +44,11 @@ public partial class App : Application
             SyncSemiLocale();
             UiPalette.ApplyTheme(_controller.Preferences.ThemeMode);
             _mainWindow = new MainWindow(_controller);
-            desktop.MainWindow = _mainWindow;
+            CurrentWindow = _mainWindow;
+            // Avalonia's ClassicDesktopStyleApplicationLifetime calls MainWindow.Show() right after
+            // OnFrameworkInitializationCompleted. Handing it the window in tray mode would immediately
+            // undo the Hide() below, so tray startup keeps the lifetime's MainWindow unset.
+            desktop.MainWindow = StartInTrayMode ? null : _mainWindow;
 
             SetupSystemTray(desktop);
 
@@ -97,7 +107,12 @@ public partial class App : Application
 
             if (StartInTrayMode)
             {
-                // Initialize handle silently so global hotkey is active even when started in tray
+                // Create the platform handle silently: the global hotkey, session-lock monitor and
+                // power notifications are attached to the main window WndProc in MainWindow.Opened.
+                // Opacity/ShowActivated/ShowInTaskbar keep the unavoidable Show() invisible and unfocused.
+                _mainWindow.Opacity = 0;
+                _mainWindow.ShowInTaskbar = false;
+                _mainWindow.ShowActivated = false;
                 _mainWindow.Show();
                 _mainWindow.Hide();
             }

@@ -40,7 +40,9 @@ public static class Program
 
         if (!TryAcquireSingleInstanceMutex(isRestarting, out var mutex))
         {
-            TrySignalExistingInstance();
+            // A second --tray launch (e.g. Run key plus a scheduled task) must not surface the
+            // hidden window of the instance that is already running.
+            TrySignalExistingInstance(showWindow: !trayMode);
             return 0;
         }
 
@@ -163,8 +165,9 @@ public static class Program
             .WithInterFont()
             .LogToTrace();
 
-    private static void TrySignalExistingInstance()
+    private static void TrySignalExistingInstance(bool showWindow)
     {
+        if (!showWindow) return;
         try
         {
             using var client = new NamedPipeClientStream(".", ActivationPipeName, PipeDirection.Out);
