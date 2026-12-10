@@ -44,7 +44,7 @@
   - Click **Check Windows** below the match value to test an **Exact Match** or **Regular Expression** (Pro, with a 50 ms timeout) against open windows. The result shows the number of matches and flashes an outline around one matching window three times. **Advanced Options** shows the generated URI and optional custom keystroke sequence.
 - **🔄 Zero-Intrusion Cross-Device Rule Sync (`wardtype://`)**
   - Stores desktop rules in Bitwarden's native `login.uris` with **`Never match` (`Never = 5`)**, syncing end-to-end across devices without polluting official browser extensions or mobile autofill.
-  - **Dual-device edits** require a successful sync before updating existing items or desktop rules. Rule changes are merged into the fetched item, preserving other fields. A revision conflict stops a full-item edit.
+  - **Dual-device edits** sync before an existing item or its desktop rules are updated. A sync that finished less than 60 seconds ago is reused instead of downloading the vault again; rule changes are merged into the freshly fetched item (other fields preserved) and retried once after a forced sync when another device wrote first. A revision conflict still stops a full-item edit.
 - **📋 Custom Fields (`{FIELD:Name}`), Folders, Favorites & Silent Auto-Sync**
   - Inspect, reveal, securely copy, and edit Bitwarden custom fields directly; reference them inside custom Auto-Type sequences via `{FIELD:FieldName}` (ideal for enterprise ERP/VPN tenant codes or secondary PINs).
   - Filter logins by **All / ★ Favorites / With Rules** or Bitwarden **Folders**, with optional silent background auto-sync every 15/30/60 minutes while unlocked.
