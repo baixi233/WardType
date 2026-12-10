@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -86,6 +87,7 @@ public sealed partial class MainWindow : Window
     // Vault Master-Detail Controls
     private TextBlock _vaultMasterHeaderTitle = null!;
     private readonly TextBox _vaultSearchBox;
+    private readonly DispatcherTimer _searchDebounceTimer = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private readonly RadioButton _filterAllBtn;
     private readonly RadioButton _filterFavBtn;
     private readonly RadioButton _filterRulesBtn;
@@ -1056,7 +1058,17 @@ public sealed partial class MainWindow : Window
         };
 
         // Wire Master Events
-        _vaultSearchBox.TextChanged += (_, _) => RefreshVaultMasterList();
+        _searchDebounceTimer.Tick += (_, _) =>
+        {
+            _searchDebounceTimer.Stop();
+            RefreshVaultMasterList();
+        };
+        _vaultSearchBox.TextChanged += (_, _) =>
+        {
+            // Re-filtering a 1000+ item vault on every keystroke stalls input; coalesce bursts.
+            _searchDebounceTimer.Stop();
+            _searchDebounceTimer.Start();
+        };
         _filterAllBtn.IsCheckedChanged += (_, _) => { if (!_suppressFilterRadioEvent && _filterAllBtn.IsChecked == true) SetFilterCategory(0); };
         _filterFavBtn.IsCheckedChanged += (_, _) => { if (!_suppressFilterRadioEvent && _filterFavBtn.IsChecked == true) SetFilterCategory(1); };
         _filterRulesBtn.IsCheckedChanged += (_, _) => { if (!_suppressFilterRadioEvent && _filterRulesBtn.IsChecked == true) SetFilterCategory(2); };
@@ -1839,7 +1851,10 @@ public sealed partial class MainWindow : Window
                 if (updated != null)
                 {
                     _inspectedDetails = updated;
-                    RefreshVaultMasterList();
+                    // The controller updated the cached list in place, so the inspector must not
+                    // re-fetch the item it already has.
+                    _inspectedDataVersion = _controller.VaultDataVersion;
+                    RefreshVaultMasterList(selectCompositeKey: LoginSummary.FormatCompositeKey(accountId, entryId));
                     RenderInspectorPane();
                 }
             }
@@ -5063,9 +5078,24 @@ public sealed partial class MainWindow : Window
     }
 
     private bool _suppressMasterSelectionEvent;
+    private string _masterListSignature = string.Empty;
 
-    private void RefreshVaultMasterList(string? selectCompositeKey = null)
+    private void RefreshVaultMasterList(string? selectCompositeKey = null, bool force = false)
     {
+        string query = (_vaultSearchBox.Text ?? string.Empty).Trim();
+        string signature = string.Join('\u001f',
+            _controller.VaultDataVersion.ToString(CultureInfo.InvariantCulture),
+            _controller.IsUnlocked ? "1" : "0",
+            query,
+            _selectedAccountFilter ?? string.Empty,
+            _activeFilterCategory.ToString(CultureInfo.InvariantCulture),
+            _selectedFolderFilter ?? string.Empty);
+
+        // StateChanged fires for status and busy transitions that do not change the list at all.
+        if (!force && string.Equals(signature, _masterListSignature, StringComparison.Ordinal))
+            return;
+        _masterListSignature = signature;
+
         if (!_controller.IsUnlocked)
         {
             _suppressMasterSelectionEvent = true;
@@ -5084,7 +5114,6 @@ public sealed partial class MainWindow : Window
         }
 
         string targetKey = selectCompositeKey ?? (_entriesListBox.SelectedItem as LoginSummary)?.CompositeKey ?? string.Empty;
-        string query = (_vaultSearchBox.Text ?? string.Empty).Trim();
         string[] words = string.IsNullOrEmpty(query)
             ? Array.Empty<string>()
             : query.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);

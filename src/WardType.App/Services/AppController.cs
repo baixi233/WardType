@@ -1519,9 +1519,9 @@ public sealed class AppController : IDisposable
             ReportStatus(I18n.Get("accounts.encrypting_and_saving_item"));
             saved = await session.Vault.SaveAsync(id, details, revision, token);
             saved.AccountId = session.Id;
-            await ReloadAccountEntriesCoreAsync(session, token);
+            ApplySavedEntry(session, saved);
             ReportStatus(I18n.Get("accounts.item_saved_to_vault"));
-        });
+        }, reportBusy: true);
         return lifetime.IsCancellationRequested ? null : saved;
     }
 
@@ -1562,9 +1562,9 @@ public sealed class AppController : IDisposable
             ReportStatus(I18n.Get("vault.syncing_latest_item_merging_desktop_rules"));
             updated = await session.Vault.MutateDesktopRulesAsync(entryId, toAdd, rawUrisToRemove, token);
             updated.AccountId = session.Id;
-            await ReloadAccountEntriesCoreAsync(session, token);
+            ApplySavedEntry(session, updated);
             ReportStatus(I18n.Get("vault.desktop_auto_type_rules_updated_synced"));
-        });
+        }, reportBusy: true);
         return updated;
     }
 
@@ -1909,6 +1909,58 @@ public sealed class AppController : IDisposable
     {
         _lastStatusMessage = message;
         StatusMessageChanged?.Invoke(message);
+    }
+
+    /// <summary>
+    /// Refreshes a single cached entry after a write instead of reloading the whole vault.
+    /// A full reload costs an extra folders/items round trip and, after a CLI write, a fresh
+    /// <c>bw serve</c> worker start (≈2s) on top of the save itself.
+    /// </summary>
+    private void ApplySavedEntry(AccountSession session, LoginDetails saved)
+    {
+        if (string.IsNullOrEmpty(saved.Id))
+        {
+            // Should not happen for a persisted item, but never leave the list stale.
+            _ = ReloadAccountEntriesCoreAsync(session, session.LifetimeToken);
+            return;
+        }
+
+        string folderName = string.Empty;
+        if (!string.IsNullOrEmpty(saved.FolderId))
+        {
+            folderName = session.Folders.FirstOrDefault(
+                f => string.Equals(f.Id, saved.FolderId, StringComparison.Ordinal))?.Name ?? string.Empty;
+        }
+
+        var summary = new LoginSummary
+        {
+            Id = saved.Id,
+            AccountId = session.Id,
+            AccountLabel = session.DisplayLabel,
+            AccountBadgeColor = session.BadgeColor,
+            Name = saved.Name,
+            Username = saved.Username,
+            HasPassword = !string.IsNullOrEmpty(saved.Password),
+            HasTotp = !string.IsNullOrEmpty(saved.Totp),
+            Favorite = saved.Favorite,
+            FolderId = saved.FolderId,
+            FolderName = folderName,
+            RevisionDate = saved.RevisionDate,
+            WebsiteUris = saved.WebsiteUris,
+            DesktopRules = saved.DesktopRules
+        };
+
+        lock (_snapshotLock)
+        {
+            int index = session.Entries.FindIndex(e => string.Equals(e.Id, saved.Id, StringComparison.Ordinal));
+            if (index >= 0)
+                session.Entries[index] = summary;
+            else
+                session.Entries.Add(summary);
+        }
+
+        RebuildAggregatedSnapshots(bumpVersion: true);
+        VaultDataReloaded?.Invoke();
     }
 
     private async Task ReloadAccountEntriesCoreAsync(AccountSession session, CancellationToken token, bool emitEvents = true)
