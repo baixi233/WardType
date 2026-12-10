@@ -68,8 +68,9 @@ public static class Program
                     return 0;
                 }
             }
-            else if (StartupAndElevationService.IsRunningAsAdministrator)
+            else
             {
+                // Self-heal stale or duplicated auto-start entries on every standalone launch.
                 StartupAndElevationService.SyncAutoStartRegistration(bootPrefs.AlwaysRunAsAdmin);
             }
         }

@@ -111,7 +111,9 @@ public static class StartupAndElevationService
             if (key == null) return false;
             key.SetValue(ValueName, $"\"{exePath}\" --tray", RegistryValueKind.String);
 
-            if (!preferElevated && IsElevatedAutoStartTaskPresent() && IsRunningAsAdministrator)
+            // Run key and elevated task are mutually exclusive; removing the task needs admin rights,
+            // so a standard user keeps it until the app next runs elevated (see SyncAutoStartRegistration).
+            if (IsElevatedAutoStartTaskPresent() && IsRunningAsAdministrator)
             {
                 DeleteElevatedAutoStartTask();
             }
@@ -133,6 +135,17 @@ public static class StartupAndElevationService
         if (!OperatingSystem.IsWindows() || !IsAutoStartEnabled()) return;
         try
         {
+            bool runKey = IsRunKeyAutoStartEnabled();
+            bool task = IsElevatedAutoStartTaskPresent();
+            bool wantsTask = preferElevated && IsRunningAsAdministrator;
+
+            // Only touch the registrations when they actually disagree with the preference;
+            // recreating the scheduled task on every launch would cost a schtasks call each boot.
+            if (wantsTask ? (task && !runKey) : (runKey && !task))
+                return;
+            if (runKey && task && !IsRunningAsAdministrator)
+                return; // Fixing this needs the elevated task removal, which requires admin.
+
             SetAutoStartEnabled(enabled: true, preferElevated: preferElevated);
         }
         catch
@@ -218,9 +231,7 @@ public static class StartupAndElevationService
             var psi = new ProcessStartInfo("schtasks.exe")
             {
                 UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
+                CreateNoWindow = true
             };
             psi.ArgumentList.Add("/Create");
             psi.ArgumentList.Add("/TN");
@@ -262,9 +273,7 @@ public static class StartupAndElevationService
                 psi = new ProcessStartInfo("schtasks.exe")
                 {
                     UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
+                    CreateNoWindow = true
                 };
                 psi.ArgumentList.Add("/Delete");
                 psi.ArgumentList.Add("/TN");
