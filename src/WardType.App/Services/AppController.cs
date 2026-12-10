@@ -169,7 +169,7 @@ public sealed class AppController : IDisposable
 
             if (IsUnlocked && !IsBusy && Edition.ShouldSyncInBackground(Preferences, _syncWatch.Elapsed))
             {
-                _ = TrySilentBackgroundSyncAsync();
+                _ = TrySilentBackgroundSyncSafeAsync();
             }
         };
         _idleTimer.Start();
@@ -1372,6 +1372,23 @@ public sealed class AppController : IDisposable
     {
         _syncWatch.Restart();
         await SyncVaultInternalAsync(silentStatus: true);
+    }
+
+    private async Task TrySilentBackgroundSyncSafeAsync()
+    {
+        try
+        {
+            await TrySilentBackgroundSyncAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected when the vault locks or the app exits mid-sync.
+        }
+        catch (Exception ex)
+        {
+            // Scheduled background work must never surface as an unobserved task exception.
+            Debug.WriteLine($"Background sync failed: {ex}");
+        }
     }
 
     public Task SyncVaultAsync() => SyncVaultInternalAsync(silentStatus: false);
