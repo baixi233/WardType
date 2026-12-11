@@ -24,6 +24,10 @@
     <string>public.app-category.utilities</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <!-- LaunchServices must reuse the running application instead of starting a second copy: two
+         instances each own a bw serve child and then show diverging vault state. -->
+    <key>LSMultipleInstancesProhibited</key>
+    <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
     <key>NSPrincipalClass</key>

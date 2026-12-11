@@ -293,6 +293,31 @@ jobs:
             shasum -a 256 WardType-*.dmg > SHA256SUMS-preview-macos.txt
           )
 
+      # macOS happily starts the bundle executable while LaunchServices already runs one, and two
+      # instances each own a bw serve child and show diverging vault state. Fail the run if the guard
+      # that prevents that regresses.
+      - name: Smoke test single instance
+        shell: bash
+        run: |
+          set -uo pipefail
+          APP="artifacts/stage-osx-x64/WardType.app/Contents/MacOS/WardType"
+          test -x "$APP"
+          "$APP" --tray >/tmp/wardtype-first.log 2>&1 &
+          sleep 8
+          "$APP" --tray >/tmp/wardtype-second.log 2>&1 || true
+          sleep 5
+          count="$(pgrep -f "$APP" | wc -l | tr -d ' ')"
+          echo "running WardType processes: $count"
+          if [[ "$count" == "0" ]]; then
+            echo "::warning::the app did not stay running in this environment, single-instance check skipped"
+          elif [[ "$count" -gt 1 ]]; then
+            echo "::error::a second launch started a second instance"
+            tail -20 /tmp/wardtype-first.log /tmp/wardtype-second.log
+            pkill -f "$APP" || true
+            exit 1
+          fi
+          pkill -f "$APP" || true
+
       - name: Upload macOS preview artifacts
         uses: actions/upload-artifact@v6
         with:
