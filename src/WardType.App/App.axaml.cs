@@ -24,6 +24,7 @@ public partial class App : Application
 
     private AppController? _controller;
     private MainWindow? _mainWindow;
+    private QuickAccessCoordinator? _quickAccess;
     private TrayIcon? _trayIcon;
     private Action? _languageListener;
     private Action? _activateListener;
@@ -43,16 +44,24 @@ public partial class App : Application
             _controller = new AppController();
             SyncSemiLocale();
             UiPalette.ApplyTheme(_controller.Preferences.ThemeMode);
-            _mainWindow = new MainWindow(_controller);
-            CurrentWindow = _mainWindow;
+
+            // Hotkeys, session locking and the Quick Access panel must work before, and without, the
+            // main window. The platform hooks grow their own hidden host window, so registering here
+            // (with no window handle) is enough; the main window is created on first demand.
+            _quickAccess = new QuickAccessCoordinator(
+                _controller,
+                () => CurrentWindow?.TryGetPlatformHandle()?.Handle ?? nint.Zero,
+                () => CurrentWindow?.HasVisibleSensitiveDialog == true);
+            _controller.AttachMainWindowHandle(nint.Zero);
+
             // Avalonia's ClassicDesktopStyleApplicationLifetime calls MainWindow.Show() right after
-            // OnFrameworkInitializationCompleted. Handing it the window in tray mode would immediately
-            // undo the Hide() below, so tray startup keeps the lifetime's MainWindow unset.
-            desktop.MainWindow = StartInTrayMode ? null : _mainWindow;
+            // OnFrameworkInitializationCompleted. In tray mode no window exists yet, so the lifetime
+            // gets nothing to show.
+            desktop.MainWindow = StartInTrayMode ? null : EnsureMainWindow();
 
             SetupSystemTray(desktop);
 
-            _activateListener = () => Dispatcher.UIThread.Post(() => _mainWindow?.ShowFromTray());
+            _activateListener = () => Dispatcher.UIThread.Post(() => EnsureMainWindow().ShowFromTray());
             Program.ActivateExistingWindowRequested += _activateListener;
 
             void OnReopenRequested(object? sender, ActivatedEventArgs e)
@@ -62,7 +71,7 @@ public partial class App : Application
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (_shutdownPreparation == null)
-                            _mainWindow?.ShowFromTray();
+                            EnsureMainWindow().ShowFromTray();
                     });
                 }
             }
@@ -105,21 +114,8 @@ public partial class App : Application
                 PlatformSettings.ColorValuesChanged += systemThemeHandler;
             }
 
-            if (StartInTrayMode)
-            {
-                // Create the platform handle silently: the global hotkey, session-lock monitor and
-                // power notifications are attached to the main window WndProc in MainWindow.Opened.
-                // Opacity/ShowActivated/ShowInTaskbar keep the unavoidable Show() invisible and unfocused.
-                _mainWindow.Opacity = 0;
-                _mainWindow.ShowInTaskbar = false;
-                _mainWindow.ShowActivated = false;
-                _mainWindow.Show();
-                _mainWindow.Hide();
-            }
-            else
-            {
-                _mainWindow.Show();
-            }
+            if (!StartInTrayMode)
+                _mainWindow?.Show();
             Dispatcher.UIThread.Post(() => Program.SignalWindowsUpdateReady(desktop.Args), DispatcherPriority.Background);
 
             EventHandler? processExitHandler = (_, _) => _controller?.Dispose();
@@ -138,6 +134,7 @@ public partial class App : Application
                 if (_languageListener != null)
                     I18n.LanguageChanged -= _languageListener;
                 _trayIcon?.Dispose();
+                _quickAccess?.Dispose();
                 _controller?.Dispose();
             };
         }
@@ -148,10 +145,10 @@ public partial class App : Application
     private void SetupSystemTray(IClassicDesktopStyleApplicationLifetime desktop)
     {
         var openItem = new NativeMenuItem();
-        openItem.Click += (_, _) => _mainWindow?.ShowFromTray();
+        openItem.Click += (_, _) => EnsureMainWindow().ShowFromTray();
 
         var quickItem = new NativeMenuItem();
-        quickItem.Click += (_, _) => _mainWindow?.ShowOrActivateQuickAccess();
+        quickItem.Click += (_, _) => _quickAccess?.ShowOrActivate();
 
         var lockItem = new NativeMenuItem();
         lockItem.Click += (_, _) =>
@@ -174,6 +171,7 @@ public partial class App : Application
         exitItem.Click += async (_, _) =>
         {
             if (_shutdownPreparation != null) return;
+            if (_quickAccess != null) _quickAccess.IsShuttingDown = true;
             var preparation = _shutdownPreparation = _controller?.PrepareForExitAsync() ?? Task.CompletedTask;
             await FinishShutdownAsync(desktop, preparation);
         };
@@ -208,13 +206,25 @@ public partial class App : Application
             Menu = menu,
             IsVisible = true
         };
-        _trayIcon.Clicked += (_, _) => _mainWindow?.ShowFromTray();
+        _trayIcon.Clicked += (_, _) => EnsureMainWindow().ShowFromTray();
     }
 
     private static async Task FinishShutdownAsync(IClassicDesktopStyleApplicationLifetime desktop, Task preparation)
     {
         try { await preparation; }
         finally { desktop.Shutdown(); }
+    }
+
+    /// <summary>
+    /// Creates the main window on first demand (tray startup, tray click, second-instance wake-up).
+    /// Kept lazy so a silent startup never creates a visible window at all.
+    /// </summary>
+    private MainWindow EnsureMainWindow()
+    {
+        if (_mainWindow != null) return _mainWindow;
+        _mainWindow = new MainWindow(_controller!, _quickAccess);
+        CurrentWindow = _mainWindow;
+        return _mainWindow;
     }
 
     /// <summary>

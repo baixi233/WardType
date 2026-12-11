@@ -35,8 +35,7 @@ public sealed partial class MainWindow : Window
 {
     private readonly AppController _controller;
     private readonly DispatcherTimer _totpTimer;
-    private QuickAccessWindow? _activeQuickAccess;
-    private AutoTypeToastWindow? _autoTypeToast;
+    private readonly QuickAccessCoordinator? _quickAccess;
     private Window? _activeSensitiveDialog;
     private bool _allowRealClose;
 
@@ -183,9 +182,12 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer? _macAccessibilityRefreshTimer;
     private long _macAccessibilityRefreshDeadline;
 
-    public MainWindow(AppController controller)
+    public MainWindow(AppController controller, QuickAccessCoordinator? quickAccess = null)
     {
         _controller = controller;
+        _quickAccess = quickAccess;
+        if (_quickAccess != null)
+            _quickAccess.NoticeRequested += OnQuickAccessNotice;
 
         UpdateWindowTitle();
         Icon = UiPalette.CreateBrandWindowIcon();
@@ -491,7 +493,6 @@ public sealed partial class MainWindow : Window
         _controller.StatusMessageChanged += OnControllerStatusMessage;
         _controller.VaultLocked += OnVaultLocked;
         _controller.UpdateCheckChanged += RefreshAboutPage;
-        _controller.QuickAccessRequested += ShowOrActivateQuickAccess;
         I18n.LanguageChanged += OnLanguageChanged;
 
         _totpTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -516,10 +517,6 @@ public sealed partial class MainWindow : Window
         async void InitializeOnFirstOpen(object? sender, EventArgs e)
         {
             Opened -= InitializeOnFirstOpen;
-            if (TryGetPlatformHandle()?.Handle is { } hwnd && hwnd != nint.Zero)
-            {
-                _controller.AttachMainWindowHandle(hwnd);
-            }
             RefreshPrivilegeIndicator();
             SwitchPage(0);
             RefreshCoreLists();
@@ -585,7 +582,8 @@ public sealed partial class MainWindow : Window
     public void RequestRealExit()
     {
         _allowRealClose = true;
-        _activeQuickAccess?.Close();
+        if (_quickAccess != null) _quickAccess.IsShuttingDown = true;
+        _quickAccess?.CloseActivePanel();
         _activeSensitiveDialog?.Close();
         Close();
     }
@@ -595,10 +593,9 @@ public sealed partial class MainWindow : Window
         _appUpdateCts?.Cancel();
         _changelogCts?.Cancel();
         _coreTransferCts?.Cancel();
-        _autoTypeToast?.Close();
+        _quickAccess?.CloseToast();
         _controller.StateChanged -= OnControllerStateChanged;
         _controller.VaultLocked -= OnVaultLocked;
-        _controller.QuickAccessRequested -= ShowOrActivateQuickAccess;
         _controller.StatusMessageChanged -= OnControllerStatusMessage;
         _controller.UpdateCheckChanged -= RefreshAboutPage;
         I18n.LanguageChanged -= OnLanguageChanged;
@@ -609,61 +606,17 @@ public sealed partial class MainWindow : Window
 
     public void ShowFromTray()
     {
-        _activeQuickAccess?.Close();
-        // Undo the silent tray-start presentation flags before the window becomes visible again.
-        Opacity = 1;
-        ShowInTaskbar = true;
-        ShowActivated = true;
+        _quickAccess?.CloseActivePanel();
         Show();
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
         Activate();
     }
 
-    public void ShowOrActivateQuickAccess()
-    {
-        if (_controller.IsBusy) return;
-        if (_activeSensitiveDialog is { IsVisible: true }) return;
+    private void OnQuickAccessNotice(string message) => _footerStatusText.Text = message;
 
-        if (_activeQuickAccess != null)
-        {
-            _activeQuickAccess.Activate();
-            return;
-        }
-
-        var ignored = new HashSet<nint>();
-        if (TryGetPlatformHandle()?.Handle is { } mainHwnd && mainHwnd != nint.Zero)
-            ignored.Add(mainHwnd);
-
-        var target = _controller.Platform.WindowPlatform.CaptureForegroundTarget(ignored);
-        if (target == null)
-        {
-            _footerStatusText.Text = I18n.Get("rules.external_window_missing");
-            return;
-        }
-
-        var picker = new QuickAccessWindow(_controller, target);
-        _activeQuickAccess = picker;
-        picker.FillCompleted += ShowAutoTypeToast;
-        picker.Closed += (_, _) =>
-        {
-            if (_activeQuickAccess == picker)
-                _activeQuickAccess = null;
-        };
-        picker.Show();
-        picker.Activate();
-    }
-
-    private void ShowAutoTypeToast(Screen? screen, bool totpCopied)
-    {
-        if (_allowRealClose || !_controller.IsUnlocked) return;
-
-        _autoTypeToast?.Close();
-        var toast = new AutoTypeToastWindow(screen, totpCopied);
-        _autoTypeToast = toast;
-        toast.Closed += (_, _) => _autoTypeToast = null;
-        toast.Show();
-    }
+    /// <summary>True while a sensitive dialog owns the screen, so the global hotkey stays inert.</summary>
+    internal bool HasVisibleSensitiveDialog => _activeSensitiveDialog is { IsVisible: true };
 
     private Border BuildLeftRail(
         out Border stateDot,
@@ -4908,8 +4861,8 @@ public sealed partial class MainWindow : Window
         _inspectorPasswordVisible = false;
         if (_activeSensitiveDialog?.IsVisible == true)
             _activeSensitiveDialog.Close();
-        _activeQuickAccess?.Close();
-        _autoTypeToast?.Close();
+        _quickAccess?.CloseActivePanel();
+        _quickAccess?.CloseToast();
         _vaultSearchBox.Text = string.Empty;
         RefreshFolderFilterItems();
         RefreshVaultMasterList();
