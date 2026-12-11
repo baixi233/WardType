@@ -171,12 +171,25 @@ if [[ "${CREATE_ZIP}" == "true" ]]; then
 fi
 
 if [[ "${CREATE_DMG}" == "true" ]] && command -v hdiutil >/dev/null 2>&1; then
-  DMG_STAGE="${WORK_DIR}/dmg-stage"
+  # Keep the staging folder and hdiutil's own scratch files inside the output directory: they stay on the
+  # same volume as the artifact, and the build no longer fails with "No space left on device" when the
+  # system temp volume is small (GitHub's macOS runners put /var/folders under a tight quota).
+  DMG_STAGE="${OUTPUT_DIR}/dmg-stage"
+  DMG_TMP="${OUTPUT_DIR}/.dmg-tmp"
   DMG_PATH="${OUTPUT_DIR}/${ARTIFACT_BASE}.dmg"
-  mkdir -p "${DMG_STAGE}"
+  rm -rf "${DMG_STAGE}" "${DMG_TMP}"
+  mkdir -p "${DMG_STAGE}" "${DMG_TMP}"
   cp -R "${APP_BUNDLE}" "${DMG_STAGE}/WardType.app"
   ln -s /Applications "${DMG_STAGE}/Applications"
   rm -f "${DMG_PATH}"
-  hdiutil create -volname "WardType" -srcfolder "${DMG_STAGE}" -ov -format UDZO "${DMG_PATH}" >/dev/null
+
+  echo "==> DMG staging: $(du -sh "${DMG_STAGE}" | cut -f1), free on ${OUTPUT_DIR}: $(df -h "${OUTPUT_DIR}" | awk 'NR==2 {print $4}')"
+  if ! TMPDIR="${DMG_TMP}" hdiutil create -volname "WardType" -srcfolder "${DMG_STAGE}" -ov -format UDZO "${DMG_PATH}" >/dev/null; then
+    echo "==> hdiutil failed; free space report:" >&2
+    df -h "${OUTPUT_DIR}" "${DMG_TMP}" "${TMPDIR:-/tmp}" >&2 || true
+    exit 1
+  fi
+
+  rm -rf "${DMG_STAGE}" "${DMG_TMP}"
   echo "==> Created DMG: ${DMG_PATH}"
 fi
