@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -10,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using WardType.App.Platform;
 using WardType.App.Platform.Windows;
 using WardType.App.Services;
 using WardType.App.UI;
@@ -2888,26 +2888,7 @@ public sealed partial class MainWindow : Window
             {
                 string dir = _controller.LocalesDirectory;
                 Directory.CreateDirectory(dir);
-                if (OperatingSystem.IsMacOS())
-                {
-                    var psi = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
-                    psi.ArgumentList.Add(dir);
-                    Process.Start(psi);
-                }
-                else if (OperatingSystem.IsLinux())
-                {
-                    var psi = new ProcessStartInfo("xdg-open") { UseShellExecute = false };
-                    psi.ArgumentList.Add(dir);
-                    Process.Start(psi);
-                }
-                else
-                {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = dir,
-                        UseShellExecute = true
-                    });
-                }
+                ShellLauncher.OpenPath(dir);
                 ShowTransientFooterNotice(I18n.Format("settings.language_packs.opened_locales_folder", dir));
             }
             catch (Exception ex)

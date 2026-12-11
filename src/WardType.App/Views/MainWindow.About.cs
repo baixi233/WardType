@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using WardType.App.Platform;
 using WardType.App.UI;
 using WardType.Core.Configuration;
 using WardType.Core.Localization;
@@ -734,7 +735,7 @@ public sealed partial class MainWindow
 
             if (OperatingSystem.IsMacOS())
             {
-                Process.Start(new ProcessStartInfo("/usr/bin/open", $"\"{verifiedArchive}\"") { UseShellExecute = false });
+                ShellLauncher.OpenPath(verifiedArchive);
                 _footerStatusText.Text = I18n.Get("about.verified_opened_update_package_drag_wardtype_app_into");
             }
             else
@@ -772,16 +773,7 @@ public sealed partial class MainWindow
 
         try
         {
-            if (OperatingSystem.IsMacOS())
-            {
-                var psi = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
-                psi.ArgumentList.Add(uri.AbsoluteUri);
-                Process.Start(psi);
-            }
-            else
-            {
-                Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-            }
+            ShellLauncher.OpenUrl(uri);
         }
         catch (Exception ex)
         {
@@ -794,20 +786,7 @@ public sealed partial class MainWindow
         try
         {
             Directory.CreateDirectory(directoryPath);
-            if (OperatingSystem.IsMacOS())
-            {
-                var psi = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
-                psi.ArgumentList.Add(directoryPath);
-                Process.Start(psi);
-            }
-            else
-            {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = directoryPath,
-                    UseShellExecute = true
-                });
-            }
+            ShellLauncher.OpenPath(directoryPath);
         }
         catch (Exception ex)
         {
