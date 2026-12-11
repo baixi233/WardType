@@ -199,7 +199,7 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
         }
     }
 
-    void IAutoTypeStepIo.GuardUserInterruption(bool enabled, bool allowShift = false)
+    void IAutoTypeStepIo.GuardUserInterruption(bool enabled, bool allowShift)
     {
         if (!enabled) return;
 

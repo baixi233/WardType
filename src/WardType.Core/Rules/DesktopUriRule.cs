@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using WardType.Core.Localization;
@@ -206,7 +207,7 @@ public sealed record DesktopUriRule
         for (int b = 0; b < count; b++)
         {
             sb.Append('%');
-            sb.Append(utf8[b].ToString("X2"));
+            sb.Append(utf8[b].ToString("X2", CultureInfo.InvariantCulture));
         }
     }
 

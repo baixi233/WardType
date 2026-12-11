@@ -2,6 +2,17 @@
   <PropertyGroup>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- Run the recommended analyzer set on the core library. -->
+    <AnalysisMode>Recommended</AnalysisMode>
+    <!--
+      Suppressed on purpose:
+      CA5350 TOTP/HOTP is specified over HMAC-SHA1 for 6-digit codes (TotpGenerator),
+      CA1838 the Win32 P/Invoke signatures intentionally use StringBuilder,
+      CA1805 explicit default member initializers document preference defaults,
+      and the CA18xx performance suggestions (1861/1870/1846/1865/1859) would be wide
+      mechanical churn in UI-facing code paths rather than correctness fixes.
+    -->
+    <NoWarn>$(NoWarn);CA5350;CA1838;CA1805;CA1861;CA1870;CA1846;CA1865;CA1859</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

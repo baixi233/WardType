@@ -358,9 +358,9 @@ public static class AppUpdateManager
         var m = VersionRegex.Match(tagOrVersion.Trim());
         if (!m.Success) return false;
 
-        int maj = int.Parse(m.Groups["maj"].Value);
-        int min = int.Parse(m.Groups["min"].Value);
-        int pat = m.Groups["pat"].Success ? int.Parse(m.Groups["pat"].Value) : 0;
+        int maj = int.Parse(m.Groups["maj"].Value, CultureInfo.InvariantCulture);
+        int min = int.Parse(m.Groups["min"].Value, CultureInfo.InvariantCulture);
+        int pat = m.Groups["pat"].Success ? int.Parse(m.Groups["pat"].Value, CultureInfo.InvariantCulture) : 0;
         version = new Version(maj, min, pat);
         return true;
     }

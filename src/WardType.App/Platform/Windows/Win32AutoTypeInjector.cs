@@ -188,7 +188,7 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
         return focus;
     }
 
-    void IAutoTypeStepIo.GuardUserInterruption(bool enabled, bool allowShift = false)
+    void IAutoTypeStepIo.GuardUserInterruption(bool enabled, bool allowShift)
     {
         if (!enabled) return;
 
