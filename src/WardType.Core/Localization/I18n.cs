@@ -736,11 +736,7 @@ public static class I18n
         Seed("settings.language_packs.guide_builtin", "1. 程序已内置简中 / 繁中 / 英文 / 日文 4 套常用语言，默认不会在硬盘生成 WardTypeData/locales/ 目录。",
             "1. Four common languages (zh-CN, zh-TW, en-US, ja-JP) are built directly into WardType; no WardTypeData/locales/ folder is created until needed.",
             "1. 簡体字・繁体字・英語・日本語の 4 言語が内蔵されており、通常は WardTypeData/locales/ フォルダを作成しません。");
-        Seed("settings.language_packs.guide_install",
-            "2. 将语言包 JSON（例如 de-DE.json）放入 WardTypeData/locales/。制作新语言包时，点击「导出参考模板」并复制 en-US.json，更新 code 和 name。保留 translations 里的英文标识，只翻译对应的值。",
-            "2. Put the language pack JSON (such as de-DE.json) in WardTypeData/locales/. To create a pack, click Export Templates, copy en-US.json, and update code and name. Keep the English identifiers in translations and translate only their values.",
-            "2. 言語パックの JSON（例: de-DE.json）を WardTypeData/locales/ に配置します。新規作成するには「テンプレート出力」で en-US.json をコピーし、code と name を変更します。translations の英語識別子は維持し、値だけを翻訳してください。",
-            "2. 將語言套件 JSON（例如 de-DE.json）放入 WardTypeData/locales/。製作新語言套件時，點選「匯出參考範本」並複製 en-US.json，更新 code 和 name。保留 translations 裡的英文識別字，只翻譯對應的值。");
+        Seed("settings.language_packs.guide_install", "2. 将语言包 JSON（例如 de-DE.json）放入 WardTypeData/locales/。制作新语言包时，点击「导出参考模板」并复制 en-US.json，更新 code 和 name。保留 translations 里的英文标识，只翻译对应的值。", "2. Put the language pack JSON (such as de-DE.json) in WardTypeData/locales/. To create a pack, click Export Templates, copy en-US.json, and update code and name. Keep the English identifiers in translations and translate only their values.", "2. 言語パックの JSON（例: de-DE.json）を WardTypeData/locales/ に配置します。新規作成するには「テンプレート出力」で en-US.json をコピーし、code と name を変更します。translations の英語識別子は維持し、値だけを翻訳してください。", "2. 將語言套件 JSON（例如 de-DE.json）放入 WardTypeData/locales/。製作新語言套件時，點選「匯出參考範本」並複製 en-US.json，更新 code 和 name。保留 translations 裡的英文識別字，只翻譯對應的值。");
         Seed("settings.language_packs.guide_reload", "3. 点击「刷新语言包」（或重启软件），新语言会自动出现在上方下拉菜单中，选中即可实时生效；未翻译词条自动回退英文。",
             "3. Click 'Reload Packs' (or restart WardType). The new language appears in the selector above and switches live; untranslated entries fall back to English.",
             "3. 「言語パックを再読込」をクリック（または再起動）すると上のドロップダウンに追加され即時切替できます。未翻訳項目は英語にフォールバックします。");
@@ -753,26 +749,11 @@ public static class I18n
         Seed("settings.language_packs.exported_templates", "已导出 {0} 份默认单语言包模板至：{1}",
             "Exported {0} default language pack template(s) to: {1}",
             "{0} 件の既定言語パックテンプレートを出力しました：{1}");
-        Seed("settings.language_packs.invalid_files", "语言包异常。以下文件无法读取或没有可用词条，已保留当前语言：{0}",
-            "Invalid language packs. These files are unreadable or contain no usable translations. Your current language is still active: {0}",
-            "言語パックに問題があります。次のファイルは読み取れないか、使用できる翻訳がありません。現在の言語を維持しました：{0}",
-            "語言套件異常。以下檔案無法讀取或沒有可用詞條，已保留目前語言：{0}");
-        Seed("settings.language_packs.read_failed", "无法读取语言包目录，已保留当前语言。{0}",
-            "Could not read the locales folder. Your current language is still active. {0}",
-            "言語パックフォルダーを読み取れませんでした。現在の言語を維持しました。{0}",
-            "無法讀取語言套件目錄，已保留目前語言。{0}");
-        Seed("settings.language_packs.templates_already_exist", "参考模板已存在，本次导出 0 份。",
-            "The templates already exist. Exported 0 files.",
-            "テンプレートはすでに存在します。出力したファイルは 0 件です。",
-            "參考範本已存在，本次匯出 0 份。");
-        Seed("settings.language_packs.export_failed", "无法导出语言包模板。{0}",
-            "Could not export language pack templates. {0}",
-            "言語パックのテンプレートを出力できませんでした。{0}",
-            "無法匯出語言套件範本。{0}");
-        Seed("shortcuts.modifier_required", "请至少按住一个修饰键，再按一个普通按键。",
-            "Hold at least one modifier and press another key.",
-            "修飾キーを少なくとも 1 つ押しながら、別のキーを押してください。",
-            "請至少按住一個修飾鍵，再按一個一般按鍵。");
+        Seed("settings.language_packs.invalid_files", "语言包异常。以下文件无法读取或没有可用词条，已保留当前语言：{0}", "Invalid language packs. These files are unreadable or contain no usable translations. Your current language is still active: {0}", "言語パックに問題があります。次のファイルは読み取れないか、使用できる翻訳がありません。現在の言語を維持しました：{0}", "語言套件異常。以下檔案無法讀取或沒有可用詞條，已保留目前語言：{0}");
+        Seed("settings.language_packs.read_failed", "无法读取语言包目录，已保留当前语言。{0}", "Could not read the locales folder. Your current language is still active. {0}", "言語パックフォルダーを読み取れませんでした。現在の言語を維持しました。{0}", "無法讀取語言套件目錄，已保留目前語言。{0}");
+        Seed("settings.language_packs.templates_already_exist", "参考模板已存在，本次导出 0 份。", "The templates already exist. Exported 0 files.", "テンプレートはすでに存在します。出力したファイルは 0 件です。", "參考範本已存在，本次匯出 0 份。");
+        Seed("settings.language_packs.export_failed", "无法导出语言包模板。{0}", "Could not export language pack templates. {0}", "言語パックのテンプレートを出力できませんでした。{0}", "無法匯出語言套件範本。{0}");
+        Seed("shortcuts.modifier_required", "请至少按住一个修饰键，再按一个普通按键。", "Hold at least one modifier and press another key.", "修飾キーを少なくとも 1 つ押しながら、別のキーを押してください。", "請至少按住一個修飾鍵，再按一個一般按鍵。");
         Seed("shortcuts.global.previous_shortcut_retained", "组合键 {0} 已被其他程序占用，已自动保留原快捷键 {1}。",
             "Shortcut {0} is in use by another app; kept previous shortcut {1}.",
             "{0} は他のプログラムで使用中のため、元のショートカット {1} を維持しました。");
@@ -830,10 +811,7 @@ public static class I18n
 
         // Elevated App Restart in Quick Access
         Seed("quick_access.restart_as_admin_to_autofill", "以管理员身份重启以支持填充", "Restart as Admin to Autofill", "管理者として再起動して入力対応");
-        Seed("quick_access.elevated_app_press_ctrl_shift_c_copy_or", "管理员窗口 · 可按 {0} 安全复制，或以管理员身份启动后自动填充",
-            "Elevated app · Press {0} to copy securely or restart as administrator to use Auto-Type",
-            "管理者権限ウィンドウ · {0} で安全にコピーするか、管理者として再起動してください",
-            "系統管理員視窗 · 可按 {0} 安全複製，或以系統管理員身分啟動後自動填充");
+        Seed("quick_access.elevated_app_press_ctrl_shift_c_copy_or", "管理员窗口 · 可按 {0} 安全复制，或以管理员身份启动后自动填充", "Elevated app · Press {0} to copy securely or restart as administrator to use Auto-Type", "管理者権限ウィンドウ · {0} で安全にコピーするか、管理者として再起動してください", "系統管理員視窗 · 可按 {0} 安全複製，或以系統管理員身分啟動後自動填充");
 
         // Tray Header Alignment
 
@@ -844,11 +822,7 @@ public static class I18n
         Seed("security.auto_lock.after_30_minutes_of_inactivity", "30 分钟闲置后锁定", "After 30 minutes of inactivity", "30 分間のアイドル後にロック");
         Seed("security.auto_lock.after_60_minutes_of_inactivity", "60 分钟闲置后锁定", "After 60 minutes of inactivity", "60 分間のアイドル後にロック");
         Seed("security.auto_lock.only_on_system_lock_or_sleep", "仅在系统锁屏或睡眠时锁定", "Only on system lock or sleep", "OS ロック画面またはスリープ時のみ");
-        Seed("security.auto_lock.never",
-            "永不自动锁定（退出后仍需解锁）",
-            "Never auto-lock (unlock required after restart)",
-            "自動ロックしない（再起動時はロック解除が必要）",
-            "永不自動鎖定（結束後仍需解鎖）");
+        Seed("security.auto_lock.never", "永不自动锁定（退出后仍需解锁）", "Never auto-lock (unlock required after restart)", "自動ロックしない（再起動時はロック解除が必要）", "永不自動鎖定（結束後仍需解鎖）");
         Seed("security.auto_lock.clear_clipboard_after_seconds", "剪贴板密码自动清空（秒）", "Clear Clipboard After (seconds)", "クリップボード自動消去（秒）");
 
         // Auto-Type & Server Card
@@ -865,16 +839,10 @@ public static class I18n
 
         // macOS Accessibility & CodeSign
         Seed("macos.open_accessibility_settings", "前往辅助功能授权", "Grant Accessibility", "アクセシビリティを許可");
-        Seed("macos.quick_access_permission_required", "未授予 macOS「辅助功能」权限 · 授权后可读取窗口标题并自动填充，也可按 {0} 安全复制",
-            "macOS Accessibility permission is required for Auto-Type and reading window titles. Press {0} to copy securely.",
-            "自動入力とウィンドウタイトルの取得には macOS のアクセシビリティ権限が必要です。{0} で安全にコピーできます。",
-            "未授予 macOS「輔助使用」權限 · 授權後可讀取視窗標題並自動填充，也可按 {0} 安全複製");
+        Seed("macos.quick_access_permission_required", "未授予 macOS「辅助功能」权限 · 授权后可读取窗口标题并自动填充，也可按 {0} 安全复制", "macOS Accessibility permission is required for Auto-Type and reading window titles. Press {0} to copy securely.", "自動入力とウィンドウタイトルの取得には macOS のアクセシビリティ権限が必要です。{0} で安全にコピーできます。", "未授予 macOS「輔助使用」權限 · 授權後可讀取視窗標題並自動填充，也可按 {0} 安全複製");
         Seed("macos.macos_accessibility_permission_granted", "已授予 macOS 辅助功能权限", "macOS Accessibility Permission Granted", "macOS アクセシビリティ権限は許可済み");
         Seed("macos.grant_macos_accessibility_permission", "授权 macOS 辅助功能（启用自动填充）", "Grant macOS Accessibility Permission", "macOS アクセシビリティを許可（自動入力を有効化）");
-        Seed("macos.accessibility_settings_opened", "请在「系统设置 → 隐私与安全性 → 辅助功能」中启用 WardType，应用会重新检查权限。",
-            "Enable WardType in System Settings → Privacy & Security → Accessibility. WardType will check the permission again.",
-            "「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で WardType を許可すると、権限が再確認されます。",
-            "請在「系統設定 → 隱私權與安全性 → 輔助使用」中啟用 WardType，應用程式會重新檢查權限。");
+        Seed("macos.accessibility_settings_opened", "请在「系统设置 → 隐私与安全性 → 辅助功能」中启用 WardType，应用会重新检查权限。", "Enable WardType in System Settings → Privacy & Security → Accessibility. WardType will check the permission again.", "「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で WardType を許可すると、権限が再確認されます。", "請在「系統設定 → 隱私權與安全性 → 輔助使用」中啟用 WardType，應用程式會重新檢查權限。");
         Seed("macos.auto_type.permission_required", "macOS 尚未授予 WardType「辅助功能」权限，无法模拟按键。请前往「系统设置 → 隐私与安全性 → 辅助功能」勾选 WardType，或暂时使用安全复制密码。",
             "macOS Accessibility permission is required to simulate keystrokes. Enable WardType in System Settings → Privacy & Security → Accessibility, or use ephemeral Copy Password.",
             "キー入力を送信するには macOS のアクセシビリティ権限が必要です。「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で WardType を許可するか、安全コピーをご利用ください。");
@@ -980,10 +948,7 @@ public static class I18n
         Seed("updates.standalone", "独立版", "Standalone", "スタンドアロン版");
         Seed("updates.portable", "便携版", "Portable", "ポータブル版");
         Seed("updates.desktop_app", "桌面应用", "Desktop App", "デスクトップアプリ");
-        Seed("about.app_description", "面向 Bitwarden 与 Vaultwarden 的轻量桌面客户端，支持 Auto-Type 快捷填充、端到端加密同步，不收集遥测数据。",
-            "Lightweight desktop client for Bitwarden and Vaultwarden with Auto-Type, end-to-end encrypted sync, and zero telemetry.",
-            "Bitwarden と Vaultwarden 向けの軽量デスクトップクライアント。自動入力とエンドツーエンド暗号化同期に対応し、テレメトリは収集しません。",
-            "適用於 Bitwarden 與 Vaultwarden 的輕量桌面用戶端，支援 Auto-Type 快捷填寫、端對端加密同步，且不收集遙測資料。");
+        Seed("about.app_description", "面向 Bitwarden 与 Vaultwarden 的轻量桌面客户端，支持 Auto-Type 快捷填充、端到端加密同步，不收集遥测数据。", "Lightweight desktop client for Bitwarden and Vaultwarden with Auto-Type, end-to-end encrypted sync, and zero telemetry.", "Bitwarden と Vaultwarden 向けの軽量デスクトップクライアント。自動入力とエンドツーエンド暗号化同期に対応し、テレメトリは収集しません。", "適用於 Bitwarden 與 Vaultwarden 的輕量桌面用戶端，支援 Auto-Type 快捷填寫、端對端加密同步，且不收集遙測資料。");
         Seed("updates.check_updates_silently_on_startup", "启动时静默检查更新", "Check for Updates Silently on Startup", "起動時にバックグラウンドで更新を確認");
         Seed("updates.checks_official_github_releases_at_most_once_every", "每 24 小时最多直连 GitHub 查询一次公开发行记录，发现新版时在侧栏提示",
             "Checks official GitHub releases at most once every 24 hours and shows new versions in the sidebar",
@@ -1029,19 +994,12 @@ public static class I18n
         Seed("updates.current_version_wardtype_v", "当前版本：WardType v{0}", "Current Version: WardType v{0}", "現在のバージョン: WardType v{0}");
         Seed("updates.update_available_wardtype_v_current_v", "发现新版本：WardType v{0}（当前 v{1}）", "Update Available: WardType v{0} (current v{1})", "新しいバージョンが利用可能: WardType v{0}（現在 v{1}）");
         Seed("updates.youre_up_to_date_v", "当前已是最新版本（v{0}）", "You're Up to Date (v{0})", "最新バージョンです（v{0}）");
-        Seed("updates.select_check_updates_look_latest_version_on_github", "点击「检查更新」以查询 GitHub Releases 上的最新版。",
-            "Select 'Check for Updates' to look for the latest version on GitHub Releases.",
-            "「更新を確認」を押して GitHub Releases の最新版を確認してください。",
-            "點擊「檢查更新」以查詢 GitHub Releases 上的最新版。");
+        Seed("updates.select_check_updates_look_latest_version_on_github", "点击「检查更新」以查询 GitHub Releases 上的最新版。", "Select 'Check for Updates' to look for the latest version on GitHub Releases.", "「更新を確認」を押して GitHub Releases の最新版を確認してください。", "點擊「檢查更新」以查詢 GitHub Releases 上的最新版。");
         Seed("updates.published", "发布于 {0:yyyy-MM-dd}  ·  {1}", "Published {0:yyyy-MM-dd}  ·  {1}", "公開日 {0:yyyy-MM-dd}  ·  {1}");
         Seed("updates.refresh_notes", "刷新日志", "Refresh Notes", "更新履歴を再取得", "重新整理日誌");
-        Seed("updates.loading_release_notes_from_github_releases", "正在从 GitHub Releases 获取更新日志…", "Loading release notes from GitHub Releases…",
-            "GitHub Releases から更新履歴を取得しています…", "正在從 GitHub Releases 取得更新日誌…");
-        Seed("updates.no_versions_have_been_published_on_github_releases", "GitHub Releases 暂无已发布的版本。", "No versions have been published on GitHub Releases yet.",
-            "GitHub Releases に公開済みのバージョンはまだありません。", "GitHub Releases 暫無已發行的版本。");
-        Seed("updates.could_not_load_github_release_notes_select_refresh", "暂时无法获取 GitHub 更新日志，请点击「刷新日志」重试。", "Could not load GitHub release notes. Select 'Refresh Notes' to try again.",
-            "GitHub の更新履歴を取得できませんでした。「更新履歴を再取得」を押して再試行してください。",
-            "暫時無法取得 GitHub 更新日誌，請點擊「重新整理日誌」重試。");
+        Seed("updates.loading_release_notes_from_github_releases", "正在从 GitHub Releases 获取更新日志…", "Loading release notes from GitHub Releases…", "GitHub Releases から更新履歴を取得しています…", "正在從 GitHub Releases 取得更新日誌…");
+        Seed("updates.no_versions_have_been_published_on_github_releases", "GitHub Releases 暂无已发布的版本。", "No versions have been published on GitHub Releases yet.", "GitHub Releases に公開済みのバージョンはまだありません。", "GitHub Releases 暫無已發行的版本。");
+        Seed("updates.could_not_load_github_release_notes_select_refresh", "暂时无法获取 GitHub 更新日志，请点击「刷新日志」重试。", "Could not load GitHub release notes. Select 'Refresh Notes' to try again.", "GitHub の更新履歴を取得できませんでした。「更新履歴を再取得」を押して再試行してください。", "暫時無法取得 GitHub 更新日誌，請點擊「重新整理日誌」重試。");
         Seed("updates.enabled_silent_startup_update_checks_at_most_once", "已开启启动时静默检查更新（每 24 小时最多一次）。", "Enabled silent startup update checks (at most once per 24h).", "起動時の自動更新確認を有効にしました（24 時間に最大 1 回）。");
         Seed("updates.disabled_automatic_update_checks_manual_check_only", "已关闭自动检查更新，仅在手动点击时检查。", "Disabled automatic update checks (manual check only).", "自動更新確認を無効にしました（手動確認のみ）。");
 
@@ -1535,7 +1493,7 @@ public static class I18n
         Seed("cli.mirror_did_not_return_all_requested_releases_falling", "加速查询未取齐版本，正在回退直连 GitHub…", "The mirror did not return all requested releases. Falling back to direct GitHub…", "ミラーからすべてのリリースを取得できなかったため、GitHub へ直接接続します…", "加速查詢未取得完整版本列表，正在回退直連 GitHub…");
         Seed("vault.synced_vault_s_logins", "已同步 {0}/{1} 个保管库（共 {2} 条登录记录）。", "Synced {0}/{1} vault(s) ({2} logins).", "{0}/{1} 個の保管庫を同期しました（合計 {2} 件のログイン）。", "已同步 {0}/{1} 個保管庫（共 {2} 筆登入記錄）。");
         Seed("vault.could_not_clear_local_quick_pin_file_check", "无法清除本机快捷 PIN 文件，请检查数据目录的写入权限后重试。", "Could not clear the local Quick PIN file. Check write permissions for the data directory and try again.", "ローカルのクイック PIN ファイルを削除できませんでした。データフォルダーの書き込み権限を確認してから再試行してください。", "無法清除本機快捷 PIN 檔案，請檢查資料目錄的寫入權限後重試。");
-        Seed("accounts.could_not_remove_vaults_local_profile_or_data", "无法移除保管库的本地配置或数据，请关闭占用文件的程序后重试。", "Could not remove the vault's local profile or data. Close any program using those files and try again.", "保管庫のローカル設定またはデータを削除できませんでした。ファイルを使用しているアプリを閉じてから再試行してください。", "無法移除保管庫的本機設定或資料，請關閉占用檔案的程式後重試。");
+        Seed("accounts.could_not_remove_vaults_local_profile_or_data", "无法移除保管库的本地配置或数据，请关闭占用文件的程序后重试。", "Could not remove the vault's local profile or data. Close any program using those files and try again.", "保管庫のローカル設定またはデータを削除できませんでした。ファイルを使用しているアプリを閉じてから再試行してください。", "無法移除保管庫的本機設定或資料，請關閉佔用檔案的程式後重試。");
         Seed("cli.unable_read_bitwarden_cli_version_select_or_download", "无法读取 Bitwarden CLI 的版本。请选择或下载 v{0} 或更新版本。", "Unable to read the Bitwarden CLI version. Select or download v{0} or newer.", "Bitwarden CLI のバージョンを読み取れませんでした。v{0} 以降を選択またはダウンロードしてください。", "無法讀取 Bitwarden CLI 的版本。請選擇或下載 v{0} 或更新版本。");
         Seed("updates.update_package_contains_invalid_license_files", "更新包中的许可文件无效。", "The update package contains invalid license files.", "更新パッケージに含まれるライセンスファイルが無効です。", "更新套件中的授權檔案無效。");
         Seed("cli.no_stable_bitwarden_cli_oss_v_or_newer", "未找到支持当前平台、附带 SHA-256 摘要的稳定版 Bitwarden CLI OSS v{0} 或更新版本。", "No stable Bitwarden CLI OSS v{0} or newer with a SHA-256 digest was found for this platform.", "現在のプラットフォーム向けで SHA-256 ダイジェスト付きの安定版 Bitwarden CLI OSS v{0} 以降が見つかりませんでした。", "未找到支援目前平台、附帶 SHA-256 摘要的穩定版 Bitwarden CLI OSS v{0} 或更新版本。");
@@ -1568,12 +1526,12 @@ public static class I18n
         Seed("pro.import_activation_key", "导入激活码", "Import Activation Key", "ライセンスキーの読み込み", "匯入啟用碼");
         Seed("pro.copied_to_clipboard", "已复制到剪贴板。", "Copied to clipboard.", "クリップボードにコピーしました。", "已複製到剪貼簿。");
         Seed("pro.parallel_accounts_require_wardtype_pro", "并行账号需要 WardType Pro", "Parallel Accounts Require WardType Pro", "複数アカウントには WardType Pro が必要です", "並行帳號需要 WardType Pro");
-        Seed("pro.reset_could_not_finish_close_any_app_using", "应用重置未完成。请关闭占用文件的程序或检查数据目录权限后重试。", "Reset could not finish. Close any app using the data files or check data folder permissions, then try again.", "アプリのリセットを完了できませんでした。ファイルを使用しているアプリを閉じるか、データフォルダーの権限を確認してから再試行してください。", "應用程式重設尚未完成。請關閉占用檔案的程式或檢查資料目錄權限後再試。");
+        Seed("pro.reset_could_not_finish_close_any_app_using", "应用重置未完成。请关闭占用文件的程序或检查数据目录权限后重试。", "Reset could not finish. Close any app using the data files or check data folder permissions, then try again.", "アプリのリセットを完了できませんでした。ファイルを使用しているアプリを閉じるか、データフォルダーの権限を確認してから再試行してください。", "應用程式重設尚未完成。請關閉佔用檔案的程式或檢查資料目錄權限後再試。");
         Seed("pro.standalone_free_build_use_release_includes_pro_request", "当前是独立 Free 构建。请使用包含 Pro 的发行版来申请和激活授权。", "This is the standalone Free build. Use a release that includes Pro to request and activate a license.", "これは単独の Free ビルドです。ライセンスの申請と有効化には Pro を含むリリースを使用してください。", "目前是獨立 Free 組建。請使用包含 Pro 的發行版申請並啟用授權。");
         Seed("pro.release_outside_licenses_update_period", "当前版本超出授权更新期。", "This release is outside your license's update period.", "このリリースはライセンスの更新期間外です。", "目前版本超出授權更新期。");
-        Seed("pro.could_not_save_account_settings_close_any_app", "无法保存账号配置。请关闭占用设置文件的程序或检查数据目录权限后重试。", "Could not save the account settings. Close any app using the settings file or check data folder permissions, then try again.", "アカウント設定を保存できませんでした。設定ファイルを使用しているアプリを閉じるか、データフォルダーの権限を確認してから再試行してください。", "無法儲存帳號設定。請關閉占用設定檔的程式或檢查資料目錄權限後再試。");
+        Seed("pro.could_not_save_account_settings_close_any_app", "无法保存账号配置。请关闭占用设置文件的程序或检查数据目录权限后重试。", "Could not save the account settings. Close any app using the settings file or check data folder permissions, then try again.", "アカウント設定を保存できませんでした。設定ファイルを使用しているアプリを閉じるか、データフォルダーの権限を確認してから再試行してください。", "無法儲存帳號設定。請關閉佔用設定檔的程式或檢查資料目錄權限後再試。");
         Seed("pro.could_not_open_browser_visit_manually", "无法打开浏览器，请手动访问 {0}。", "Could not open the browser. Visit {0} manually.", "ブラウザーを開けませんでした。{0} に直接アクセスしてください。", "無法開啟瀏覽器，請手動瀏覽 {0}。");
-        Seed("pro.could_not_clear_saved_login_information_close_any", "无法清除本机保存的登录信息。请关闭占用文件的程序或检查数据目录权限后重试。", "Could not clear saved login information. Close any app using the file or check data folder permissions, then try again.", "保存済みのログイン情報を削除できませんでした。ファイルを使用しているアプリを閉じるか、データフォルダーの権限を確認してから再試行してください。", "無法清除本機儲存的登入資訊。請關閉占用檔案的程式或檢查資料目錄權限後再試。");
+        Seed("pro.could_not_clear_saved_login_information_close_any", "无法清除本机保存的登录信息。请关闭占用文件的程序或检查数据目录权限后重试。", "Could not clear saved login information. Close any app using the file or check data folder permissions, then try again.", "保存済みのログイン情報を削除できませんでした。ファイルを使用しているアプリを閉じるか、データフォルダーの権限を確認してから再試行してください。", "無法清除本機儲存的登入資訊。請關閉佔用檔案的程式或檢查資料目錄權限後再試。");
         Seed("pro.could_not_confirm_whether_release_covered_by_pro", "无法确认新版本是否在当前 Pro 更新期内。", "Could not confirm whether this release is covered by your Pro license.", "このリリースが現在の Pro 更新期間内か確認できません。", "無法確認新版是否在目前 Pro 更新期內。");
         Seed("pro.machine_code_unavailable", "无法获取机器码", "Machine code unavailable", "マシンコードを取得できません", "無法取得機器碼");
         Seed("pro.could_not_access_local_license_file", "无法访问本机授权文件。", "Could not access the local license file.", "ローカルのライセンスファイルにアクセスできません。", "無法存取本機授權檔案。");
@@ -1603,7 +1561,7 @@ public static class I18n
         Seed("pro.get_an_activation_key", "获取激活码", "Get an Activation Key", "ライセンスキーを取得", "取得啟用碼");
         Seed("pro.connect_bitwarden_or_vaultwarden_account_get_started", "请先连接一个 Bitwarden 或 Vaultwarden 账号。", "Connect a Bitwarden or Vaultwarden account to get started.", "最初に Bitwarden または Vaultwarden のアカウントに接続してください。", "請先連線至 Bitwarden 或 Vaultwarden 帳號。");
         Seed("pro.wait_current_operation_finish_try_again", "请等待当前操作完成后重试。", "Wait for the current operation to finish and try again.", "現在の操作が完了してからもう一度お試しください。", "請等待目前操作完成後再試。");
-        Seed("pro.signed_but_encrypted_login_details_could_not_be", "账号已登录，但无法加密保存登录信息。请检查数据目录权限或关闭占用文件的程序后重试。", "Signed in, but the encrypted login details could not be saved. Check data folder permissions or close any app using the file, then try again.", "ログインしましたが、ログイン情報を暗号化して保存できませんでした。データフォルダーの権限を確認するか、ファイルを使用しているアプリを閉じてから再試行してください。", "帳號已登入，但無法加密儲存登入資訊。請檢查資料目錄權限或關閉占用檔案的程式後再試。");
+        Seed("pro.signed_but_encrypted_login_details_could_not_be", "账号已登录，但无法加密保存登录信息。请检查数据目录权限或关闭占用文件的程序后重试。", "Signed in, but the encrypted login details could not be saved. Check data folder permissions or close any app using the file, then try again.", "ログインしましたが、ログイン情報を暗号化して保存できませんでした。データフォルダーの権限を確認するか、ファイルを使用しているアプリを閉じてから再試行してください。", "帳號已登入，但無法加密儲存登入資訊。請檢查資料目錄權限或關閉佔用檔案的程式後再試。");
         Seed("pro.account_no_longer_available_close_window_select_account", "这个账号已不可用。请关闭登录窗口，再从账号列表选择。", "This account is no longer available. Close this window and select an account from the list.", "このアカウントは現在使用できません。ウィンドウを閉じて、一覧からアカウントを選択してください。", "這個帳號已無法使用。請關閉登入視窗，再從帳號清單選擇。");
         Seed("pro.connect_account", "连接账号…", "Connect Account…", "アカウントに接続…", "連線帳號…");
         Seed("pro.deactivate_on_this_device", "退出本机激活", "Deactivate on This Device", "この端末で無効化", "取消本機啟用");
@@ -1662,65 +1620,122 @@ public static class I18n
         Seed("pro.manage_license", "管理授权", "Manage License", "ライセンスを管理", "管理授權");
         Seed("cli.github_download_route", "GitHub 下载通道：{0}", "GitHub download route: {0}", "GitHub ダウンロード経路：{0}", "GitHub 下載通道：{0}");
         Seed("generator.copied_securely_clipboard_clears_s", "已安全复制（{0} 秒后自动清空剪贴板）。", "Copied securely (clipboard clears in {0}s).", "安全にコピーしました（{0} 秒後にクリップボードを自動消去します）。", "已安全複製（{0} 秒後自動清空剪貼簿）。");
-        Seed("quick_access.keyboard_hint", "{1} 执行所选模式  ·  ↑↓ 切换条目  ·  {0} 填充并提交",
-            "{1} runs the selected mode  ·  ↑↓ selects an item  ·  {0} fills and submits",
-            "{1} 選んだモードで入力  ·  ↑↓ 項目を選択  ·  {0} 入力して送信",
-            "{1} 執行所選模式  ·  ↑↓ 切換項目  ·  {0} 填寫並送出");
+        Seed("quick_access.keyboard_hint", "{1} 执行所选模式  ·  ↑↓ 切换条目  ·  {0} 填充并提交", "{1} runs the selected mode  ·  ↑↓ selects an item  ·  {0} fills and submits", "{1} 選んだモードで入力  ·  ↑↓ 項目を選択  ·  {0} 入力して送信", "{1} 執行所選模式  ·  ↑↓ 切換項目  ·  {0} 填寫並送出");
     }
 
-    private static readonly (string Cn, string Tw)[] TermReplacements =
+    /// <summary>Terminology first: Taiwan wording wins over a plain character conversion.</summary>
+    /// <summary>
+    /// Terminology first: Taiwan wording wins over a plain character conversion. Ordered longest first so a
+    /// longer word (文件夹, 静默) is never rewritten by a shorter one it happens to contain (文件, 默认).
+    /// </summary>
+    private static readonly (string Cn, string Tw)[] PhraseReplacements =
     {
-        ("保管库", "保管庫"), ("登录", "登入"), ("设置", "設定"), ("偏好设置", "偏好設定"),
-        ("快捷键", "快捷鍵"), ("热键", "熱鍵"), ("剪贴板", "剪貼簿"), ("服务器", "伺服器"),
-        ("验证码", "驗證碼"), ("两步验证", "兩步驗證"), ("动态", "動態"), ("密码", "密碼"),
-        ("用户名", "使用者名稱"), ("用户", "使用者"), ("账号", "帳號"), ("账户", "帳戶"),
-        ("窗口", "視窗"), ("标题", "標題"), ("应用", "應用程式"), ("程序", "程式"),
-        ("文件夹", "資料夾"), ("文件", "檔案"), ("目录", "目錄"), ("路径", "路徑"),
-        ("核心管理", "核心管理"), ("下载", "下載"), ("启用", "啟用"), ("切换", "切換"),
-        ("获取", "取得"), ("版本", "版本"), ("校验", "校驗"), ("验证", "驗證"),
-        ("数字签名", "數位簽章"), ("证书", "憑證"), ("凭据", "憑證"), ("加密", "加密"),
-        ("解锁", "解鎖"), ("锁定", "鎖定"), ("同步", "同步"), ("编辑", "編輯"),
-        ("新建", "新增"), ("删除", "刪除"), ("移除", "移除"), ("回收站", "回收桶"),
-        ("规则", "規則"), ("匹配", "比對"), ("正则", "正則"), ("表达式", "運算式"),
-        ("样本", "樣本"), ("预览", "預覽"), ("检测", "偵測"), ("探测", "探測"),
-        ("捕获", "擷取"), ("拖动", "拖曳"), ("按住", "按住"), ("松开", "放開"),
-        ("鼠标", "滑鼠"), ("键盘", "鍵盤"), ("输入", "輸入"), ("填充", "填入"),
-        ("复制", "複製"), ("清空", "清空"), ("显示", "顯示"), ("隐藏", "隱藏"),
-        ("取消", "取消"), ("保存", "儲存"), ("确认", "確認"), ("关闭", "關閉"),
-        ("退出", "結束"), ("打开", "開啟"), ("连接", "連線"), ("直连", "直連"),
-        ("失败", "失敗"), ("成功", "成功"), ("错误", "錯誤"), ("无效", "無效"),
-        ("超时", "逾時"), ("网络", "網路"), ("终端", "終端機"), ("命令行", "命令列"),
-        ("管理员", "管理員"), ("权限", "權限"), ("浏览器", "瀏覽器"), ("扩展", "擴充功能"),
-        ("网站", "網站"), ("网址", "網址"), ("域名", "網域"), ("备注", "備註"),
-        ("收藏", "收藏"), ("条目", "項目"), ("记录", "記錄"), ("列表", "清單"),
-        ("搜索", "搜尋"), ("本机", "本機"), ("记忆", "記憶"), ("优先", "優先"),
-        ("关联", "關聯"), ("绑定", "綁定"), ("序列", "序列"), ("默认", "預設"),
-        ("推荐", "推薦"), ("当前", "目前"), ("状态", "狀態"), ("就绪", "就緒"),
-        ("处理中", "處理中"), ("系统", "系統"), ("锁屏", "鎖定畫面"), ("睡眠", "睡眠"),
-        ("闲置", "閒置"), ("分钟", "分鐘"), ("毫秒", "毫秒"), ("字符", "字元"),
-        ("长度", "長度"), ("生成", "產生"), ("随机", "隨機"), ("开源", "開源"),
-        ("标准", "標準"), ("单语言包", "單語言包"), ("语言", "語言"), ("界面", "介面"),
-        ("自动", "自動"), ("手动", "手動"), ("立即", "立即"), ("导出", "匯出"),
-        ("刷新", "重新整理"), ("加载", "載入"), ("设备", "裝置"), ("缓存", "快取"),
-        ("检查", "檢查"), ("暂存", "暫存"), ("磁盘", "磁碟"), ("硬盘", "硬碟"),
-        ("请", "請"), ("未", "未"), ("已", "已"), ("无", "無"), ("与", "與"),
-        ("或", "或"), ("从", "從"), ("到", "到"), ("后", "後"), ("前", "前"),
-        ("为", "為"), ("个", "個"), ("条", "條"), ("项", "項"), ("次", "次"),
-        ("位", "位"), ("秒", "秒"), ("没", "沒"), ("还", "還"), ("这", "這"),
-        ("里", "裡"), ("选", "選"), ("点", "點"), ("击", "擊"), ("栏", "欄"),
-        ("页", "頁"), ("更", "更"),
-        ("改", "改"), ("换", "換"), ("试", "試"), ("重", "重"), ("突", "突"),
-        ("冲", "衝"), ("占", "佔")
+        ("偏好设置", "偏好設定"), ("两步验证", "兩步驗證"), ("核心管理", "核心管理"), ("数字签名", "數位簽章"), ("单语言包", "單語言包"), ("保管库", "保管庫"),
+        ("快捷键", "快捷鍵"), ("剪贴板", "剪貼簿"), ("服务器", "伺服器"), ("验证码", "驗證碼"), ("用户名", "使用者名稱"), ("文件夹", "資料夾"),
+        ("回收站", "回收桶"), ("表达式", "運算式"), ("命令行", "命令列"), ("管理员", "管理員"), ("浏览器", "瀏覽器"), ("处理中", "處理中"),
+        ("静默", "靜默"), ("登录", "登入"), ("设置", "設定"), ("热键", "熱鍵"), ("动态", "動態"), ("密码", "密碼"),
+        ("用户", "使用者"), ("账号", "帳號"), ("账户", "帳戶"), ("窗口", "視窗"), ("标题", "標題"), ("应用", "應用程式"),
+        ("程序", "程式"), ("文件", "檔案"), ("目录", "目錄"), ("路径", "路徑"), ("下载", "下載"), ("启用", "啟用"),
+        ("切换", "切換"), ("获取", "取得"), ("版本", "版本"), ("校验", "校驗"), ("验证", "驗證"), ("证书", "憑證"),
+        ("凭据", "憑證"), ("加密", "加密"), ("解锁", "解鎖"), ("锁定", "鎖定"), ("同步", "同步"), ("编辑", "編輯"),
+        ("新建", "新增"), ("删除", "刪除"), ("移除", "移除"), ("规则", "規則"), ("匹配", "比對"), ("正则", "正則"),
+        ("样本", "樣本"), ("预览", "預覽"), ("检测", "偵測"), ("探测", "探測"), ("捕获", "擷取"), ("拖动", "拖曳"),
+        ("按住", "按住"), ("松开", "放開"), ("鼠标", "滑鼠"), ("键盘", "鍵盤"), ("输入", "輸入"), ("填充", "填入"),
+        ("复制", "複製"), ("清空", "清空"), ("显示", "顯示"), ("隐藏", "隱藏"), ("取消", "取消"), ("保存", "儲存"),
+        ("确认", "確認"), ("关闭", "關閉"), ("退出", "結束"), ("打开", "開啟"), ("连接", "連線"), ("直连", "直連"),
+        ("失败", "失敗"), ("成功", "成功"), ("错误", "錯誤"), ("无效", "無效"), ("超时", "逾時"), ("网络", "網路"),
+        ("终端", "終端機"), ("权限", "權限"), ("扩展", "擴充功能"), ("网站", "網站"), ("网址", "網址"), ("域名", "網域"),
+        ("备注", "備註"), ("收藏", "收藏"), ("条目", "項目"), ("记录", "記錄"), ("列表", "清單"), ("搜索", "搜尋"),
+        ("本机", "本機"), ("记忆", "記憶"), ("优先", "優先"), ("关联", "關聯"), ("绑定", "綁定"), ("序列", "序列"),
+        ("默认", "預設"), ("推荐", "推薦"), ("当前", "目前"), ("状态", "狀態"), ("就绪", "就緒"), ("系统", "系統"),
+        ("锁屏", "鎖定畫面"), ("睡眠", "睡眠"), ("闲置", "閒置"), ("分钟", "分鐘"), ("毫秒", "毫秒"), ("字符", "字元"),
+        ("长度", "長度"), ("生成", "產生"), ("随机", "隨機"), ("开源", "開源"), ("标准", "標準"), ("语言", "語言"),
+        ("界面", "介面"), ("自动", "自動"), ("手动", "手動"), ("立即", "立即"), ("导出", "匯出"), ("刷新", "重新整理"),
+        ("加载", "載入"), ("设备", "裝置"), ("缓存", "快取"), ("检查", "檢查"), ("暂存", "暫存"), ("磁盘", "磁碟"),
+        ("硬盘", "硬碟"), ("重复", "重複"), ("干预", "干預")
+    };
+
+    /// <summary>
+    /// Simplified-to-Traditional character table covering every Han character used by the built-in catalog.
+    /// Generated from a full conversion dictionary, not hand written, so newly seeded strings only need a
+    /// phrase entry when their wording is Taiwan specific. Context dependent characters (干, 台) are
+    /// intentionally absent and are handled by <see cref="PhraseReplacements"/>.
+    /// </summary>
+    private static readonly (char Simplified, char Traditional)[] CharacterReplacements =
+    {
+        ('与', '與'), ('专', '專'), ('业', '業'), ('丢', '丟'), ('两', '兩'), ('个', '個'), ('为', '為'), ('义', '義'),
+        ('书', '書'), ('于', '於'), ('云', '雲'), ('仅', '僅'), ('从', '從'), ('仓', '倉'), ('众', '眾'), ('优', '優'),
+        ('会', '會'), ('体', '體'), ('余', '餘'), ('侧', '側'), ('关', '關'), ('内', '內'), ('写', '寫'), ('冲', '衝'),
+        ('准', '準'), ('凭', '憑'), ('击', '擊'), ('则', '則'), ('刚', '剛'), ('创', '創'), ('删', '刪'), ('别', '別'),
+        ('务', '務'), ('动', '動'), ('单', '單'), ('占', '佔'), ('厂', '廠'), ('压', '壓'), ('参', '參'), ('发', '發'),
+        ('变', '變'), ('号', '號'), ('后', '後'), ('吗', '嗎'), ('启', '啟'), ('员', '員'), ('响', '響'), ('唤', '喚'),
+        ('国', '國'), ('坏', '壞'), ('块', '塊'), ('声', '聲'), ('处', '處'), ('备', '備'), ('复', '復'), ('头', '頭'),
+        ('夹', '夾'), ('学', '學'), ('实', '實'), ('对', '對'), ('导', '導'), ('将', '將'), ('属', '屬'), ('带', '帶'),
+        ('并', '並'), ('库', '庫'), ('应', '應'), ('开', '開'), ('异', '異'), ('弹', '彈'), ('强', '強'), ('当', '當'),
+        ('录', '錄'), ('彻', '徹'), ('忆', '憶'), ('态', '態'), ('悬', '懸'), ('户', '戶'), ('托', '託'), ('执', '執'),
+        ('扩', '擴'), ('扰', '擾'), ('护', '護'), ('报', '報'), ('拟', '擬'), ('拦', '攔'), ('择', '擇'), ('挂', '掛'),
+        ('损', '損'), ('换', '換'), ('据', '據'), ('携', '攜'), ('数', '數'), ('断', '斷'), ('无', '無'), ('旧', '舊'),
+        ('时', '時'), ('显', '顯'), ('暂', '暫'), ('机', '機'), ('权', '權'), ('条', '條'), ('来', '來'), ('极', '極'),
+        ('构', '構'), ('标', '標'), ('栏', '欄'), ('样', '樣'), ('检', '檢'), ('欧', '歐'), ('毁', '毀'), ('没', '沒'),
+        ('浅', '淺'), ('测', '測'), ('浏', '瀏'), ('点', '點'), ('热', '熱'), ('状', '狀'), ('独', '獨'), ('环', '環'),
+        ('现', '現'), ('盖', '蓋'), ('盘', '盤'), ('码', '碼'), ('础', '礎'), ('确', '確'), ('离', '離'), ('积', '積'),
+        ('称', '稱'), ('稳', '穩'), ('签', '籤'), ('简', '簡'), ('类', '類'), ('级', '級'), ('纳', '納'), ('线', '線'),
+        ('组', '組'), ('细', '細'), ('终', '終'), ('绑', '綁'), ('结', '結'), ('络', '絡'), ('绝', '絕'), ('统', '統'),
+        ('继', '繼'), ('绪', '緒'), ('续', '續'), ('维', '維'), ('绿', '綠'), ('缀', '綴'), ('缓', '緩'), ('编', '編'),
+        ('缩', '縮'), ('网', '網'), ('联', '聯'), ('脱', '脫'), ('节', '節'), ('荐', '薦'), ('获', '獲'), ('蓝', '藍'),
+        ('补', '補'), ('装', '裝'), ('见', '見'), ('规', '規'), ('览', '覽'), ('触', '觸'), ('认', '認'), ('议', '議'),
+        ('记', '記'), ('许', '許'), ('设', '設'), ('访', '訪'), ('证', '證'), ('识', '識'), ('诊', '診'), ('词', '詞'),
+        ('译', '譯'), ('试', '試'), ('话', '話'), ('询', '詢'), ('该', '該'), ('详', '詳'), ('语', '語'), ('误', '誤'),
+        ('请', '請'), ('读', '讀'), ('调', '調'), ('财', '財'), ('败', '敗'), ('账', '帳'), ('贴', '貼'), ('车', '車'),
+        ('转', '轉'), ('软', '軟'), ('轻', '輕'), ('载', '載'), ('较', '較'), ('辅', '輔'), ('辑', '輯'), ('输', '輸'),
+        ('达', '達'), ('过', '過'), ('运', '運'), ('还', '還'), ('这', '這'), ('进', '進'), ('远', '遠'), ('连', '連'),
+        ('适', '適'), ('选', '選'), ('遥', '遙'), ('邮', '郵'), ('里', '裡'), ('钟', '鍾'), ('钥', '鑰'), ('钮', '鈕'),
+        ('链', '鏈'), ('销', '銷'), ('锁', '鎖'), ('错', '錯'), ('键', '鍵'), ('镜', '鏡'), ('长', '長'), ('闭', '閉'),
+        ('问', '問'), ('闲', '閒'), ('间', '間'), ('随', '隨'), ('隐', '隱'), ('静', '靜'), ('页', '頁'), ('顶', '頂'),
+        ('项', '項'), ('须', '須'), ('预', '預'), ('题', '題'), ('颜', '顏'), ('饰', '飾'), ('馈', '饋'), ('驱', '驅'),
+        ('验', '驗'), ('齐', '齊')
     };
 
     private static string ConvertToTraditional(string text)
     {
         if (string.IsNullOrEmpty(text)) return text;
-        string result = text;
-        foreach (var (cn, tw) in TermReplacements)
+
+        var builder = new StringBuilder(text.Length);
+        int i = 0;
+        while (i < text.Length)
         {
-            result = result.Replace(cn, tw, StringComparison.Ordinal);
+            // Longest match first at each position, so a phrase is never rewritten by a shorter
+            // phrase it overlaps with (默认 inside 静默认证 would otherwise become 靜預設證).
+            int maxLength = Math.Min(MaxPhraseLength, text.Length - i);
+            bool matched = false;
+            for (int length = maxLength; length >= 2; length--)
+            {
+                if (PhraseLookup.TryGetValue(text.Substring(i, length), out string? replacement))
+                {
+                    builder.Append(replacement);
+                    i += length;
+                    matched = true;
+                    break;
+                }
+            }
+
+            if (matched) continue;
+
+            char current = text[i];
+            builder.Append(CharacterLookup.TryGetValue(current, out char traditional) ? traditional : current);
+            i++;
         }
-        return result;
+
+        return builder.ToString();
     }
+
+    /// <summary>Flat lookup built once from <see cref="PhraseReplacements"/> and kept read-only afterwards.</summary>
+    private static readonly Dictionary<string, string> PhraseLookup =
+        PhraseReplacements.ToDictionary(p => p.Cn, p => p.Tw, StringComparer.Ordinal);
+
+    private static readonly int MaxPhraseLength = PhraseReplacements.Max(p => p.Cn.Length);
+
+    /// <summary>Flat lookup built once from <see cref="CharacterReplacements"/> and kept read-only afterwards.</summary>
+    private static readonly Dictionary<char, char> CharacterLookup =
+        CharacterReplacements.ToDictionary(p => p.Simplified, p => p.Traditional);
 }
