@@ -146,6 +146,8 @@ public sealed class AppController : IDisposable
             _accounts.Add(CreateSession(profile, vault));
         }
 
+        RefreshAccountAggregates();
+
         Platform.HotkeyService.HotkeyPressed += () =>
             Dispatcher.UIThread.Post(() => QuickAccessRequested?.Invoke());
 
@@ -238,7 +240,7 @@ public sealed class AppController : IDisposable
 
         RebuildAggregatedSnapshots();
         VaultDataReloaded?.Invoke();
-        StateChanged?.Invoke();
+        RaiseStateChanged();
         UpdateCheckChanged?.Invoke();
         if (IsProActive && _accounts.Count > 1)
             await InitializeStatusAsync();
@@ -250,12 +252,49 @@ public sealed class AppController : IDisposable
     public AccountSession? PrimaryAccount => _accounts.Count > 0 ? _accounts[0] : null;
     public SavedCredentialStore? SavedCredentials => PrimaryAccount?.SavedCredentials;
 
-    public bool HasMultipleAccounts => _accounts.Count > 1;
-    public int SignedInAccountCount => _accounts.Count(a => a.Status == VaultStatus.SignedIn);
-    public int UnlockedAccountCount => _accounts.Count(a => a.IsUnlocked);
-    public IReadOnlyList<AccountSession> UnlockedAccounts => _accounts.Where(a => a.IsUnlocked).ToList();
-    public IReadOnlyList<AccountSession> LockedSignedInAccounts => _accounts.Where(a => a.Status == VaultStatus.SignedIn && !a.IsUnlocked).ToList();
+    // Derived account state is recomputed once per StateChanged instead of on every UI read
+    // (the shell reads these dozens of times per render). IsBusy/IsUnlocked stay live because
+    // they gate safety-sensitive actions.
+    private volatile IReadOnlyList<AccountSession> _unlockedAccounts = Array.Empty<AccountSession>();
+    private volatile IReadOnlyList<AccountSession> _lockedSignedInAccounts = Array.Empty<AccountSession>();
+    private int _signedInAccountCount;
+    private int _unlockedAccountCount;
+    private bool _hasMultipleAccounts;
+
+    public bool HasMultipleAccounts => _hasMultipleAccounts;
+    public int SignedInAccountCount => Volatile.Read(ref _signedInAccountCount);
+    public int UnlockedAccountCount => Volatile.Read(ref _unlockedAccountCount);
+    public IReadOnlyList<AccountSession> UnlockedAccounts => _unlockedAccounts;
+    public IReadOnlyList<AccountSession> LockedSignedInAccounts => _lockedSignedInAccounts;
     public bool AreAllSignedInUnlocked => SignedInAccountCount > 0 && UnlockedAccountCount >= SignedInAccountCount;
+
+    private void RefreshAccountAggregates()
+    {
+        int signedIn = 0;
+        var unlocked = new List<AccountSession>();
+        var locked = new List<AccountSession>();
+        foreach (var account in _accounts)
+        {
+            bool isSignedIn = account.Status == VaultStatus.SignedIn;
+            if (isSignedIn) signedIn++;
+            if (account.IsUnlocked)
+                unlocked.Add(account);
+            else if (isSignedIn)
+                locked.Add(account);
+        }
+
+        _signedInAccountCount = signedIn;
+        _unlockedAccountCount = unlocked.Count;
+        _unlockedAccounts = unlocked;
+        _lockedSignedInAccounts = locked;
+        _hasMultipleAccounts = _accounts.Count > 1;
+    }
+
+    private void RaiseStateChanged()
+    {
+        RefreshAccountAggregates();
+        StateChanged?.Invoke();
+    }
 
     public bool IsBusy => Volatile.Read(ref _globalBusyCount) > 0 || _accounts.Any(a => a.IsBusy);
     public bool IsInitializing => _initializing;
@@ -357,7 +396,7 @@ public sealed class AppController : IDisposable
 
         var session = CreateSession(profile);
         _accounts.Add(session);
-        StateChanged?.Invoke();
+        RaiseStateChanged();
         return session;
     }
 
@@ -397,7 +436,7 @@ public sealed class AppController : IDisposable
         }
         RebuildAggregatedSnapshots(bumpVersion: true);
         VaultDataReloaded?.Invoke();
-        StateChanged?.Invoke();
+        RaiseStateChanged();
     }
 
     private void SaveAccountProfileSettings()
@@ -449,7 +488,7 @@ public sealed class AppController : IDisposable
         RebuildAggregatedSnapshots(bumpVersion: true);
         VaultDataReloaded?.Invoke();
         ReportStatus(I18n.Format("accounts.removed_vault", profile.GetDisplayLabel()));
-        StateChanged?.Invoke();
+        RaiseStateChanged();
     }
 
     private void DeleteAccountData(string accountId)
@@ -471,7 +510,7 @@ public sealed class AppController : IDisposable
     {
         Platform.BindMainWindowHandle?.Invoke(hwnd);
         _hotkeyAvailable = Platform.HotkeyService.TryRegister(Preferences.Modifiers, Preferences.HotkeyVirtualKey);
-        StateChanged?.Invoke();
+        RaiseStateChanged();
     }
 
     public bool TryChangeGlobalHotkey(HotkeyModifiers modifiers, uint virtualKey)
@@ -482,7 +521,7 @@ public sealed class AppController : IDisposable
         if (!Platform.HotkeyService.TryRegister(modifiers, virtualKey))
         {
             _hotkeyAvailable = Platform.HotkeyService.IsRegistered;
-            StateChanged?.Invoke();
+            RaiseStateChanged();
             return false;
         }
 
@@ -490,7 +529,7 @@ public sealed class AppController : IDisposable
         Preferences.Save();
         _hotkeyAvailable = true;
         ReportStatus(I18n.Format("vault.global_shortcut_updated_to", Preferences.HotkeyLabel));
-        StateChanged?.Invoke();
+        RaiseStateChanged();
         return true;
     }
 
@@ -537,7 +576,7 @@ public sealed class AppController : IDisposable
         Preferences.SetAppShortcut(actionId, modifiers, virtualKey);
         Preferences.Save();
         ReportStatus(I18n.Format("vault.updated_shortcut_to", def.DisplayTitle, label));
-        StateChanged?.Invoke();
+        RaiseStateChanged();
         return true;
     }
 
@@ -566,12 +605,12 @@ public sealed class AppController : IDisposable
                 "shortcuts.reset_global_conflict",
                 globalDefault.FormatLabel());
             ReportStatus(warningMessage);
-            StateChanged?.Invoke();
+            RaiseStateChanged();
             return false;
         }
 
         ReportStatus(I18n.Get("shortcuts.all_shortcuts_have_been_restored_defaults"));
-        StateChanged?.Invoke();
+        RaiseStateChanged();
         return true;
     }
 
@@ -580,7 +619,7 @@ public sealed class AppController : IDisposable
         Preferences.Language = I18n.NormalizeCode(languageCode);
         Preferences.Save();
         I18n.Configure(Preferences.Language, forceNotify: true);
-        StateChanged?.Invoke();
+        RaiseStateChanged();
     }
 
     public void ChangeTheme(string themeMode)
@@ -588,7 +627,7 @@ public sealed class AppController : IDisposable
         Preferences.ThemeMode = themeMode;
         Preferences.Save();
         UiPalette.ApplyTheme(Preferences.ThemeMode);
-        StateChanged?.Invoke();
+        RaiseStateChanged();
     }
 
     public async Task<AppUpdateCheckResult?> CheckForAppUpdatesAsync(bool silent = false, CancellationToken externalToken = default)
@@ -732,7 +771,7 @@ public sealed class AppController : IDisposable
         ReportStatus(LanguagePackWarning ?? (count > 0
             ? I18n.Format("settings.language_packs.loaded_count", count)
             : I18n.Get("settings.language_packs.no_external_packs")));
-        StateChanged?.Invoke();
+        RaiseStateChanged();
         return count;
     }
 
@@ -742,7 +781,7 @@ public sealed class AppController : IDisposable
         ReportStatus(count == 0
             ? I18n.Get("settings.language_packs.templates_already_exist")
             : I18n.Format("settings.language_packs.exported_templates", count, LocalesDirectory));
-        StateChanged?.Invoke();
+        RaiseStateChanged();
         return count;
     }
 
@@ -774,13 +813,13 @@ public sealed class AppController : IDisposable
             _initializing = false;
             foreach (var acc in _accounts) acc.Status = VaultStatus.Unknown;
             ReportStatus(I18n.Get("vault.welcome_open_core_cli_download_or_select_bw"));
-            StateChanged?.Invoke();
+            RaiseStateChanged();
             return;
         }
 
         _initializing = true;
         ReportStatus(I18n.Get("settings.checking_bitwarden_cli_vault_session"));
-        StateChanged?.Invoke();
+        RaiseStateChanged();
 
         try
         {
@@ -840,7 +879,7 @@ public sealed class AppController : IDisposable
         finally
         {
             _initializing = false;
-            if (!_disposed) StateChanged?.Invoke();
+            if (!_disposed) RaiseStateChanged();
         }
     }
 
@@ -1015,7 +1054,7 @@ public sealed class AppController : IDisposable
         catch (InvalidOperationException ex)
         {
             ReportStatus(ex.Message);
-            StateChanged?.Invoke();
+            RaiseStateChanged();
             return false;
         }
 
@@ -1042,7 +1081,7 @@ public sealed class AppController : IDisposable
         }
 
         Interlocked.Increment(ref _globalBusyCount);
-        StateChanged?.Invoke();
+        RaiseStateChanged();
         int unlockedNow = 0;
         var failedLabels = new List<string>();
         string? firstFailureMsg = null;
@@ -1116,7 +1155,7 @@ public sealed class AppController : IDisposable
         finally
         {
             Interlocked.Decrement(ref _globalBusyCount);
-            if (!_disposed) StateChanged?.Invoke();
+            if (!_disposed) RaiseStateChanged();
         }
     }
 
@@ -1141,14 +1180,14 @@ public sealed class AppController : IDisposable
         ReportStatus(sessions.Count > 1
             ? I18n.Format("accounts.local_quick_pin_enabled_covers_unlocked_vaults_one", sessions.Count)
             : I18n.Get("vault.local_quick_pin_enabled"));
-        StateChanged?.Invoke();
+        RaiseStateChanged();
     }
 
     public void ClearQuickPin()
     {
         if (!QuickUnlock.TryClearPin())
             ReportStatus(PinCleanupError);
-        StateChanged?.Invoke();
+        RaiseStateChanged();
     }
 
     private static string PinCleanupError =>
@@ -1192,7 +1231,7 @@ public sealed class AppController : IDisposable
             QuickUnlock.WipeMemoryCache();
             VaultLocked?.Invoke();
         }
-        StateChanged?.Invoke();
+        RaiseStateChanged();
     }
 
     public void LockVault(string? reason = null)
@@ -1211,7 +1250,7 @@ public sealed class AppController : IDisposable
         ReportStatus(reason);
         VaultLocked?.Invoke();
         VaultDataReloaded?.Invoke();
-        StateChanged?.Invoke();
+        RaiseStateChanged();
     }
 
     public Task LogoutAsync() => PrimaryAccount != null ? LogoutAccountAsync(PrimaryAccount.Id) : Task.CompletedTask;
@@ -1274,7 +1313,7 @@ public sealed class AppController : IDisposable
         _ = ClipboardGuard.ScrubImmediatelyAsync();
         RebuildAggregatedSnapshots(bumpVersion: true);
         if (!IsUnlocked) VaultLocked?.Invoke();
-        StateChanged?.Invoke();
+        RaiseStateChanged();
 
         await RunForAccountAsync(session, SignOutAsync);
         VaultDataReloaded?.Invoke();
@@ -1287,7 +1326,7 @@ public sealed class AppController : IDisposable
     {
         LockVault(I18n.Get("settings.resetting_application"));
         Interlocked.Increment(ref _globalBusyCount);
-        StateChanged?.Invoke();
+        RaiseStateChanged();
 
         try
         {
@@ -1355,7 +1394,7 @@ public sealed class AppController : IDisposable
         finally
         {
             Interlocked.Decrement(ref _globalBusyCount);
-            if (!_disposed) StateChanged?.Invoke();
+            if (!_disposed) RaiseStateChanged();
         }
     }
 
@@ -1473,7 +1512,7 @@ public sealed class AppController : IDisposable
                 ReportStatus(I18n.Get("vault.no_vaults_synced_try_again_when_vault_unlocked"));
             }
         }
-        StateChanged?.Invoke();
+        RaiseStateChanged();
     }
 
     public Task<LoginDetails?> LoadLoginDetailsAsync(string id)
@@ -1632,7 +1671,7 @@ public sealed class AppController : IDisposable
             RebuildAggregatedSnapshots(bumpVersion: true);
             foreach (var acc in _accounts) AccountLocked?.Invoke(acc.Id);
             VaultLocked?.Invoke();
-            StateChanged?.Invoke();
+            RaiseStateChanged();
         }
 
         foreach (var acc in _accounts)
@@ -1644,7 +1683,7 @@ public sealed class AppController : IDisposable
         RebuildAggregatedSnapshots(bumpVersion: true);
         ReportStatus(I18n.Format("vault.activated_bitwarden_cli_v", actualVersion));
         VaultDataReloaded?.Invoke();
-        StateChanged?.Invoke();
+        RaiseStateChanged();
     }
 
     private void SetActiveCore(string exePath, Version version)
@@ -1792,7 +1831,7 @@ public sealed class AppController : IDisposable
         if (countsAsActivity)
             TouchActivity();
         if (!silentStatus) ReportStatus(I18n.Get("navigation.working"));
-        StateChanged?.Invoke();
+        RaiseStateChanged();
 
         CancellationToken token = session.LifetimeToken;
         try
@@ -1864,7 +1903,7 @@ public sealed class AppController : IDisposable
         {
             session.IsBusy = false;
             session.OperationLock.Release();
-            if (!_disposed) StateChanged?.Invoke();
+            if (!_disposed) RaiseStateChanged();
         }
     }
 
@@ -1874,7 +1913,7 @@ public sealed class AppController : IDisposable
         Interlocked.Increment(ref _globalBusyCount);
         TouchActivity();
         if (!silentStatus) ReportStatus(I18n.Get("navigation.working"));
-        StateChanged?.Invoke();
+        RaiseStateChanged();
 
         CancellationToken token = PrimaryAccount?.LifetimeToken ?? CancellationToken.None;
         try
@@ -1918,7 +1957,7 @@ public sealed class AppController : IDisposable
         finally
         {
             Interlocked.Decrement(ref _globalBusyCount);
-            if (!_disposed) StateChanged?.Invoke();
+            if (!_disposed) RaiseStateChanged();
         }
     }
 
