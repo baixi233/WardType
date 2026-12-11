@@ -54,6 +54,14 @@ public partial class App : Application
                 () => CurrentWindow?.HasVisibleSensitiveDialog == true);
             _controller.AttachMainWindowHandle(nint.Zero);
 
+            // Tray startup creates no window, so the CLI/session check and the silent update check
+            // must be kicked off here instead of from MainWindow.Opened.
+            Dispatcher.UIThread.Post(() =>
+            {
+                _ = _controller?.EnsureStartupInitializedAsync();
+                _ = _controller?.TrySilentStartupUpdateCheckAsync();
+            }, DispatcherPriority.Background);
+
             // Avalonia's ClassicDesktopStyleApplicationLifetime calls MainWindow.Show() right after
             // OnFrameworkInitializationCompleted. In tray mode no window exists yet, so the lifetime
             // gets nothing to show.
@@ -61,7 +69,7 @@ public partial class App : Application
 
             SetupSystemTray(desktop);
 
-            _activateListener = () => Dispatcher.UIThread.Post(() => EnsureMainWindow().ShowFromTray());
+            _activateListener = () => Dispatcher.UIThread.Post(ActivateFromTray);
             Program.ActivateExistingWindowRequested += _activateListener;
 
             void OnReopenRequested(object? sender, ActivatedEventArgs e)
@@ -71,7 +79,7 @@ public partial class App : Application
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (_shutdownPreparation == null)
-                            EnsureMainWindow().ShowFromTray();
+                            ActivateFromTray();
                     });
                 }
             }
@@ -145,7 +153,7 @@ public partial class App : Application
     private void SetupSystemTray(IClassicDesktopStyleApplicationLifetime desktop)
     {
         var openItem = new NativeMenuItem();
-        openItem.Click += (_, _) => EnsureMainWindow().ShowFromTray();
+        openItem.Click += (_, _) => ActivateFromTray();
 
         var quickItem = new NativeMenuItem();
         quickItem.Click += (_, _) => _quickAccess?.ShowOrActivate();
@@ -206,7 +214,7 @@ public partial class App : Application
             Menu = menu,
             IsVisible = true
         };
-        _trayIcon.Clicked += (_, _) => EnsureMainWindow().ShowFromTray();
+        _trayIcon.Clicked += (_, _) => ActivateFromTray();
     }
 
     private static async Task FinishShutdownAsync(IClassicDesktopStyleApplicationLifetime desktop, Task preparation)
@@ -219,6 +227,25 @@ public partial class App : Application
     /// Creates the main window on first demand (tray startup, tray click, second-instance wake-up).
     /// Kept lazy so a silent startup never creates a visible window at all.
     /// </summary>
+    private long _lastActivationTicks;
+
+    /// <summary>
+    /// Single entry point for tray/menu/pipe activations. A double click on the tray icon raises two
+    /// clicks hundreds of milliseconds apart; coalescing them guarantees exactly one window is created
+    /// and shown.
+    /// </summary>
+    private void ActivateFromTray()
+    {
+        long now = Environment.TickCount64;
+        if (_mainWindow != null && now - _lastActivationTicks < 400)
+            return;
+
+        EnsureMainWindow().ShowFromTray();
+        // Timed after the (expensive) first creation so the second click of a double click is always
+        // swallowed instead of activating a window that is still being laid out.
+        _lastActivationTicks = Environment.TickCount64;
+    }
+
     private MainWindow EnsureMainWindow()
     {
         if (_mainWindow != null) return _mainWindow;

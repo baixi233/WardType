@@ -9,6 +9,7 @@ namespace WardType.Tests;
 /// otherwise silently render the raw key (or English) in any language. Keys built at runtime (for example
 /// from ShortcutRegistry ids) are not literals and are intentionally out of scope.
 /// </summary>
+[Collection("GlobalI18n")]
 public sealed class I18nKeyCoverageTests
 {
     private static readonly Regex KeyCall = new(

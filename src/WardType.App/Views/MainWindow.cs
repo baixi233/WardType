@@ -522,7 +522,7 @@ public sealed partial class MainWindow : Window
             RefreshCoreLists();
             RefreshShortcutsPage();
             RefreshSettingsControls();
-            await _controller.InitializeStatusAsync();
+            await _controller.EnsureStartupInitializedAsync();
             if (_controller.LanguagePackWarning is { } warning)
                 ShowTransientFooterNotice(warning, isError: true);
             _ = _controller.TrySilentStartupUpdateCheckAsync();
@@ -608,10 +608,10 @@ public sealed partial class MainWindow : Window
     public void ShowFromTray()
     {
         _quickAccess?.CloseActivePanel();
-        Show();
-        SyncTotpTimer();
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
+        if (!IsVisible) Show();
+        SyncTotpTimer();
         Activate();
     }
 

@@ -38,6 +38,7 @@ internal sealed class TestLicenseSigner : IDisposable
     public void Dispose() => _signer.Dispose();
 }
 
+[Collection("GlobalI18n")]
 public sealed class OfflineLicenseTests
 {
     [AvaloniaFact]

@@ -9,6 +9,7 @@ using Xunit;
 
 namespace WardType.Tests;
 
+[Collection("GlobalI18n")]
 public sealed class AppUpdateManagerTests
 {
     private static readonly GitHubReleaseRepository Repository = GitHubReleaseRepository.Parse("test-owner/wardtype-builds")!;

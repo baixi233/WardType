@@ -805,6 +805,35 @@ public sealed class AppController : IDisposable
     // =========================================================================
     // Initialization & Parallel Status Check
     // =========================================================================
+    private Task? _startupInitialization;
+
+    /// <summary>
+    /// Runs the startup CLI/session check exactly once, from whichever gets there first: the app shell
+    /// (so a tray-only launch still validates the CLI and reads the vault state without any window) or
+    /// the main window's first open.
+    /// </summary>
+    public Task EnsureStartupInitializedAsync()
+    {
+        _startupInitialization ??= RunStartupInitializationAsync();
+        return _startupInitialization;
+    }
+
+    private async Task RunStartupInitializationAsync()
+    {
+        try
+        {
+            await InitializeStatusAsync();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            // Startup must never surface an unobserved task exception; windows report failures inline.
+            Debug.WriteLine($"Startup initialization failed: {ex}");
+        }
+    }
+
     public async Task InitializeStatusAsync()
     {
         if (_pendingCliCandidates.Count == 0 && string.IsNullOrEmpty(_cliPath) && _customVaultFactory == null &&

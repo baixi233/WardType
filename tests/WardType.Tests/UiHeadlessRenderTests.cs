@@ -36,6 +36,7 @@ public static class HeadlessTestAppBuilder
             });
 }
 
+[Collection("GlobalI18n")]
 public sealed class UiHeadlessRenderTests
 {
     [AvaloniaFact]

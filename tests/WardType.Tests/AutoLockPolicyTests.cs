@@ -11,6 +11,7 @@ using Xunit;
 
 namespace WardType.Tests;
 
+[Collection("GlobalI18n")]
 public sealed class AutoLockPolicyTests
 {
     [Fact]
