@@ -13,6 +13,15 @@
     Skips running the xUnit & Avalonia Headless test suite before publishing.
 .PARAMETER Free
     Builds without WardType Pro.
+.PARAMETER ProPublicKey
+    Base64 P-256 public key baked into the Pro verifier. Without it (and without the matching
+    environment variable) the published build runs as the Free edition.
+.PARAMETER ReleaseDateUtc
+    Release date (yyyy-MM-dd) baked next to the Pro public key; defaults to today's UTC date.
+.PARAMETER UpdateRepository
+    GitHub owner/repo the update checker queries (for example baixi233/WardType).
+.PARAMETER ProRequestUrl
+    Purchase link shown on the Pro screens (for example https://wardtype.com).
 #>
 param(
     [string]$OutputDirectory = 'bin',
@@ -22,7 +31,11 @@ param(
     [string]$Version = '',
     [switch]$SelfContained,
     [switch]$SkipTests,
-    [switch]$Free
+    [switch]$Free,
+    [string]$ProPublicKey = '',
+    [string]$ReleaseDateUtc = '',
+    [string]$UpdateRepository = '',
+    [string]$ProRequestUrl = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -96,13 +109,51 @@ if (Test-Path -LiteralPath $noticesPath) {
     # Remove the notice directory left by earlier builds in a reused output directory.
     Remove-Item -LiteralPath $notices.FullName -Recurse -Force
 }
-& $dotnet publish $appProject -c $Configuration -r $Runtime --self-contained $selfContainedFlag `
-    -p:Version=$appVersion `
-    -p:PublishSingleFile=true `
-    -p:IncludeNativeLibrariesForSelfExtract=true `
-    -p:DebugType=embedded `
-    -o $output --nologo @editionArgs
-if ($LASTEXITCODE -ne 0) { throw "WardType publish ($Runtime) failed." }
+# MSBuild reads these as properties from the environment, so a Pro-capable local build needs them
+# exported for the publish call (and for the validation step below).
+$previousEnv = @{
+    WardTypeProPublicKey = $env:WardTypeProPublicKey
+    WardTypeReleaseDateUtc = $env:WardTypeReleaseDateUtc
+    WardTypeUpdateRepository = $env:WardTypeUpdateRepository
+    WardTypeProRequestUrl = $env:WardTypeProRequestUrl
+}
+try {
+    if (![string]::IsNullOrWhiteSpace($ProPublicKey)) {
+        $env:WardTypeProPublicKey = $ProPublicKey.Trim()
+    }
+    if (![string]::IsNullOrWhiteSpace($ReleaseDateUtc)) {
+        $env:WardTypeReleaseDateUtc = $ReleaseDateUtc.Trim()
+    } elseif ($proEnabled -and !$Free -and ![string]::IsNullOrWhiteSpace($env:WardTypeProPublicKey) -and
+              [string]::IsNullOrWhiteSpace($env:WardTypeReleaseDateUtc)) {
+        $env:WardTypeReleaseDateUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
+    }
+    if (![string]::IsNullOrWhiteSpace($UpdateRepository)) {
+        $env:WardTypeUpdateRepository = $UpdateRepository.Trim()
+    }
+    if (![string]::IsNullOrWhiteSpace($ProRequestUrl)) {
+        $env:WardTypeProRequestUrl = $ProRequestUrl.Trim()
+    }
+
+    if ($proEnabled -and ![string]::IsNullOrWhiteSpace($env:WardTypeProPublicKey)) {
+        Write-Host "Pro build metadata: release date $($env:WardTypeReleaseDateUtc), update repository '$($env:WardTypeUpdateRepository)'."
+    } else {
+        Write-Host 'Building the Free edition: no Pro public key was provided (pass -ProPublicKey to publish Pro).'
+    }
+
+    & $dotnet publish $appProject -c $Configuration -r $Runtime --self-contained $selfContainedFlag `
+        -p:Version=$appVersion `
+        -p:PublishSingleFile=true `
+        -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:DebugType=embedded `
+        -o $output --nologo @editionArgs
+    if ($LASTEXITCODE -ne 0) { throw "WardType publish ($Runtime) failed." }
+}
+finally {
+    foreach ($name in $previousEnv.Keys) {
+        Set-Item -Path "env:$name" -Value $previousEnv[$name]
+    }
+}
+
 
 $variant = if ($SelfContained) { "$Runtime-standalone" } else { $Runtime }
 $zipPath = Join-Path $output "WardType-$appVersion-$variant.zip"

@@ -2,6 +2,10 @@ name: Build Preview Package
 
 # Manually builds Windows and/or macOS preview packages from any branch without
 # creating a GitHub Release. Artifacts expire automatically (minimum 1 day).
+#
+# Previews are packaged with the same release settings as the official builds (Pro public key,
+# release date, update repository and purchase URL) so Pro features can be tested; see
+# preview-config below.
 on:
   workflow_dispatch:
     inputs:
@@ -46,6 +50,10 @@ on:
         required: false
         default: true
         type: boolean
+      release_date:
+        description: "Release date baked into the Pro verifier (yyyy-MM-dd); empty uses the newest git tag's date"
+        required: false
+        default: ""
       retention_days:
         description: "Artifact retention in days (GitHub minimum is 1 day)"
         required: false
@@ -60,10 +68,69 @@ permissions:
   contents: read
 
 jobs:
+  # Previews must behave like the official build: without the Pro public key and a release date the
+  # packaged app silently falls back to the Free edition, and without the update repository it cannot
+  # check for updates at all. Both are release environment settings, so this job runs in that
+  # environment (without recording a deployment) and hands the values to the packaging jobs.
+  preview-config:
+    name: Resolve preview build settings
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+      deployment: false
+    outputs:
+      release_date: ${{ steps.settings.outputs.release_date }}
+      update_repository: ${{ steps.settings.outputs.update_repository }}
+      pro_request_url: ${{ steps.settings.outputs.pro_request_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Read release settings and resolve the preview release date
+        id: settings
+        shell: bash
+        env:
+          INPUT_RELEASE_DATE: ${{ inputs.release_date }}
+          UPDATE_REPOSITORY: ${{ vars.WARDTYPE_UPDATE_REPOSITORY }}
+          PRO_REQUEST_URL: ${{ vars.WARDTYPE_PRO_REQUEST_URL }}
+        run: |
+          set -euo pipefail
+          release_date="${INPUT_RELEASE_DATE:-}"
+          if [[ -z "$release_date" ]]; then
+            tag="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+            if [[ -n "$tag" ]]; then
+              created="$(git for-each-ref --format='%(creatordate:unix)' "refs/tags/$tag")"
+              release_date="$(date -u -d "@$created" +%F)"
+            else
+              release_date="$(date -u +%F)"
+            fi
+          fi
+          if [[ ! "$release_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "release_date must look like 2026-12-02." >&2
+            exit 1
+          fi
+          echo "Preview settings: release_date=$release_date update_repository=${UPDATE_REPOSITORY:-<empty>} pro_request_url=${PRO_REQUEST_URL:-<empty>}"
+          {
+            echo "release_date=$release_date"
+            echo "update_repository=$UPDATE_REPOSITORY"
+            echo "pro_request_url=$PRO_REQUEST_URL"
+          } >> "$GITHUB_OUTPUT"
+
   preview-windows:
     name: Preview Windows (${{ inputs.windows_arch }} / ${{ inputs.windows_mode }})
     if: inputs.target == 'both' || inputs.target == 'windows'
+    needs: preview-config
     runs-on: windows-latest
+    environment:
+      name: release
+      deployment: false
+    env:
+      WardTypeUpdateRepository: ${{ needs.preview-config.outputs.update_repository }}
+      WardTypeReleaseDateUtc: ${{ needs.preview-config.outputs.release_date }}
+      WardTypeProRequestUrl: ${{ needs.preview-config.outputs.pro_request_url }}
+      WardTypeProPublicKey: ${{ secrets.WARDTYPE_PRO_PUBLIC_KEY }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -78,6 +145,11 @@ jobs:
       - name: Run unit & headless UI tests
         if: inputs.run_tests
         run: dotnet test WardType.sln --configuration Release --nologo
+
+      # Fails the run when the Pro public key or the release date did not reach the build, instead of
+      # quietly shipping a Free-only preview.
+      - name: Validate embedded Pro verification metadata
+        run: dotnet run --project src/WardType.Pro/Issuer --configuration Release -- validate-build
 
       - name: Build Windows preview packages
         shell: pwsh
@@ -136,7 +208,16 @@ jobs:
   preview-macos:
     name: Preview macOS (${{ inputs.macos_arch }})
     if: inputs.target == 'both' || inputs.target == 'macos'
+    needs: preview-config
     runs-on: macos-latest
+    environment:
+      name: release
+      deployment: false
+    env:
+      WardTypeUpdateRepository: ${{ needs.preview-config.outputs.update_repository }}
+      WardTypeReleaseDateUtc: ${{ needs.preview-config.outputs.release_date }}
+      WardTypeProRequestUrl: ${{ needs.preview-config.outputs.pro_request_url }}
+      WardTypeProPublicKey: ${{ secrets.WARDTYPE_PRO_PUBLIC_KEY }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -151,6 +232,9 @@ jobs:
       - name: Run cross-platform core & UI tests
         if: inputs.run_tests
         run: dotnet test WardType.sln --configuration Release --filter "FullyQualifiedName!~DualDevice_Sync_Merges" --nologo
+
+      - name: Validate embedded Pro verification metadata
+        run: dotnet run --project src/WardType.Pro/Issuer --configuration Release -- validate-build
 
       # macos-latest arrives with most of its disk already used by Xcode and preinstalled simulators,
       # and a self-contained publish plus the DMG staging copy needs a few hundred MB more. Without
