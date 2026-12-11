@@ -25,6 +25,14 @@ public sealed class I18nLanguagePackTests
     }
 
     [Fact]
+    public void Unknown_Keys_Return_The_Key_Without_Throwing()
+    {
+        // Get/Format must never throw for a key that is absent from both the active pack and the catalog.
+        Assert.Equal("i18n.test.missing", I18n.Get("i18n.test.missing"));
+        Assert.Equal("i18n.test.missing", I18n.Format("i18n.test.missing", "arg"));
+    }
+
+    [Fact]
     public void Auto_Mode_Detects_Common_System_Languages_And_Switches_Live()
     {
         try

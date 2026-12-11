@@ -65,6 +65,12 @@ public static class I18n
     private static readonly Dictionary<string, LocalePack> Packs = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, (string ZhCn, string EnUs, string ZhTw, string JaJp)> BuiltInCatalog = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Snapshot of the active pack's translations. It is replaced wholesale (never mutated) whenever the
+    /// active language or the loaded packs change, so <see cref="Get"/> can read it without taking the lock.
+    /// </summary>
+    private static Dictionary<string, string> _activeTranslations = new(StringComparer.Ordinal);
+
     private static string _configuredCode = AutoCode;
     private static string _activeCode = ZhCnCode;
     private static ResolvedLanguage _current = ResolvedLanguage.ZhCn;
@@ -82,6 +88,7 @@ public static class I18n
         RegisterBuiltInPacksLocked();
         _activeCode = DetectCodeFromCultureLocked(CultureInfo.CurrentUICulture);
         _current = MapCodeToFamily(_activeCode);
+        RefreshActiveTranslationsLocked();
     }
 
     /// <summary>
@@ -320,6 +327,8 @@ public static class I18n
             if (invalid.Count > 0 && previouslyActive != null &&
                 !valid.Any(pack => string.Equals(pack.Code, _activeCode, StringComparison.OrdinalIgnoreCase)))
                 Packs[_activeCode] = previouslyActive;
+
+            RefreshActiveTranslationsLocked();
         }
 
         if (invalid.Count == 0)
@@ -408,6 +417,7 @@ public static class I18n
         {
             Packs.Clear();
             RegisterBuiltInPacksLocked();
+            RefreshActiveTranslationsLocked();
         }
     }
 
@@ -447,6 +457,7 @@ public static class I18n
             _configuredCode = normalized;
             _activeCode = resolvedCode;
             _current = family;
+            RefreshActiveTranslationsLocked();
         }
 
         if (notify)
@@ -466,14 +477,11 @@ public static class I18n
     /// </summary>
     public static string Get(string key)
     {
-        lock (SyncRoot)
-        {
-            if (Packs.TryGetValue(_activeCode, out var activePack) &&
-                activePack.Translations.TryGetValue(key, out var text))
-                return text;
+        // Lock-free read of the immutable snapshot; the built-in catalog is only written in the static ctor.
+        if (_activeTranslations.TryGetValue(key, out var text))
+            return text;
 
-            return BuiltInCatalog.TryGetValue(key, out var entry) ? entry.EnUs : key;
-        }
+        return BuiltInCatalog.TryGetValue(key, out var entry) ? entry.EnUs : key;
     }
 
     /// <summary>
@@ -481,14 +489,38 @@ public static class I18n
     /// </summary>
     public static string Format(string key, params object?[] args)
     {
+        string template = Get(key);
+        if (TryFormat(template, args, out var formatted))
+            return formatted;
+
+        // A broken template (usually from an external pack) falls back to the built-in English one,
+        // which keeps the localized placeholders; an unknown key never throws and returns the template.
+        if (BuiltInCatalog.TryGetValue(key, out var entry) && TryFormat(entry.EnUs, args, out formatted))
+            return formatted;
+
+        return template;
+    }
+
+    private static bool TryFormat(string template, object?[] args, out string result)
+    {
         try
         {
-            return string.Format(CultureInfo.InvariantCulture, Get(key), args);
+            result = string.Format(CultureInfo.InvariantCulture, template, args);
+            return true;
         }
         catch (FormatException)
         {
-            return string.Format(CultureInfo.InvariantCulture, BuiltInCatalog[key].EnUs, args);
+            result = string.Empty;
+            return false;
         }
+    }
+
+    /// <summary>Rebuilds the lock-free translation snapshot; must be called under <see cref="SyncRoot"/>.</summary>
+    private static void RefreshActiveTranslationsLocked()
+    {
+        _activeTranslations = Packs.TryGetValue(_activeCode, out var pack)
+            ? new Dictionary<string, string>(pack.Translations, StringComparer.Ordinal)
+            : new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
     private static LocalePack Snapshot(LocalePack pack) => new()
