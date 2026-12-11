@@ -14,7 +14,7 @@ namespace WardType.App.Platform.Windows;
 /// - Paced character injection (prevents dropped characters in Qt/Java/Remote Desktop/game launchers).
 /// - Live user-interruption guard: aborts immediately if user presses Esc, holds modifiers, or clicks mouse mid-fill!
 /// </summary>
-public sealed class Win32AutoTypeInjector : IAutoTypeInjector
+public sealed class Win32AutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
 {
     private const uint INPUT_KEYBOARD = 1;
     private const uint KEYEVENTF_KEYUP = 0x0002;
@@ -49,58 +49,21 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
             throw new AutoTypeException(I18n.Get("windows.auto_type.elevated_target"));
         }
 
-        // 1. Wait up to 650ms for user to release hotkey modifiers (Ctrl+Alt+...) and Enter/Mouse
-        for (int i = 0; i < 32; i++)
-        {
-            token.ThrowIfCancellationRequested();
-            VerifyTargetActive(target, expectedControlFocus: nint.Zero);
-            if (!AreModifiersDown() && !IsKeyDown(VK_RETURN))
-                break;
-            await Task.Delay(20, token);
-        }
-
-        if (AreModifiersDown())
-            throw new AutoTypeException(I18n.Get("windows.auto_type.modifier_keys_ctrl_alt_shift_win_are_still"));
-
-        nint currentExpectedFocus = target.FocusHandle;
-        bool tabOccurred = false;
-
-        foreach (var step in steps)
-        {
-            token.ThrowIfCancellationRequested();
-            GuardUserInterruption(options.AbortOnUserInput);
-            nint liveFocus = VerifyTargetActive(target, tabOccurred ? nint.Zero : currentExpectedFocus);
-            if (tabOccurred && liveFocus != nint.Zero)
-            {
-                currentExpectedFocus = liveFocus;
-            }
-
-            switch (step)
-            {
-                case TextAutoTypeStep textStep:
-                    await TypeTextPacedAsync(target, currentExpectedFocus, textStep.Value, options, token);
-                    break;
-
-                case KeyAutoTypeStep keyStep:
-                    SendSpecialKey(target, currentExpectedFocus, keyStep.Key, options.AbortOnUserInput, token);
-                    if (keyStep.Key is SpecialKey.Tab or SpecialKey.ShiftTab)
-                    {
-                        tabOccurred = true;
-                        await WaitDelayWithGuardAsync(target, options.TabDelayMs, options.AbortOnUserInput, token);
-                        nint afterTabFocus = VerifyTargetActive(target, expectedControlFocus: nint.Zero);
-                        if (afterTabFocus != nint.Zero)
-                            currentExpectedFocus = afterTabFocus;
-                    }
-                    break;
-
-                case DelayAutoTypeStep delayStep:
-                    await WaitDelayWithGuardAsync(target, delayStep.Milliseconds, options.AbortOnUserInput, token);
-                    break;
-            }
-        }
+        // Step ordering, pacing and the interruption guard live in the shared runner.
+        await PacedAutoTypeRunner.RunAsync(target, steps, options, this, token);
     }
 
-    private static async Task TypeTextPacedAsync(
+    string IAutoTypeStepIo.ModifierStillDownMessage =>
+        I18n.Get("windows.auto_type.modifier_keys_ctrl_alt_shift_win_are_still");
+
+    bool IAutoTypeStepIo.AreHotkeyModifiersDown() => AreModifiersDown();
+
+    bool IAutoTypeStepIo.IsConfirmKeyDown() => IsKeyDown(VK_RETURN);
+
+    Task IAutoTypeStepIo.AfterHotkeyReleaseAsync(CapturedWindowTarget target, CancellationToken token) =>
+        Task.CompletedTask;
+
+    async Task IAutoTypeStepIo.TypeTextAsync(
         CapturedWindowTarget target,
         nint expectedFocus,
         string text,
@@ -150,7 +113,7 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
         }
     }
 
-    private static void SendSpecialKey(
+    void IAutoTypeStepIo.SendSpecialKey(
         CapturedWindowTarget target,
         nint expectedFocus,
         SpecialKey specialKey,
@@ -183,24 +146,7 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
             DispatchInputs(target, expectedFocus, sequence, abortOnUserInput, token, allowShiftDuringDispatch: specialKey == SpecialKey.ShiftTab);
     }
 
-    private static async Task WaitDelayWithGuardAsync(
-        CapturedWindowTarget target,
-        int totalDelayMs,
-        bool abortOnUserInput,
-        CancellationToken token)
-    {
-        int elapsed = 0;
-        while (elapsed < totalDelayMs)
-        {
-            int step = Math.Min(20, totalDelayMs - elapsed);
-            await Task.Delay(step, token);
-            GuardUserInterruption(abortOnUserInput);
-            VerifyTargetActive(target, expectedControlFocus: nint.Zero);
-            elapsed += step;
-        }
-    }
-
-    private static void DispatchInputs(
+    private void DispatchInputs(
         CapturedWindowTarget target,
         nint expectedFocus,
         INPUT[] inputs,
@@ -209,8 +155,8 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
         bool allowShiftDuringDispatch = false)
     {
         token.ThrowIfCancellationRequested();
-        GuardUserInterruption(abortOnUserInput, allowShiftDuringDispatch);
-        VerifyTargetActive(target, expectedFocus);
+        ((IAutoTypeStepIo)this).GuardUserInterruption(abortOnUserInput, allowShiftDuringDispatch);
+        ((IAutoTypeStepIo)this).VerifyTarget(target, expectedFocus);
 
         uint sent = SendInput((uint)inputs.Length, inputs, InputStructSize);
         if (sent != (uint)inputs.Length)
@@ -219,7 +165,7 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
         }
     }
 
-    private static nint VerifyTargetActive(CapturedWindowTarget target, nint expectedControlFocus)
+    nint IAutoTypeStepIo.VerifyTarget(CapturedWindowTarget target, nint expectedControlFocus)
     {
         if (!Win32WindowPlatform.IsSameWindowProcess(target.WindowHandle, target.ThreadId, target.ProcessId) ||
             GetForegroundWindow() != target.WindowHandle)
@@ -242,7 +188,7 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector
         return focus;
     }
 
-    private static void GuardUserInterruption(bool enabled, bool allowShift = false)
+    void IAutoTypeStepIo.GuardUserInterruption(bool enabled, bool allowShift = false)
     {
         if (!enabled) return;
 

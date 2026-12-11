@@ -14,13 +14,16 @@ namespace WardType.App.Platform.MacOS;
 ///   mouse click, or physical modifier key press.
 /// - Injects arbitrary Unicode characters via <c>CGEventKeyboardSetUnicodeString</c> with pacing.
 /// </summary>
-public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
+public sealed class MacOsAutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
 {
     private const ulong AnyModifierMask =
         MacOsInterop.kCGEventFlagMaskShift |
         MacOsInterop.kCGEventFlagMaskControl |
         MacOsInterop.kCGEventFlagMaskAlternate |
         MacOsInterop.kCGEventFlagMaskCommand;
+
+    /// <summary>Event source for the fill currently running; fills are serialized by the controller.</summary>
+    private nint _eventSource;
 
     public async Task ExecuteAsync(
         CapturedWindowTarget target,
@@ -41,67 +44,49 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
             throw new AutoTypeException(I18n.Get("permissions.macos_secure_event_input_active_e_g_system"));
         }
 
-        // 1. Wait up to 650ms for user to release hotkey modifiers and Return
-        for (int i = 0; i < 32; i++)
-        {
-            token.ThrowIfCancellationRequested();
-            VerifyFrontmostTarget(target);
-            if (!AreModifiersDown() && !IsConfirmKeyDown())
-                break;
-            await Task.Delay(20, token);
-        }
-
-        if (AreModifiersDown())
-        {
-            throw new AutoTypeException(I18n.Get("macos.modifier_keys_ctrl_option_shift_cmd_are_still"));
-        }
-
-        if (IsConfirmKeyDown())
-            throw new AutoTypeException(I18n.Get("auto_type.aborted_on_keyboard_input"));
-
-        nint eventSource = MacOsInterop.CGEventSourceCreate(MacOsInterop.kCGEventSourceStatePrivate);
+        // Step ordering, pacing and the interruption guard live in the shared runner.
+        _eventSource = MacOsInterop.CGEventSourceCreate(MacOsInterop.kCGEventSourceStatePrivate);
         try
         {
-            foreach (var step in steps)
-            {
-                token.ThrowIfCancellationRequested();
-                GuardUserInterruption(options.AbortOnUserInput);
-                VerifyFrontmostTarget(target);
-
-                switch (step)
-                {
-                    case TextAutoTypeStep textStep:
-                        await TypeTextPacedAsync(eventSource, target, textStep.Value, options, token);
-                        break;
-
-                    case KeyAutoTypeStep keyStep:
-                        SendSpecialKey(eventSource, target, keyStep.Key, options.AbortOnUserInput, token);
-                        if (keyStep.Key is SpecialKey.Tab or SpecialKey.ShiftTab)
-                        {
-                            await WaitDelayWithGuardAsync(target, options.TabDelayMs, options.AbortOnUserInput, token);
-                        }
-                        break;
-
-                    case DelayAutoTypeStep delayStep:
-                        await WaitDelayWithGuardAsync(target, delayStep.Milliseconds, options.AbortOnUserInput, token);
-                        break;
-                }
-            }
+            await PacedAutoTypeRunner.RunAsync(target, steps, options, this, token);
         }
         finally
         {
+            nint eventSource = _eventSource;
+            _eventSource = nint.Zero;
             if (eventSource != nint.Zero)
                 MacOsInterop.CFRelease(eventSource);
         }
     }
 
-    private static async Task TypeTextPacedAsync(
-        nint eventSource,
+    string IAutoTypeStepIo.ModifierStillDownMessage =>
+        I18n.Get("macos.modifier_keys_ctrl_option_shift_cmd_are_still");
+
+    bool IAutoTypeStepIo.AreHotkeyModifiersDown() => AreModifiersDown();
+
+    bool IAutoTypeStepIo.IsConfirmKeyDown() => IsConfirmKeyDown();
+
+    Task IAutoTypeStepIo.AfterHotkeyReleaseAsync(CapturedWindowTarget target, CancellationToken token)
+    {
+        if (IsConfirmKeyDown())
+            throw new AutoTypeException(I18n.Get("auto_type.aborted_on_keyboard_input"));
+        return Task.CompletedTask;
+    }
+
+    nint IAutoTypeStepIo.VerifyTarget(CapturedWindowTarget target, nint expectedControlFocus)
+    {
+        VerifyFrontmostTarget(target);
+        return nint.Zero;
+    }
+
+    async Task IAutoTypeStepIo.TypeTextAsync(
         CapturedWindowTarget target,
+        nint expectedControlFocus,
         string text,
         AutoTypeExecutionOptions options,
         CancellationToken token)
     {
+        nint eventSource = _eventSource;
         int interval = Math.Clamp(options.KeyPressIntervalMs, 0, 50);
         ushort[] singleBuf = new ushort[1];
         ushort[] pairBuf = new ushort[2];
@@ -111,7 +96,7 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
             for (int i = 0; i < text.Length; i++)
             {
                 token.ThrowIfCancellationRequested();
-                GuardUserInterruption(options.AbortOnUserInput);
+                ((IAutoTypeStepIo)this).GuardUserInterruption(options.AbortOnUserInput);
                 VerifyFrontmostTarget(target);
 
                 if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
@@ -164,15 +149,16 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
         }
     }
 
-    private static void SendSpecialKey(
-        nint eventSource,
+    void IAutoTypeStepIo.SendSpecialKey(
         CapturedWindowTarget target,
+        nint expectedControlFocus,
         SpecialKey specialKey,
         bool abortOnUserInput,
         CancellationToken token)
     {
+        nint eventSource = _eventSource;
         token.ThrowIfCancellationRequested();
-        GuardUserInterruption(abortOnUserInput, allowShift: specialKey == SpecialKey.ShiftTab);
+        ((IAutoTypeStepIo)this).GuardUserInterruption(abortOnUserInput, allowShift: specialKey == SpecialKey.ShiftTab);
         VerifyFrontmostTarget(target);
 
         (ushort keyCode, ulong flags) = specialKey switch
@@ -205,23 +191,6 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
         }
     }
 
-    private static async Task WaitDelayWithGuardAsync(
-        CapturedWindowTarget target,
-        int totalDelayMs,
-        bool abortOnUserInput,
-        CancellationToken token)
-    {
-        int elapsed = 0;
-        while (elapsed < totalDelayMs)
-        {
-            int step = Math.Min(20, totalDelayMs - elapsed);
-            await Task.Delay(step, token);
-            GuardUserInterruption(abortOnUserInput);
-            VerifyFrontmostTarget(target);
-            elapsed += step;
-        }
-    }
-
     private static void VerifyFrontmostTarget(CapturedWindowTarget target)
     {
         if (!MacOsWindowPlatform.IsCapturedWindowFrontmost(target))
@@ -230,7 +199,7 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
         }
     }
 
-    private static void GuardUserInterruption(bool enabled, bool allowShift = false)
+    void IAutoTypeStepIo.GuardUserInterruption(bool enabled, bool allowShift = false)
     {
         if (!enabled) return;
 
