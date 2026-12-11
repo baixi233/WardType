@@ -455,6 +455,12 @@ public static class I18n
         }
     }
 
+    /// <summary>All built-in catalog keys; used by tests to guard against misspelled call sites.</summary>
+    internal static IReadOnlyCollection<string> BuiltInKeys
+    {
+        get { lock (SyncRoot) return BuiltInCatalog.Keys.ToArray(); }
+    }
+
     /// <summary>
     /// Resolves a translation identifier in the active pack, then falls back to built-in English.
     /// </summary>
