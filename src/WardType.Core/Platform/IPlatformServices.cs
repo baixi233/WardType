@@ -17,6 +17,12 @@ public sealed record CapturedWindowTarget
     public required WindowContext Context { get; init; }
     public byte[]? AppIconPng { get; init; }
 
+    /// <summary>
+    /// Visible bounds of the captured window in screen coordinates (physical pixels on Windows,
+    /// points on macOS). Used to place the Quick Access panel on the same display as the target.
+    /// </summary>
+    public DesktopWindowBounds? Bounds { get; init; }
+
     public string DisplayTitle =>
         !string.IsNullOrWhiteSpace(Context.WindowTitle)
             ? Context.WindowTitle

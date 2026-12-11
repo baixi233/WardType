@@ -547,16 +547,43 @@ public sealed class QuickAccessWindow : Window
 
     private void PositionAboveTargetScreen()
     {
-        var screen = Screens.Primary;
-        if (screen != null)
+        var screens = Screens;
+        if (screens == null) return;
+
+        Screen? targetScreen = null;
+        if (_target.Bounds is { Width: > 0, Height: > 0 } bounds)
         {
-            var area = screen.WorkingArea;
-            double scaling = screen.Scaling > 0 ? screen.Scaling : 1.0;
-            int pxWidth = (int)(Width * scaling);
-            int x = area.X + Math.Max(0, (area.Width - pxWidth) / 2);
-            int y = area.Y + (int)(area.Height * 0.18);
-            Position = new PixelPoint(x, y);
+            targetScreen = screens.ScreenFromPoint(new PixelPoint(
+                (int)Math.Round(bounds.X + bounds.Width / 2),
+                (int)Math.Round(bounds.Y + bounds.Height / 2)));
         }
+
+        var screen = targetScreen ?? screens.Primary;
+        if (screen == null) return;
+        Position = ComputePanelPosition(_target.Bounds, screen.WorkingArea, screen.Scaling, Width);
+    }
+
+    /// <summary>
+    /// Places the panel on the captured window's display: horizontally centred over the target window
+    /// (clamped to the display's working area) and at the usual vertical offset. Without target bounds
+    /// the panel keeps the previous behaviour and is centred on the display.
+    /// </summary>
+    internal static PixelPoint ComputePanelPosition(DesktopWindowBounds? targetBounds, PixelRect workingArea, double scaling, double panelWidth)
+    {
+        double effectiveScaling = scaling > 0 ? scaling : 1.0;
+        int pxWidth = (int)(panelWidth * effectiveScaling);
+        int maxX = Math.Max(workingArea.X, workingArea.Right - pxWidth);
+
+        int x = workingArea.X + Math.Max(0, (workingArea.Width - pxWidth) / 2);
+        if (targetBounds is { Width: > 0 } bounds)
+        {
+            double centerX = bounds.X + bounds.Width / 2;
+            x = (int)Math.Round(centerX - pxWidth / 2.0);
+        }
+
+        x = Math.Clamp(x, workingArea.X, maxX);
+        int y = workingArea.Y + (int)(workingArea.Height * 0.18);
+        return new PixelPoint(x, y);
     }
 
     private void FocusAppropriateInput()

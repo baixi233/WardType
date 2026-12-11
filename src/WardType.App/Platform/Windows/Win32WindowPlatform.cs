@@ -60,6 +60,7 @@ public sealed class Win32WindowPlatform : IWindowPlatform
             FocusHandle = focusHwnd,
             ThreadId = threadId,
             ProcessId = pid,
+            Bounds = ReadVisibleBounds(rootWindow),
             Context = new WindowContext
             {
                 Platform = DesktopPlatform.Windows,

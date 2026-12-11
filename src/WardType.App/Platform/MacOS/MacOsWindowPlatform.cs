@@ -107,7 +107,7 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
         if (frontApp is not { } app || app.Pid <= 0 || app.Pid == Environment.ProcessId)
             return null;
 
-        var (windowNumber, cgTitle) = FindFrontmostWindowForPid(app.Pid);
+        var (windowNumber, cgTitle, windowBounds) = FindFrontmostWindowForPid(app.Pid);
         if (ignoredWindows != null && windowNumber != 0 && ignoredWindows.Contains(windowNumber))
             return null;
 
@@ -126,6 +126,7 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
             ThreadId = 0,
             ProcessId = (uint)app.Pid,
             AppIconPng = iconPng,
+            Bounds = windowBounds,
             Context = new WindowContext
             {
                 Platform = DesktopPlatform.MacOS,
@@ -304,7 +305,7 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
         if (target.WindowHandle == nint.Zero || !IsFrontmostProcess(target.ProcessId))
             return false;
 
-        var (windowNumber, _) = FindFrontmostWindowForPid((int)target.ProcessId);
+        var (windowNumber, _, _) = FindFrontmostWindowForPid((int)target.ProcessId);
         return windowNumber == target.WindowHandle && IsFrontmostProcess(target.ProcessId);
     }
 
@@ -452,36 +453,16 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
         }
     }
 
-    private static (nint WindowNumber, string Title) FindFrontmostWindowForPid(int targetPid)
+    private static (nint WindowNumber, string Title, DesktopWindowBounds? Bounds) FindFrontmostWindowForPid(int targetPid)
     {
-        nint list = MacOsInterop.CGWindowListCopyWindowInfo(
-            MacOsInterop.kCGWindowListOptionOnScreenOnly | MacOsInterop.kCGWindowListExcludeDesktopElements,
-            0);
-        if (list == nint.Zero) return (nint.Zero, string.Empty);
-
-        try
+        // Reuses the shared bounds-aware enumeration so the Quick Access panel can be placed on the
+        // display that hosts the captured window; windows are yielded front-to-back.
+        foreach (var window in EnumerateVisibleWindows(readTitles: true))
         {
-            nint count = MacOsInterop.CFArrayGetCount(list);
-            for (nint i = 0; i < count; i++)
-            {
-                nint dict = MacOsInterop.CFArrayGetValueAtIndex(list, i);
-                if (dict == nint.Zero) continue;
-
-                if (!MacOsInterop.TryReadCfInt(dict, "kCGWindowOwnerPID", out int pid) || pid != targetPid)
-                    continue;
-                if (!MacOsInterop.TryReadCfInt(dict, "kCGWindowLayer", out int layer) || layer != 0)
-                    continue;
-
-                MacOsInterop.TryReadCfInt(dict, "kCGWindowNumber", out int winId);
-                string title = MacOsInterop.ReadCfDictString(dict, "kCGWindowName");
-                return (winId, title);
-            }
-        }
-        finally
-        {
-            MacOsInterop.CFRelease(list);
+            if (window.Pid != targetPid) continue;
+            return (window.Id, window.Title, window.Bounds);
         }
 
-        return (nint.Zero, string.Empty);
+        return (nint.Zero, string.Empty, null);
     }
 }
