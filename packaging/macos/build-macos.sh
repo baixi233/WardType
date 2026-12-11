@@ -171,22 +171,50 @@ if [[ "${CREATE_ZIP}" == "true" ]]; then
 fi
 
 if [[ "${CREATE_DMG}" == "true" ]] && command -v hdiutil >/dev/null 2>&1; then
-  # Keep the staging folder and hdiutil's own scratch files inside the output directory: they stay on the
-  # same volume as the artifact, and the build no longer fails with "No space left on device" when the
-  # system temp volume is small (GitHub's macOS runners put /var/folders under a tight quota).
+  # hdiutil create -srcfolder sizes the temporary image itself and then fails with "No space left on
+  # device" on GitHub's runners even with 129Gi free, because the copy does not fit the image it made.
+  # Build it explicitly instead: a fixed-size read/write image, ditto into it, then convert to UDZO.
+  # The staging folder and hdiutil's own scratch files stay inside the output directory (same volume
+  # as the artifact) instead of the system temp volume.
   DMG_STAGE="${OUTPUT_DIR}/dmg-stage"
   DMG_TMP="${OUTPUT_DIR}/.dmg-tmp"
+  DMG_RAW="${DMG_TMP}/${ARTIFACT_BASE}-rw.dmg"
+  DMG_MOUNT="${DMG_TMP}/mount"
   DMG_PATH="${OUTPUT_DIR}/${ARTIFACT_BASE}.dmg"
+
   rm -rf "${DMG_STAGE}" "${DMG_TMP}"
   mkdir -p "${DMG_STAGE}" "${DMG_TMP}"
   cp -R "${APP_BUNDLE}" "${DMG_STAGE}/WardType.app"
-  ln -s /Applications "${DMG_STAGE}/Applications"
-  rm -f "${DMG_PATH}"
 
-  echo "==> DMG staging: $(du -sh "${DMG_STAGE}" | cut -f1), free on ${OUTPUT_DIR}: $(df -h "${OUTPUT_DIR}" | awk 'NR==2 {print $4}')"
-  if ! TMPDIR="${DMG_TMP}" hdiutil create -volname "WardType" -srcfolder "${DMG_STAGE}" -ov -format UDZO "${DMG_PATH}" >/dev/null; then
-    echo "==> hdiutil failed; free space report:" >&2
-    df -h "${OUTPUT_DIR}" "${DMG_TMP}" "${TMPDIR:-/tmp}" >&2 || true
+  staging_mb="$(du -sm "${DMG_STAGE}" | cut -f1)"
+  image_mb=$(( staging_mb + 40 ))
+  echo "==> DMG staging ${staging_mb}MB, read/write image ${image_mb}MB in ${DMG_TMP} (free: $(df -h "${OUTPUT_DIR}" | awk 'NR==2 {print $4}'))"
+
+  export TMPDIR="${DMG_TMP}"
+  if ! hdiutil create -size "${image_mb}m" -fs HFS+ -volname "WardType" -type UDIF "${DMG_RAW}" >/dev/null; then
+    echo "==> hdiutil create failed; space report:" >&2
+    df -h "${OUTPUT_DIR}" >&2 || true
+    exit 1
+  fi
+  if ! hdiutil attach "${DMG_RAW}" -nobrowse -quiet -mountpoint "${DMG_MOUNT}"; then
+    echo "==> hdiutil attach failed; space report:" >&2
+    df -h "${OUTPUT_DIR}" >&2 || true
+    exit 1
+  fi
+  if ! ditto "${DMG_STAGE}/WardType.app" "${DMG_MOUNT}/WardType.app"; then
+    echo "==> ditto into the image failed (image too small?); space report:" >&2
+    df -h "${DMG_MOUNT}" >&2 || true
+    hdiutil detach "${DMG_MOUNT}" -quiet || true
+    exit 1
+  fi
+  ln -s /Applications "${DMG_MOUNT}/Applications"
+  sync
+  hdiutil detach "${DMG_MOUNT}" -quiet >/dev/null
+
+  rm -f "${DMG_PATH}"
+  if ! hdiutil convert "${DMG_RAW}" -format UDZO -o "${DMG_PATH}" >/dev/null; then
+    echo "==> hdiutil convert failed; space report:" >&2
+    df -h "${OUTPUT_DIR}" >&2 || true
     exit 1
   fi
 
