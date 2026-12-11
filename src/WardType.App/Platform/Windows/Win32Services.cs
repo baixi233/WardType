@@ -232,7 +232,7 @@ try {
         psi.Environment["PSModulePath"] = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\Modules");
 
         using var proc = Process.Start(psi)
-            ?? throw new CoreException("无法启动 Windows 数字签名校验进程。");
+            ?? throw new CoreException(I18n.Get("windows.could_not_start_signature_check_process"));
 
         var sw = Stopwatch.StartNew();
         while (!proc.WaitForExit(150))
@@ -242,7 +242,7 @@ try {
 
             try { proc.Kill(entireProcessTree: true); } catch { }
             token.ThrowIfCancellationRequested();
-            throw new CoreException("验证 Bitwarden 数字签名超时，核心未安装。");
+            throw new CoreException(I18n.Get("windows.signature_check_timed_out_core_not_installed"));
         }
 
         token.ThrowIfCancellationRequested();
