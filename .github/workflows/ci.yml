@@ -30,6 +30,8 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+          cache: true
+          cache-dependency-path: '**/*.csproj'
 
       - name: Restore dependencies
         run: dotnet restore WardType.sln
@@ -66,6 +68,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           dotnet-version: '10.0.x'
+          cache: true
+          cache-dependency-path: '**/*.csproj'
       - name: Read public build settings
         id: sources
         shell: bash
@@ -131,6 +135,8 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+          cache: true
+          cache-dependency-path: '**/*.csproj'
 
       - name: Publish Portable & Standalone Packages (win-x64 & win-arm64) + Checksums
         env:
@@ -194,6 +200,8 @@ jobs:
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+          cache: true
+          cache-dependency-path: '**/*.csproj'
 
       - name: Build macOS .app Bundles and DMGs (osx-arm64 & osx-x64)
         env:
