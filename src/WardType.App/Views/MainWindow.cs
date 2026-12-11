@@ -495,9 +495,9 @@ public sealed partial class MainWindow : Window
         _controller.UpdateCheckChanged += RefreshAboutPage;
         I18n.LanguageChanged += OnLanguageChanged;
 
+        // Only runs while a TOTP code is actually on screen (see SyncTotpTimer).
         _totpTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _totpTimer.Tick += (_, _) => UpdateLiveTotpDisplay();
-        _totpTimer.Start();
 
         AddHandler(KeyDownEvent, OnWindowPreviewKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
@@ -536,6 +536,7 @@ public sealed partial class MainWindow : Window
             {
                 e.Cancel = true;
                 Hide();
+                SyncTotpTimer();
             }
         };
         Closed += (_, _) => DetachAfterClose();
@@ -608,6 +609,7 @@ public sealed partial class MainWindow : Window
     {
         _quickAccess?.CloseActivePanel();
         Show();
+        SyncTotpTimer();
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
         Activate();

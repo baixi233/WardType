@@ -800,6 +800,7 @@ public sealed partial class MainWindow
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             Content = inspectorStack
         });
+        SyncTotpTimer();
     }
 
     private void WireDirectInspectorDragToDetect(Button dragBtn, string accountId, string entryId)

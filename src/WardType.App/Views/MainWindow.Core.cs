@@ -73,6 +73,20 @@ public sealed partial class MainWindow
         return grid;
     }
 
+    /// <summary>
+    /// Runs the 1s TOTP ticker only while a live code is visible; previously it ticked for the whole
+    /// session and returned early on every tick.
+    /// </summary>
+    private void SyncTotpTimer()
+    {
+        bool needed = IsVisible &&
+                      _liveTotpCodeText != null &&
+                      !string.IsNullOrWhiteSpace(_inspectedDetails?.Totp);
+        if (needed == _totpTimer.IsEnabled) return;
+        if (needed) _totpTimer.Start();
+        else _totpTimer.Stop();
+    }
+
     private void UpdateLiveTotpDisplay()
     {
         if (_inspectedDetails == null || string.IsNullOrWhiteSpace(_inspectedDetails.Totp)) return;
