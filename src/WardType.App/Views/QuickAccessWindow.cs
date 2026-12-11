@@ -342,12 +342,12 @@ public sealed class QuickAccessWindow : Window
         _searchBox.FontSize = 14;
         _searchBox.CornerRadius = new CornerRadius(10);
 
-        _candidatesList = new ListBox
+        _candidatesList = UiControls.Accessible(new ListBox
         {
             Height = 232,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0)
-        };
+        }, I18n.Get("a11y.matching_logins"));
         _candidatesList.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<RankedCandidate>(BuildCandidateRow);
 
         _emptyResultsText = new TextBlock

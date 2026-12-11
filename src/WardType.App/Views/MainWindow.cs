@@ -238,17 +238,23 @@ public sealed partial class MainWindow : Window
         _filterAllBtn = CreateFilterRadio(I18n.Get("vault.all"), isChecked: true);
         _filterFavBtn = CreateFilterRadio(I18n.Get("vault.favorites"), isChecked: false);
         _filterRulesBtn = CreateFilterRadio(I18n.Get("vault.with_rules"), isChecked: false);
-        _accountFilterCombo = new ComboBox { Height = 28, MinWidth = 108, FontSize = 12, IsVisible = false };
+        _accountFilterCombo = UiControls.Accessible(
+            new ComboBox { Height = 28, MinWidth = 108, FontSize = 12, IsVisible = false },
+            I18n.Get("vault.account_filter"));
         _accountFilterCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(AccountFilterItem.Label));
-        _folderFilterCombo = new ComboBox { Height = 28, MinWidth = 105, FontSize = 12 };
+        _folderFilterCombo = UiControls.Accessible(
+            new ComboBox { Height = 28, MinWidth = 105, FontSize = 12 },
+            I18n.Get("vault.folder"));
         _folderFilterCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(FolderFilterItem.Label));
         _newEntryBtn = UiControls.ActionButton(I18n.Get("vault.new"), UiIcons.Plus, primary: true, padding: new Thickness(12, 6));
         _syncVaultBtn = UiControls.ActionButton(I18n.Get("vault.sync"), UiIcons.Refresh, padding: new Thickness(12, 6));
-        _entriesListBox = new ListBox
-        {
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0)
-        };
+        _entriesListBox = UiControls.Accessible(
+            new ListBox
+            {
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0)
+            },
+            I18n.Get("vault.logins"));
         _listEmptyHint = new TextBlock
         {
             HorizontalAlignment = HorizontalAlignment.Center,

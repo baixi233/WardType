@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -138,6 +139,98 @@ public sealed class UiHeadlessRenderTests
             {
                 button.PropertyChanged -= OnPropertyChanged;
             }
+        }
+    }
+
+    [AvaloniaFact]
+    public void Vault_And_Settings_Controls_Expose_Accessible_Names()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-a11y-");
+        try
+        {
+            using var controller = new AppController(CreateRuleTestPlatform(new TestRuleWindowPlatform()), new InMemoryVault(), new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            var main = new MainWindow(controller);
+            try
+            {
+                main.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                var search = Assert.Single(main.GetVisualDescendants().OfType<TextBox>(), box =>
+                    box.Watermark == I18n.Get("vault.search_name_username_or_domain"));
+                Assert.Equal(I18n.Get("vault.search_name_username_or_domain"), AutomationProperties.GetName(search));
+
+                var entries = Assert.Single(main.GetVisualDescendants().OfType<ListBox>(), list => list.IsEffectivelyVisible);
+                Assert.Equal(I18n.Get("vault.logins"), AutomationProperties.GetName(entries));
+
+                // The Settings page is built on demand, so this also covers the lazy page path.
+                main.SwitchPage(3);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Contains(main.GetVisualDescendants().OfType<ComboBox>(),
+                    combo => AutomationProperties.GetName(combo) == I18n.Get("a11y.interface_language"));
+            }
+            finally
+            {
+                // Close() is vetoed while the window can still fall back to the tray; RequestRealExit detaches
+                // the controller and I18n handlers so a later test is not woken by a language change.
+                main.RequestRealExit();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [AvaloniaFact]
+    public void Login_And_Entry_Editors_Name_Their_Fields()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-a11y-dialog-");
+        try
+        {
+            using var controller = new AppController(CreateRuleTestPlatform(new TestRuleWindowPlatform()), new InMemoryVault(), new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+
+            var login = new AccountLoginDialog(controller);
+            try
+            {
+                login.Show();
+                Dispatcher.UIThread.RunJobs();
+                string[] names = login.GetVisualDescendants().OfType<TextBox>()
+                    .Select(AutomationProperties.GetName)
+                    .Where(name => name != null)
+                    .Select(name => name!)
+                    .ToArray();
+                Assert.Contains(I18n.Get("a11y.server_url"), names);
+                Assert.Contains(I18n.Get("a11y.email"), names);
+            }
+            finally
+            {
+                login.Close();
+            }
+
+            var editor = new EntryEditorDialog(controller, existing: null);
+            try
+            {
+                editor.Show();
+                Dispatcher.UIThread.RunJobs();
+                string[] names = editor.GetVisualDescendants().OfType<TextBox>()
+                    .Select(AutomationProperties.GetName)
+                    .Where(name => name != null)
+                    .Select(name => name!)
+                    .ToArray();
+                Assert.Contains(I18n.Get("a11y.entry_name"), names);
+                Assert.Contains(I18n.Get("a11y.entry_username"), names);
+                Assert.Contains(I18n.Get("a11y.entry_notes"), names);
+            }
+            finally
+            {
+                editor.Close();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
         }
     }
 

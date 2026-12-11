@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Input;
@@ -443,6 +444,16 @@ public static class UiControls
     };
 
     /// <summary>
+    /// Gives a control an accessible name. Screen readers otherwise announce a TextBox, ComboBox or ListBox
+    /// only by type, which leaves a password manager's fields unnamed.
+    /// </summary>
+    public static T Accessible<T>(T control, string name) where T : Control
+    {
+        Avalonia.Automation.AutomationProperties.SetName(control, name);
+        return control;
+    }
+
+    /// <summary>
     /// Semi.Avalonia native search input featuring <c>clearButton</c> and leading search icon.
     /// </summary>
     public static TextBox SearchBox(string watermark, double height = 36)
@@ -460,7 +471,7 @@ public static class UiControls
             }
         };
         box.Classes.Add("clearButton");
-        return box;
+        return Accessible(box, watermark);
     }
 
     [DllImport("imm32.dll", SetLastError = true)]
@@ -536,6 +547,7 @@ public static class UiControls
             VerticalContentAlignment = VerticalAlignment.Center
         };
         box.Classes.Add("revealPasswordButton");
+        Accessible(box, watermark);
         return DisableImeAndBlockNonAscii(box, alphanumericOnly);
     }
 

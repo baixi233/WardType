@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -738,22 +739,22 @@ public sealed class AppController : IDisposable
         var asmVer = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0";
         var sb = new StringBuilder();
         sb.AppendLine("=== WardType Redacted Diagnostics ===");
-        sb.AppendLine($"AppVersion: {asmVer}");
-        sb.AppendLine($"OS: {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})");
-        sb.AppendLine($"Runtime: {RuntimeInformation.FrameworkDescription}");
-        sb.AppendLine($"Elevated: {StartupAndElevationService.IsRunningAsAdministrator}");
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"AppVersion: {asmVer}"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"OS: {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Runtime: {RuntimeInformation.FrameworkDescription}"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Elevated: {StartupAndElevationService.IsRunningAsAdministrator}"));
         if (OperatingSystem.IsMacOS())
-            sb.AppendLine($"MacAccessibilityTrusted: {MacOsWindowPlatform.IsAccessibilityTrusted()}");
-        sb.AppendLine($"AutoStart: {StartupAndElevationService.IsAutoStartEnabled()}");
-        sb.AppendLine($"Language: config={Preferences.Language}, active={I18n.ActiveCode}");
-        sb.AppendLine($"ThemeMode: {Preferences.ThemeMode} (isDark={UiPalette.IsDarkMode})");
-        sb.AppendLine($"CliConfigured: {!string.IsNullOrEmpty(_cliPath)}, Version={_coreVersion?.ToString() ?? "N/A"}");
-        sb.AppendLine($"Accounts: total={_accounts.Count}, signedIn={SignedInAccountCount}, unlocked={UnlockedAccountCount}, entries={Entries.Count}, folders={Folders.Count}");
-        sb.AppendLine($"CustomMirrorConfigured: {!string.IsNullOrEmpty(Preferences.GitHubMirror)}");
-        sb.AppendLine($"AutoLockMinutes: {Preferences.AutoLockMinutes}, AutoSyncMinutes: {Preferences.AutoSyncMinutes}, ClipboardClearSeconds: {Preferences.ClipboardClearSeconds}");
-        sb.AppendLine($"TabDelayMs: {Preferences.Delay}, CharIntervalMs: {Preferences.KeyPressIntervalMs}, DefaultFillMode: {Preferences.EffectiveDefaultFillPreset}, CopyTotpAfterFill: {Preferences.CopyTotpAfterAutofill}");
-        sb.AppendLine($"Hotkey: {Preferences.HotkeyLabel} (registered={_hotkeyAvailable})");
-        sb.AppendLine($"QuickUnlock: pin={QuickUnlock.HasPinConfigured} (accounts={QuickUnlock.EnrolledAccountCount}), savedCreds={_accounts.Count(a => a.SavedCredentials.HasSavedCredentials)}");
+            sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"MacAccessibilityTrusted: {MacOsWindowPlatform.IsAccessibilityTrusted()}"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"AutoStart: {StartupAndElevationService.IsAutoStartEnabled()}"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Language: config={Preferences.Language}, active={I18n.ActiveCode}"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"ThemeMode: {Preferences.ThemeMode} (isDark={UiPalette.IsDarkMode})"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"CliConfigured: {!string.IsNullOrEmpty(_cliPath)}, Version={_coreVersion?.ToString() ?? "N/A"}"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Accounts: total={_accounts.Count}, signedIn={SignedInAccountCount}, unlocked={UnlockedAccountCount}, entries={Entries.Count}, folders={Folders.Count}"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"CustomMirrorConfigured: {!string.IsNullOrEmpty(Preferences.GitHubMirror)}"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"AutoLockMinutes: {Preferences.AutoLockMinutes}, AutoSyncMinutes: {Preferences.AutoSyncMinutes}, ClipboardClearSeconds: {Preferences.ClipboardClearSeconds}"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"TabDelayMs: {Preferences.Delay}, CharIntervalMs: {Preferences.KeyPressIntervalMs}, DefaultFillMode: {Preferences.EffectiveDefaultFillPreset}, CopyTotpAfterFill: {Preferences.CopyTotpAfterAutofill}"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Hotkey: {Preferences.HotkeyLabel} (registered={_hotkeyAvailable})"));
+        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"QuickUnlock: pin={QuickUnlock.HasPinConfigured} (accounts={QuickUnlock.EnrolledAccountCount}), savedCreds={_accounts.Count(a => a.SavedCredentials.HasSavedCredentials)}"));
 
         string logTail = DiagnosticsLog.Default.Tail();
         if (logTail.Length > 0)

@@ -101,15 +101,17 @@ public sealed class EntryEditorDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = UiPalette.CanvasBg;
 
-        _nameBox = new TextBox
+        _nameBox = UiControls.Accessible(new TextBox
         {
             Text = _workingCopy.Name,
             Watermark = I18n.Get("entry.e_g_wechat_steam_finance_erp"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        };
+        }, I18n.Get("a11y.entry_name"));
         _nameBox.Classes.Add("clearButton");
-        _folderCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 };
+        _folderCombo = UiControls.Accessible(
+            new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 },
+            I18n.Get("vault.folder"));
         _folderCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(FolderChoice.Label));
 
         if (existing == null && unlockedAccounts.Count > 1)
@@ -138,13 +140,13 @@ public sealed class EntryEditorDialog : Window
         PopulateFolderCombo(_workingCopy.FolderId);
 
         _favoriteCheck = new CheckBox { Content = I18n.Get("entry.favorite_prioritize_in_lists"), IsChecked = _workingCopy.Favorite };
-        _usernameBox = new TextBox
+        _usernameBox = UiControls.Accessible(new TextBox
         {
             Text = _workingCopy.Username,
             Watermark = I18n.Get("entry.username_email_phone"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        };
+        }, I18n.Get("a11y.entry_username"));
         _usernameBox.Classes.Add("clearButton");
 
         _passwordBox = UiControls.PasswordBox(
@@ -282,7 +284,7 @@ public sealed class EntryEditorDialog : Window
         addWebGrid.Children.Add(_newWebsiteBox);
         addWebGrid.Children.Add(addWebBtn);
 
-        _notesBox = new TextBox
+        _notesBox = UiControls.Accessible(new TextBox
         {
             Text = _workingCopy.Notes,
             Watermark = I18n.Get("entry.encrypted_notes_synced_with_bitwarden"),
@@ -290,7 +292,7 @@ public sealed class EntryEditorDialog : Window
             Height = 82,
             TextWrapping = TextWrapping.Wrap,
             CornerRadius = new CornerRadius(8)
-        };
+        }, I18n.Get("a11y.entry_notes"));
         _notesBox.Classes.Add("TextArea");
 
         _customFieldsListPanel = new StackPanel { Spacing = 6 };

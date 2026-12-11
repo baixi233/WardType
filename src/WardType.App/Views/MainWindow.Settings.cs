@@ -45,12 +45,12 @@ public sealed partial class MainWindow
     private void PopulateSettingsPage(ScrollViewer viewer)
     {
         // 0. Interface Language & Single-Language Pack Card
-        _languageCombo = new ComboBox
+        _languageCombo = UiControls.Accessible(new ComboBox
         {
             MinWidth = 180,
             Height = 36,
             HorizontalAlignment = HorizontalAlignment.Stretch
-        };
+        }, I18n.Get("a11y.interface_language"));
         _languageCombo.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LanguageOption>((opt, _) =>
             new TextBlock
             {
@@ -115,7 +115,9 @@ public sealed partial class MainWindow
             }
         };
 
-        _themeCombo = new ComboBox { Height = 36, HorizontalAlignment = HorizontalAlignment.Stretch };
+        _themeCombo = UiControls.Accessible(
+            new ComboBox { Height = 36, HorizontalAlignment = HorizontalAlignment.Stretch },
+            I18n.Get("a11y.interface_theme"));
         _themeCombo.Items.Add(I18n.Get("security.follow_system_theme"));
         _themeCombo.Items.Add(I18n.Get("security.light_mode"));
         _themeCombo.Items.Add(I18n.Get("security.dark_mode"));
@@ -134,10 +136,10 @@ public sealed partial class MainWindow
             ShowTransientFooterNotice(I18n.Format("settings.applied_theme_switched_to", label));
         };
 
-        _autoStartCheck = new ToggleSwitch
+        _autoStartCheck = UiControls.Accessible(new ToggleSwitch
         {
             IsVisible = StartupAndElevationService.IsSupported
-        };
+        }, I18n.Get("a11y.start_with_system"));
         _autoStartCheck.IsCheckedChanged += (_, _) =>
         {
             if (!_autoStartCheck.IsVisible || _suppressThemeSelectionEvent) return;
@@ -346,7 +348,9 @@ public sealed partial class MainWindow
             ShowTransientFooterNotice(I18n.Format("settings.applied_auto_lock_policy_set", label));
         };
 
-        _autoSyncCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 };
+        _autoSyncCombo = UiControls.Accessible(
+            new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 },
+            I18n.Get("a11y.background_auto_sync"));
         _autoSyncCombo.Items.Add(I18n.Get("security.off_manual_sync_only"));
         _autoSyncCombo.Items.Add(I18n.Get("security.every_15_minutes"));
         _autoSyncCombo.Items.Add(I18n.Get("security.every_30_minutes"));
@@ -368,7 +372,9 @@ public sealed partial class MainWindow
             ShowTransientFooterNotice(I18n.Format("settings.applied_background_auto_sync_set", label));
         };
 
-        _clipboardTtlInput = new NumericUpDown { Minimum = 5, Maximum = 300, Increment = 5, HorizontalAlignment = HorizontalAlignment.Stretch, FormatString = "0" };
+        _clipboardTtlInput = UiControls.Accessible(
+            new NumericUpDown { Minimum = 5, Maximum = 300, Increment = 5, HorizontalAlignment = HorizontalAlignment.Stretch, FormatString = "0" },
+            I18n.Get("a11y.clipboard_clear_after_seconds"));
         _clipboardTtlInput.ValueChanged += (_, e) =>
         {
             if (_suppressThemeSelectionEvent || !e.NewValue.HasValue) return;
@@ -473,7 +479,9 @@ public sealed partial class MainWindow
             lockGrid);
 
         // 3. Auto-Type & Server Card
-        _tabDelayInput = new NumericUpDown { Minimum = 50, Maximum = 3000, Increment = 20, Width = 150, HorizontalAlignment = HorizontalAlignment.Left, FormatString = "0" };
+        _tabDelayInput = UiControls.Accessible(
+            new NumericUpDown { Minimum = 50, Maximum = 3000, Increment = 20, Width = 150, HorizontalAlignment = HorizontalAlignment.Left, FormatString = "0" },
+            I18n.Get("a11y.tab_delay"));
         _tabDelayInput.ValueChanged += (_, e) =>
         {
             if (_suppressThemeSelectionEvent || !e.NewValue.HasValue) return;
@@ -493,7 +501,9 @@ public sealed partial class MainWindow
             }
         };
 
-        _charIntervalInput = new NumericUpDown { Minimum = 0, Maximum = 50, Increment = 1, Width = 150, HorizontalAlignment = HorizontalAlignment.Left, FormatString = "0" };
+        _charIntervalInput = UiControls.Accessible(
+            new NumericUpDown { Minimum = 0, Maximum = 50, Increment = 1, Width = 150, HorizontalAlignment = HorizontalAlignment.Left, FormatString = "0" },
+            I18n.Get("a11y.key_interval"));
         _charIntervalInput.ValueChanged += (_, e) =>
         {
             if (_suppressThemeSelectionEvent || !e.NewValue.HasValue) return;
@@ -513,15 +523,15 @@ public sealed partial class MainWindow
             }
         };
 
-        _defaultSequenceBox = new TextBox
+        _defaultSequenceBox = UiControls.Accessible(new TextBox
         {
             Watermark = AutoTypeSequence.DefaultSequence,
             FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        };
+        }, I18n.Get("a11y.default_fill_sequence"));
         _defaultSequenceBox.Classes.Add("clearButton");
-        _hideQuickAccessOnBlurCheck = new ToggleSwitch();
+        _hideQuickAccessOnBlurCheck = UiControls.Accessible(new ToggleSwitch(), I18n.Get("a11y.hide_panel_on_blur"));
         _hideQuickAccessOnBlurCheck.IsCheckedChanged += (_, _) =>
         {
             if (_suppressThemeSelectionEvent) return;
@@ -552,7 +562,7 @@ public sealed partial class MainWindow
                     isError: true);
             }
         };
-        _copyTotpAfterFillCheck = new ToggleSwitch();
+        _copyTotpAfterFillCheck = UiControls.Accessible(new ToggleSwitch(), I18n.Get("a11y.copy_totp_after_fill"));
         _copyTotpAfterFillCheck.IsCheckedChanged += (_, _) =>
         {
             if (_suppressThemeSelectionEvent) return;
@@ -563,12 +573,12 @@ public sealed partial class MainWindow
                 ? I18n.Get("settings.auto_type.copy_totp_enabled")
                 : I18n.Get("settings.disabled_do_not_copy_2fa_totp_code_after"));
         };
-        _mirrorUrlBox = new TextBox
+        _mirrorUrlBox = UiControls.Accessible(new TextBox
         {
             Watermark = I18n.Get("cli.e_g_https_proxy_example_com_leave_blank"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        };
+        }, I18n.Get("a11y.github_mirror"));
         _mirrorUrlBox.Classes.Add("clearButton");
 
         var elevateSelfBtn = UiControls.ActionButton(

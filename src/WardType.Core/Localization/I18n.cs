@@ -630,6 +630,28 @@ public static class I18n
             "Mouse click detected; autofill aborted safely.", "マウスクリックを検出したため、自動入力を安全に中止しました。");
 
         // Vault Master-Detail
+        Seed("a11y.interface_language", "界面语言", "Interface language", "表示言語", "介面語言");
+        Seed("a11y.interface_theme", "界面主题", "Interface theme", "表示テーマ", "介面主題");
+        Seed("a11y.start_with_system", "开机自动启动", "Start with the system", "システム起動時に開始", "開機時自動啟動");
+        Seed("a11y.background_auto_sync", "后台自动同步", "Background auto sync", "バックグラウンド自動同期", "背景自動同步");
+        Seed("a11y.clipboard_clear_after_seconds", "剪贴板自动清空秒数", "Clipboard clear delay in seconds", "クリップボード消去までの秒数", "剪貼簿自動清除秒數");
+        Seed("a11y.tab_delay", "面板切换间隔", "Field switch delay", "パネル切り替え間隔", "面板切換間隔");
+        Seed("a11y.key_interval", "按键输入间隔", "Key input interval", "キー入力間隔", "按鍵輸入間隔");
+        Seed("a11y.default_fill_sequence", "默认填充序列", "Default fill sequence", "既定の入力シーケンス", "預設填入序列");
+        Seed("a11y.github_mirror", "GitHub 加速前缀", "GitHub mirror prefix", "GitHub ミラー接頭辞", "GitHub 加速前綴");
+        Seed("a11y.hide_panel_on_blur", "失焦时隐藏面板", "Hide the panel on blur", "フォーカスを外すとパネルを隠す", "失焦時隱藏面板");
+        Seed("a11y.copy_totp_after_fill", "填充后复制验证码", "Copy the code after filling", "入力後にコードをコピー", "填入後複製驗證碼");
+        Seed("a11y.private_cli_pipe", "私有 CLI 管道", "Private CLI pipe", "プライベート CLI パイプ", "私有 CLI 管道");
+        Seed("a11y.server_url", "服务器地址", "Server URL", "サーバー URL", "伺服器位址");
+        Seed("a11y.email", "账号邮箱", "Account email", "アカウントのメール", "帳號電子郵件");
+        Seed("a11y.master_password", "主密码", "Master password", "マスターパスワード", "主密碼");
+        Seed("a11y.entry_name", "条目名称", "Entry name", "項目名", "項目名稱");
+        Seed("a11y.entry_username", "用户名", "Username", "ユーザー名", "使用者名稱");
+        Seed("a11y.entry_password", "密码", "Password", "パスワード", "密碼");
+        Seed("a11y.entry_uri", "登录网址", "Login URL", "ログイン URL", "登入網址");
+        Seed("a11y.entry_notes", "备注", "Notes", "メモ", "備註");
+        Seed("a11y.matching_logins", "匹配的登录条目", "Matching logins", "一致するログイン項目", "符合的登入項目");
+        Seed("vault.account_filter", "账号筛选", "Account Filter", "アカウント絞り込み", "帳號篩選");
         Seed("vault.logins", "登录条目", "Logins", "ログイン項目");
         Seed("vault.search_name_username_or_domain", "搜索名称、用户名或域名…", "Search name, username, or domain…", "名前、ユーザー名、ドメインを検索…");
         Seed("vault.new", "新建", "New", "新規");

@@ -114,13 +114,13 @@ public sealed class AccountLoginDialog : Window
         };
         Grid.SetColumn((Control)identityGrid.Children[1], 2);
 
-        _serverBox = new TextBox
+        _serverBox = UiControls.Accessible(new TextBox
         {
             Text = saved?.Server ?? existingSession?.Server ?? "https://vault.bitwarden.com",
             Watermark = "https://vault.bitwarden.com",
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        };
+        }, I18n.Get("a11y.server_url"));
         _serverBox.Classes.Add("clearButton");
 
         var usBtn = UiControls.ActionButton(I18n.Get("accounts.official_us"), padding: new Thickness(10, 4));
@@ -182,13 +182,13 @@ public sealed class AccountLoginDialog : Window
             }
         };
 
-        _emailBox = new TextBox
+        _emailBox = UiControls.Accessible(new TextBox
         {
             Text = saved?.Email ?? string.Empty,
             Watermark = "name@example.com",
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        };
+        }, I18n.Get("a11y.email"));
         _totpCodeBox = UiControls.DisableImeAndBlockNonAscii(new TextBox
         {
             Watermark = I18n.Get("accounts.optional_6_digit_totp_code_if_2fa_enabled"),
