@@ -35,11 +35,9 @@ public sealed class PlatformServices : IDisposable
                 HotkeyService = winHook,
                 SessionMonitor = winHook,
                 SignatureVerifier = new Win32AuthenticodeVerifier(),
-                BindMainWindowHandle = hwnd =>
-                {
-                    winHook.AttachToWindow(hwnd);
-                    winHook.Start();
-                }
+                // Hotkeys and session/power notifications live on the service's own hidden host
+                // window, so this only makes sure it exists; a main window handle is not needed.
+                BindMainWindowHandle = _ => winHook.Start()
             };
         }
 

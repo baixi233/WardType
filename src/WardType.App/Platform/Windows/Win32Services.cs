@@ -9,9 +9,11 @@ using WardType.Core.Platform;
 namespace WardType.App.Platform.Windows;
 
 /// <summary>
-/// Hosts a lightweight Win32 window subclass on the Avalonia main window HWND to receive:
+/// Owns a dedicated hidden top-level host window that receives:
 /// - WM_HOTKEY (global shortcut trigger, live re-registration with automatic rollback on conflict)
 /// - WM_WTSSESSION_CHANGE &amp; WM_POWERBROADCAST (auto-lock vault on Windows lock screen, user switch, or sleep)
+/// The window is never shown, keeps no taskbar entry and never activates, so hotkeys and session
+/// locking no longer depend on the visible main window existing (or being subclassed).
 /// </summary>
 public sealed class Win32HotkeyAndSessionService : IGlobalHotkeyPlatform, ISessionLockMonitor
 {
@@ -22,6 +24,10 @@ public sealed class Win32HotkeyAndSessionService : IGlobalHotkeyPlatform, ISessi
     private const uint WM_HOTKEY = 0x0312;
     private const uint WM_WTSSESSION_CHANGE = 0x02B1;
     private const uint WM_POWERBROADCAST = 0x0218;
+
+    private const uint WS_POPUP = 0x80000000;
+    private const uint WS_EX_TOOLWINDOW = 0x00000080;
+    private const uint WS_EX_NOACTIVATE = 0x08000000;
 
     private nint _hwnd;
     private nint _originalWndProc;
@@ -37,28 +43,54 @@ public sealed class Win32HotkeyAndSessionService : IGlobalHotkeyPlatform, ISessi
 
     public bool IsRegistered => _hotkeyRegistered;
 
-    public void AttachToWindow(nint hwnd)
-    {
-        if (!OperatingSystem.IsWindows() || hwnd == nint.Zero || _hwnd == hwnd)
-            return;
+    /// <summary>The dedicated host window handle (0 until <see cref="Start"/> or a registration attempt).</summary>
+    internal nint HostWindowHandle => _hwnd;
 
-        DetachWindow();
-        _hwnd = hwnd;
+    /// <summary>
+    /// Creates the hidden host window on first use and registers session notifications. Idempotent,
+    /// so it can be called before the main window exists.
+    /// </summary>
+    public void Start()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        EnsureHostWindow();
+        if (_hwnd == nint.Zero || _wtsRegistered) return;
+        _wtsRegistered = WTSRegisterSessionNotification(_hwnd, 0);
+    }
+
+    /// <summary>
+    /// A hidden, top-level window is required: <c>HWND_MESSAGE</c> windows never receive the
+    /// broadcast WM_WTSSESSION_CHANGE / WM_POWERBROADCAST notifications.
+    /// </summary>
+    private void EnsureHostWindow()
+    {
+        if (!OperatingSystem.IsWindows() || _hwnd != nint.Zero) return;
+
+        nint host = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            "STATIC",
+            "WardType.HotkeyHost",
+            WS_POPUP,
+            0, 0, 0, 0,
+            nint.Zero,
+            nint.Zero,
+            GetModuleHandleW(nint.Zero),
+            nint.Zero);
+        if (host == nint.Zero) return;
+
+        _hwnd = host;
         _wndProcDelegate = CustomWndProc;
         nint fnPtr = Marshal.GetFunctionPointerForDelegate(_wndProcDelegate);
         _originalWndProc = SetWindowLongPtrW(_hwnd, GWLP_WNDPROC, fnPtr);
     }
 
-    public void Start()
-    {
-        if (!OperatingSystem.IsWindows() || _hwnd == nint.Zero || _wtsRegistered)
-            return;
-        _wtsRegistered = WTSRegisterSessionNotification(_hwnd, 0);
-    }
-
     public bool TryRegister(HotkeyModifiers modifiers, uint virtualKey)
     {
-        if (!OperatingSystem.IsWindows() || _hwnd == nint.Zero)
+        if (!OperatingSystem.IsWindows())
+            return false;
+
+        EnsureHostWindow();
+        if (_hwnd == nint.Zero)
             return false;
 
         if (modifiers == HotkeyModifiers.None || virtualKey == 0)
@@ -132,7 +164,7 @@ public sealed class Win32HotkeyAndSessionService : IGlobalHotkeyPlatform, ISessi
             : nint.Zero;
     }
 
-    private void DetachWindow()
+    private void DestroyHostWindow()
     {
         if (_hwnd == nint.Zero) return;
 
@@ -143,25 +175,27 @@ public sealed class Win32HotkeyAndSessionService : IGlobalHotkeyPlatform, ISessi
             _wtsRegistered = false;
         }
 
-        if (_originalWndProc != nint.Zero)
-        {
-            SetWindowLongPtrW(_hwnd, GWLP_WNDPROC, _originalWndProc);
-            _originalWndProc = nint.Zero;
-        }
-
+        nint host = _hwnd;
         _hwnd = nint.Zero;
+        _originalWndProc = nint.Zero;
         _wndProcDelegate = null;
+        DestroyWindow(host);
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        DetachWindow();
+        DestroyHostWindow();
     }
 
     private delegate nint WndProcDelegate(nint hWnd, uint msg, nint wParam, nint lParam);
 
+    [DllImport("user32.dll", EntryPoint = "CreateWindowExW", CharSet = CharSet.Unicode)] private static extern nint CreateWindowExW(
+        uint dwExStyle, string lpClassName, string lpWindowName, uint dwStyle,
+        int x, int y, int width, int height, nint hWndParent, nint hMenu, nint hInstance, nint lpParam);
+    [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleW")] private static extern nint GetModuleHandleW(nint lpModuleName);
+    [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hWnd);
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(nint hWnd, int id, uint fsModifiers, uint vk);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(nint hWnd, int id);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern nint SetWindowLongPtrW(nint hWnd, int nIndex, nint dwNewLong);
