@@ -25,12 +25,36 @@ public static class Program
 
     public static event Action? ActivateExistingWindowRequested;
 
+    /// <summary>Returns the value that follows <paramref name="option"/>, or null when it is missing or another flag.</summary>
+    private static string? FindOptionValue(string[] args, string option)
+    {
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (!string.Equals(args[i], option, StringComparison.OrdinalIgnoreCase)) continue;
+            if (i + 1 >= args.Length) return null;
+
+            string candidate = args[i + 1].Trim().Trim('"');
+            return candidate.Length == 0 || candidate.StartsWith("--", StringComparison.Ordinal) ? null : candidate;
+        }
+        return null;
+    }
+
     [STAThread]
     public static int Main(string[] args)
     {
         if (args.Any(a => string.Equals(a, "--export-locales", StringComparison.OrdinalIgnoreCase)))
         {
-            I18n.ExportDefaultLanguagePacks(Preferences.LocalesDirectory);
+            // "--export-locales [directory]" writes the built-in templates; without a directory the
+            // portable WardTypeData/locales folder is used so the command stays usable from the tray.
+            string? targetDirectory = FindOptionValue(args, "--export-locales");
+            string localesDirectory = string.IsNullOrWhiteSpace(targetDirectory)
+                ? Preferences.LocalesDirectory
+                : Path.GetFullPath(targetDirectory);
+
+            var exported = I18n.ExportDefaultLanguagePacks(localesDirectory);
+            Console.WriteLine(exported.Count == 0
+                ? $"[WardType] Language packs already present in {localesDirectory}"
+                : $"[WardType] Exported {exported.Count} language pack(s) to {localesDirectory}");
             return 0;
         }
 
