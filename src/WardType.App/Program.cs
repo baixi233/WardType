@@ -44,7 +44,7 @@ public static class Program
     }
 
     /// <summary>Returns the value that follows <paramref name="option"/>, or null when it is missing or another flag.</summary>
-    private static string? FindOptionValue(string[] args, string option)
+    internal static string? FindOptionValue(string[] args, string option)
     {
         for (int i = 0; i < args.Length; i++)
         {
