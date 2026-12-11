@@ -332,7 +332,7 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
                 return titles;
 
             const float timeoutSeconds = 0.15f;
-            MacOsInterop.AXUIElementSetMessagingTimeout(app, timeoutSeconds);
+            _ = MacOsInterop.AXUIElementSetMessagingTimeout(app, timeoutSeconds);
             windows = CopyAxAttribute(app, windowsKey);
             if (windows == nint.Zero || MacOsInterop.CFGetTypeID(windows) != MacOsInterop.CFArrayGetTypeID())
                 return titles;
@@ -343,7 +343,7 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
                 token.ThrowIfCancellationRequested();
                 nint window = MacOsInterop.CFArrayGetValueAtIndex(windows, index);
                 if (window == nint.Zero) continue;
-                MacOsInterop.AXUIElementSetMessagingTimeout(window, timeoutSeconds);
+                _ = MacOsInterop.AXUIElementSetMessagingTimeout(window, timeoutSeconds);
                 if (ReadAxWindowBounds(window, positionKey, sizeKey) is not { } bounds) continue;
 
                 nint title = CopyAxAttribute(window, titleKey);

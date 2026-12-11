@@ -161,7 +161,7 @@ public sealed class MacOsHotkeyAndSessionService : IGlobalHotkeyPlatform, ISessi
     {
         if (_hotKeyRef != nint.Zero)
         {
-            MacOsInterop.UnregisterEventHotKey(_hotKeyRef);
+            _ = MacOsInterop.UnregisterEventHotKey(_hotKeyRef);
             _hotKeyRef = nint.Zero;
         }
         _hotkeyRegistered = false;
@@ -235,7 +235,7 @@ public sealed class MacOsHotkeyAndSessionService : IGlobalHotkeyPlatform, ISessi
             UnregisterInternal();
             if (_eventHandlerRef != nint.Zero)
             {
-                MacOsInterop.RemoveEventHandler(_eventHandlerRef);
+                _ = MacOsInterop.RemoveEventHandler(_eventHandlerRef);
                 _eventHandlerRef = nint.Zero;
             }
         }

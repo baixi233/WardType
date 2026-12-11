@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -32,8 +33,15 @@ internal static class MacOsInterop
 
     #region Objective-C Runtime
 
-    [DllImport(LibObjC)] internal static extern nint objc_getClass(string name);
-    [DllImport(LibObjC)] internal static extern nint sel_registerName(string name);
+    // CA2101 wants a CharSet on every string parameter; these must stay UTF-8 (the runtime's C strings)
+    // and a declared CharSet would change the symbol lookup, so marshalling stays explicit instead.
+    [SuppressMessage("Interoperability", "CA2101", Justification = "Objective-C runtime takes UTF-8 C strings; LPUTF8Str is explicit.")]
+    [DllImport(LibObjC)]
+    internal static extern nint objc_getClass([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+
+    [SuppressMessage("Interoperability", "CA2101", Justification = "Objective-C runtime takes UTF-8 C strings; LPUTF8Str is explicit.")]
+    [DllImport(LibObjC)]
+    internal static extern nint sel_registerName([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
 
     [DllImport(LibObjC, EntryPoint = "objc_msgSend")]
     internal static extern nint SendIntPtr(nint receiver, nint selector);

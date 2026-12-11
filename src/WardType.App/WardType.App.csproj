@@ -9,6 +9,16 @@
     <ApplicationIcon>Assets\WardType.ico</ApplicationIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <!-- Run the recommended analyzer set on the desktop shell, like WardType.Core. -->
+    <AnalysisMode>Recommended</AnalysisMode>
+    <!--
+      Suppressed on purpose:
+      CA1001 the App shell and QuickAccessWindow are lifetime singletons whose owner disposes them,
+      CA1838 the Win32/macOS P/Invoke signatures intentionally use StringBuilder,
+      CA1859 UI builders return Control so call sites stay free to swap the concrete container,
+      and CA1826 indexable-collection style hints stay as LINQ for readability.
+    -->
+    <NoWarn>$(NoWarn);CA1001;CA1838;CA1859;CA1826;CA1861</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

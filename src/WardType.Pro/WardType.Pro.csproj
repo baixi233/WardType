@@ -2,6 +2,10 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageLicenseFile>LICENSE-COMMERCIAL</PackageLicenseFile>
+    <!-- Run the recommended analyzer set on the Pro edition, like WardType.Core. -->
+    <AnalysisMode>Recommended</AnalysisMode>
+    <!-- CA1838 covers deliberate StringBuilder P/Invoke signatures in the desktop interop code. -->
+    <NoWarn>$(NoWarn);CA1838;CA1861;CA1859</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Desktop\**\*.cs;Tests\**\*.cs;Issuer\**\*.cs" />

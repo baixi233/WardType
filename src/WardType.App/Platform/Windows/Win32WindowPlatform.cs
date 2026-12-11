@@ -408,7 +408,7 @@ public sealed class Win32WindowPlatform : IWindowPlatform
                 }
                 finally
                 {
-                    ReleaseDC(nint.Zero, hdc);
+                    _ = ReleaseDC(nint.Zero, hdc);
                 }
 
                 return (w, h, pixels);
@@ -450,9 +450,9 @@ public sealed class Win32WindowPlatform : IWindowPlatform
             return outerPid;
 
         uint childPid = outerPid;
-        EnumChildWindows(rootWindow, (hwnd, _) =>
+        EnumChildWindows(rootWindow, (hwnd, lParam) =>
         {
-            GetWindowThreadProcessId(hwnd, out uint cPid);
+            _ = GetWindowThreadProcessId(hwnd, out uint cPid);
             if (cPid != 0 && cPid != outerPid)
             {
                 childPid = cPid;

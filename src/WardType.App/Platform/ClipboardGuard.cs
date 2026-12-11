@@ -20,7 +20,7 @@ public sealed class ClipboardGuard : IDisposable
         if (clipboard == null || string.IsNullOrEmpty(text) || token.IsCancellationRequested)
             return false;
 
-        await _gate.WaitAsync();
+        await _gate.WaitAsync(token);
         try
         {
             if (_stopping || token.IsCancellationRequested) return false;

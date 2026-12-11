@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -166,7 +167,7 @@ public sealed class PasswordGeneratorDialog : Window
             {
                 if (e.Property == Slider.ValueProperty)
                 {
-                    _lengthLabel.Text = ((int)Math.Round(_lengthSlider.Value)).ToString();
+                    _lengthLabel.Text = ((int)Math.Round(_lengthSlider.Value)).ToString(CultureInfo.InvariantCulture);
                     Regenerate();
                 }
             };
@@ -174,7 +175,7 @@ public sealed class PasswordGeneratorDialog : Window
             {
                 if (e.Property == Slider.ValueProperty)
                 {
-                    _wordCountLabel.Text = ((int)Math.Round(_wordCountSlider.Value)).ToString();
+                    _wordCountLabel.Text = ((int)Math.Round(_wordCountSlider.Value)).ToString(CultureInfo.InvariantCulture);
                     Regenerate();
                 }
             };

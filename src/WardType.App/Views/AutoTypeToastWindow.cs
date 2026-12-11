@@ -78,7 +78,7 @@ internal sealed class AutoTypeToastWindow : Window
         if (OperatingSystem.IsWindows() && handle is { HandleDescriptor: "HWND" })
         {
             int styles = GetWindowLong(handle.Handle, ExtendedWindowStyle);
-            SetWindowLong(handle.Handle, ExtendedWindowStyle, styles | NoActivateStyle);
+            _ = SetWindowLong(handle.Handle, ExtendedWindowStyle, styles | NoActivateStyle);
         }
         else if (OperatingSystem.IsMacOS() && handle is { HandleDescriptor: "NSWindow" })
         {
