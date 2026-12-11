@@ -143,8 +143,9 @@ public static class CandidateRanker
         return results
             .OrderBy(c => (int)c.Tier)
             .ThenByDescending(c => c.Entry.Favorite)
-            .ThenBy(c => c.Entry.Name, StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(c => c.Entry.Username, StringComparer.CurrentCultureIgnoreCase)
+            // Ordinal keeps the "deterministically ordered" contract stable across UI languages.
+            .ThenBy(c => c.Entry.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(c => c.Entry.Username, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
 
