@@ -754,6 +754,13 @@ public sealed class AppController : IDisposable
         sb.AppendLine($"TabDelayMs: {Preferences.Delay}, CharIntervalMs: {Preferences.KeyPressIntervalMs}, DefaultFillMode: {Preferences.EffectiveDefaultFillPreset}, CopyTotpAfterFill: {Preferences.CopyTotpAfterAutofill}");
         sb.AppendLine($"Hotkey: {Preferences.HotkeyLabel} (registered={_hotkeyAvailable})");
         sb.AppendLine($"QuickUnlock: pin={QuickUnlock.HasPinConfigured} (accounts={QuickUnlock.EnrolledAccountCount}), savedCreds={_accounts.Count(a => a.SavedCredentials.HasSavedCredentials)}");
+
+        string logTail = DiagnosticsLog.Default.Tail();
+        if (logTail.Length > 0)
+        {
+            sb.AppendLine("=== Recent log (last 40 lines) ===");
+            sb.AppendLine(logTail);
+        }
         return sb.ToString();
     }
 

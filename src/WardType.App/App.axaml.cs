@@ -56,6 +56,13 @@ public partial class App : Application
 
             _controller = new AppController();
             SyncSemiLocale();
+            Dispatcher.UIThread.UnhandledException += (_, e) =>
+            {
+                Services.DiagnosticsLog.Default.Error("ui-thread", e.Exception);
+                // A failed layout or command must not close the tray app as a whole.
+                e.Handled = true;
+            };
+
             UiPalette.ApplyTheme(_controller.Preferences.ThemeMode);
 
             // Hotkeys, session locking and the Quick Access panel must work before, and without, the
@@ -66,6 +73,8 @@ public partial class App : Application
                 () => CurrentWindow?.TryGetPlatformHandle()?.Handle ?? nint.Zero,
                 () => CurrentWindow?.HasVisibleSensitiveDialog == true);
             _controller.AttachMainWindowHandle(nint.Zero);
+
+            Services.DiagnosticsLog.Default.Info("startup", $"mode={(StartInTrayMode ? "tray" : "window")}, version={System.Reflection.Assembly.GetExecutingAssembly().GetName().Version}");
 
             // Tray startup creates no window, so the CLI/session check and the silent update check
             // must be kicked off here instead of from MainWindow.Opened.
@@ -158,6 +167,7 @@ public partial class App : Application
                     Program.ActivateExistingWindowRequested -= _activateListener;
                 if (_languageListener != null)
                     I18n.LanguageChanged -= _languageListener;
+                Services.DiagnosticsLog.Default.Info("exit", "shutting down");
                 _trayIcon?.Dispose();
                 _quickAccess?.Dispose();
                 _controller?.Dispose();

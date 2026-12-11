@@ -25,6 +25,24 @@ public static class Program
 
     public static event Action? ActivateExistingWindowRequested;
 
+    /// <summary>
+    /// Records anything that escapes the app: a crash, a faulted task nobody awaited, or a failed launch.
+    /// Without this a tray app just disappears and the user has nothing to send in a bug report.
+    /// </summary>
+    private static void InstallCrashLogging()
+    {
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            Services.DiagnosticsLog.Default.Error(
+                "appdomain-unhandled",
+                e.ExceptionObject as Exception ?? new InvalidOperationException("Unknown unhandled exception"));
+
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            Services.DiagnosticsLog.Default.Error("unobserved-task", e.Exception);
+            e.SetObserved();
+        };
+    }
+
     /// <summary>Returns the value that follows <paramref name="option"/>, or null when it is missing or another flag.</summary>
     private static string? FindOptionValue(string[] args, string option)
     {
@@ -42,6 +60,8 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        InstallCrashLogging();
+
         if (args.Any(a => string.Equals(a, "--export-locales", StringComparison.OrdinalIgnoreCase)))
         {
             // "--export-locales [directory]" writes the built-in templates; without a directory the
