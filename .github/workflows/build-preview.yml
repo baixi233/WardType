@@ -152,6 +152,21 @@ jobs:
         if: inputs.run_tests
         run: dotnet test WardType.sln --configuration Release --filter "FullyQualifiedName!~DualDevice_Sync_Merges" --nologo
 
+      # macos-latest arrives with most of its disk already used by Xcode and preinstalled simulators,
+      # and a self-contained publish plus the DMG staging copy needs a few hundred MB more. Without
+      # this clean-up hdiutil fails with "No space left on device" while creating the DMG.
+      - name: Free disk space before packaging
+        run: |
+          set -euo pipefail
+          echo "--- before ---"
+          df -h /
+          xcrun simctl delete unavailable >/dev/null 2>&1 || true
+          sudo rm -rf "$HOME/Library/Developer/Xcode/DerivedData" \
+                      "$HOME/Library/Caches/Homebrew" \
+                      /Library/Developer/CoreSimulator/Caches/* 2>/dev/null || true
+          echo "--- after ---"
+          df -h /
+
       - name: Build macOS preview DMGs
         shell: bash
         env:
