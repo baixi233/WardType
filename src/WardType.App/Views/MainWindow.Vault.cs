@@ -1370,8 +1370,9 @@ public sealed partial class MainWindow
         bool justGranted = trusted && _macAccessibilityTrusted == false;
         _macAccessibilityTrusted = trusted;
         _railPrivilegeBadgeBtn.IsVisible = !trusted;
-        _macAccessibilitySettingsBtn.IsVisible = !trusted;
-        _macAccessibilityStatus.IsVisible = trusted;
+        // The Settings page owns these two controls and is built on demand, so they can still be absent.
+        if (_macAccessibilitySettingsBtn != null) _macAccessibilitySettingsBtn.IsVisible = !trusted;
+        if (_macAccessibilityStatus != null) _macAccessibilityStatus.IsVisible = trusted;
 
         if (trusted)
         {

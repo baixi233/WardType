@@ -68,10 +68,13 @@ public sealed partial class MainWindow : Window
 
     // Pages & Integrated Title Bar
     private readonly Grid _vaultPage;
-    private readonly ScrollViewer _corePage;
-    private readonly ScrollViewer _shortcutsPage;
-    private readonly ScrollViewer _settingsPage;
-    private readonly ScrollViewer _aboutPage;
+    // Pages 1..4 are built on demand: the vault is the only workspace a fresh window needs, and building
+    // all four up front cost ~180ms of the first open (plus their layout) before anything was on screen.
+    private ScrollViewer? _corePage;
+    private ScrollViewer? _shortcutsPage;
+    private ScrollViewer? _settingsPage;
+    private ScrollViewer? _aboutPage;
+    private readonly Panel _pagesHost = new();
     private readonly TextBlock _topBarBreadcrumb;
     private readonly RadioButton _themeLightRadio;
     private readonly RadioButton _themeDarkRadio;
@@ -258,10 +261,7 @@ public sealed partial class MainWindow : Window
         _inspectorHost = new Panel();
 
         _vaultPage = BuildVaultMasterDetailPage();
-        _corePage = BuildCoreManagerPage();
-        _shortcutsPage = BuildShortcutsPage();
-        _settingsPage = BuildSettingsPage();
-        _aboutPage = BuildAboutPage();
+        _pagesHost.Children.Add(_vaultPage);
 
         _steadyFooterStatus = I18n.Get("common.status.ready");
         _footerStatusDot = new Border
@@ -460,11 +460,10 @@ public sealed partial class MainWindow : Window
             RowDefinitions = new RowDefinitions("Auto,*,Auto")
         };
         Grid.SetRow(topChromeBar, 0);
-        var pagesHost = new Panel { Children = { _vaultPage, _corePage, _shortcutsPage, _settingsPage, _aboutPage } };
-        Grid.SetRow(pagesHost, 1);
+        Grid.SetRow(_pagesHost, 1);
         Grid.SetRow(footerBar, 2);
         rightWorkspace.Children.Add(topChromeBar);
-        rightWorkspace.Children.Add(pagesHost);
+        rightWorkspace.Children.Add(_pagesHost);
         rightWorkspace.Children.Add(footerBar);
 
         var rootLayout = new Grid
@@ -526,6 +525,7 @@ public sealed partial class MainWindow : Window
             if (_controller.LanguagePackWarning is { } warning)
                 ShowTransientFooterNotice(warning, isError: true);
             _ = _controller.TrySilentStartupUpdateCheckAsync();
+            Dispatcher.UIThread.Post(WarmLazyPages, DispatcherPriority.ApplicationIdle);
         }
 
         Closing += (_, e) =>
@@ -681,10 +681,10 @@ public sealed partial class MainWindow : Window
         _entriesListBox.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<LoginSummary>(BuildMasterListRow);
 
         // 3. Re-populate Core Manager, Shortcuts, Settings & About pages
-        PopulateCoreManagerPage(_corePage);
-        PopulateShortcutsPage(_shortcutsPage);
-        PopulateSettingsPage(_settingsPage);
-        PopulateAboutPage(_aboutPage);
+        if (_corePage != null) PopulateCoreManagerPage(_corePage);
+        if (_shortcutsPage != null) PopulateShortcutsPage(_shortcutsPage);
+        if (_settingsPage != null) PopulateSettingsPage(_settingsPage);
+        if (_aboutPage != null) PopulateAboutPage(_aboutPage);
 
         // 4. Refresh live state across all panes
         _steadyFooterStatus = BuildSteadyFooterStatus();
@@ -815,6 +815,52 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>Returns the page, building and populating it once on first use.</summary>
+    private ScrollViewer PageFor(int index)
+    {
+        switch (index)
+        {
+            case 1:
+                if (_corePage == null) _corePage = AddLazyPage(BuildCoreManagerPage(), PopulateCoreManagerPage);
+                return _corePage;
+            case 2:
+                if (_shortcutsPage == null) _shortcutsPage = AddLazyPage(BuildShortcutsPage(), PopulateShortcutsPage);
+                return _shortcutsPage;
+            case 3:
+                if (_settingsPage == null) _settingsPage = AddLazyPage(BuildSettingsPage(), PopulateSettingsPage);
+                return _settingsPage;
+            default:
+                if (_aboutPage == null) _aboutPage = AddLazyPage(BuildAboutPage(), PopulateAboutPage);
+                return _aboutPage;
+        }
+    }
+
+    private ScrollViewer? BuiltPage(int index) => index switch
+    {
+        1 => _corePage,
+        2 => _shortcutsPage,
+        3 => _settingsPage,
+        _ => _aboutPage
+    };
+
+    private ScrollViewer AddLazyPage(ScrollViewer page, Action<ScrollViewer> populate)
+    {
+        page.IsVisible = false;
+        _pagesHost.Children.Add(page);
+        populate(page);
+        return page;
+    }
+
+    /// <summary>
+    /// Builds the remaining workspaces once the window is on screen and idle, so opening never waits for
+    /// them while navigation still lands on a fully populated page.
+    /// </summary>
+    private void WarmLazyPages()
+    {
+        for (int index = 1; index <= 4; index++)
+            PageFor(index);
+    }
+
     public void SwitchPage(int index)
     {
         if (_activePageIndex != index && _recordingShortcutActionId != null)
@@ -825,10 +871,12 @@ public sealed partial class MainWindow : Window
 
         _activePageIndex = index;
         _vaultPage.IsVisible = index == 0;
-        _corePage.IsVisible = index == 1;
-        _shortcutsPage.IsVisible = index == 2;
-        _settingsPage.IsVisible = index == 3;
-        _aboutPage.IsVisible = index == 4;
+        if (index > 0) PageFor(index).IsVisible = true;
+        for (int other = 1; other <= 4; other++)
+        {
+            if (other == index) continue;
+            if (BuiltPage(other) is { } page) page.IsVisible = false;
+        }
 
         static void SetRailNavActive(Button btn, TextBlock label, bool active)
         {

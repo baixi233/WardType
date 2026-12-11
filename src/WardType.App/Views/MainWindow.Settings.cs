@@ -867,6 +867,9 @@ public sealed partial class MainWindow
 
     private void RefreshSettingsControls()
     {
+        // The page itself is built on demand; nothing to refresh until it exists.
+        if (_settingsPage == null) return;
+
         var p = _controller.Preferences;
         _languagePackWarningText.Text = _controller.LanguagePackWarning;
         _languagePackWarningText.IsVisible = _languagePackWarningText.Text != null;
@@ -956,7 +959,8 @@ public sealed partial class MainWindow
             _defaultFillPresetCombo.SelectedValue = p.EffectiveDefaultFillPreset;
             _copyTotpAfterFillCheck.IsEnabled = _controller.IsProActive;
             _copyTotpAfterFillCheck.IsChecked = _controller.IsProActive && p.CopyTotpAfterAutofill;
-            _privateCliPipeCheck.IsChecked = p.UsePrivateCliPipe;
+            // Lives on the Core page, which is built on demand too.
+            if (_privateCliPipeCheck != null) _privateCliPipeCheck.IsChecked = p.UsePrivateCliPipe;
             _clipboardTtlInput.Value = p.ClipboardClearSeconds;
             _tabDelayInput.Value = p.Delay;
             _charIntervalInput.Value = p.KeyPressIntervalMs;

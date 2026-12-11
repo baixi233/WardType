@@ -299,6 +299,9 @@ public sealed partial class MainWindow
 
     private void RefreshCoreLists()
     {
+        // The page itself is built on demand; nothing to refresh until it exists.
+        if (_corePage == null) return;
+
         bool hasActiveCore = !string.IsNullOrEmpty(_controller.CliPath);
         _coreActiveLabel.Text = !hasActiveCore
             ? I18n.Get("cli.set_up_bitwarden_cli")

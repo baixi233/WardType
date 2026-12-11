@@ -424,6 +424,9 @@ public sealed partial class MainWindow
 
     private void RefreshShortcutsPage()
     {
+        // The page itself is built on demand; nothing to refresh until it exists.
+        if (_shortcutsPage == null) return;
+
         var p = _controller.Preferences;
         if (_globalHotkeyStatusPill != null && _globalHotkeyStatusText != null)
         {
