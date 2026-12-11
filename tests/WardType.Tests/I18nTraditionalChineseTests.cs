@@ -23,7 +23,7 @@ public sealed class I18nTraditionalChineseTests : IDisposable
         "现盖盘码础确离积称稳签简类级纳线组细终绑结络绝统继绪续维绿缀缓编缩网联脱节荐获蓝" +
         "补装见规览触认议记许设访证识诊词译试话询该详语误请读调财败账贴车转软轻载较辅辑输" +
         "达过运还这进远连适选遥邮里钟钥钮链销锁错键镜长闭问闲间随隐静页顶项须预题颜饰馈驱" +
-        "验齐";
+        "验齐边况筛";
 
     private readonly string _localesDirectory =
         Path.Combine(Path.GetTempPath(), "wardtype-zh-tw-" + Guid.NewGuid().ToString("N"));
@@ -79,6 +79,32 @@ public sealed class I18nTraditionalChineseTests : IDisposable
             pack.Translations["accounts.login.uses_local_cli"]);
         Assert.Equal("每次開啟快捷填寫面板時使用。面板內切換的模式僅在本次開啟時有效。",
             pack.Translations["settings.auto_type.default_fill_mode_description"]);
+    }
+
+    /// <summary>
+    /// A correct character conversion still reads as Mainland Chinese for a few common terms, so the pack
+    /// must use Taiwan wording: 欄位 not 字段, 軟體 not 軟件, 日誌 not 日志, 製作 not 制作.
+    /// </summary>
+    [Fact]
+    public void Traditional_Pack_Uses_Taiwan_Terminology_For_Fields_Software_And_Logs()
+    {
+        var pack = ExportedPack(I18n.ZhTwCode);
+        string[] mainlandTerms = { "字段", "软件", "日志", "制作", "筛" };
+
+        var offenders = new List<string>();
+        foreach (var (key, value) in pack.Translations)
+        {
+            string? term = mainlandTerms.FirstOrDefault(value.Contains);
+            if (term is not null) offenders.Add($"{key}: '{term}' in \"{value}\"");
+        }
+
+        Assert.True(offenders.Count == 0,
+            $"Traditional pack still uses Mainland wording ({offenders.Count} strings):" +
+            Environment.NewLine + string.Join(Environment.NewLine, offenders.Take(20)));
+
+        Assert.Equal("比對欄位", pack.Translations["rules.target_field"]);
+        Assert.Equal("帳號篩選", pack.Translations["vault.account_filter"]);
+        Assert.Equal("重新整理日誌", pack.Translations["updates.refresh_notes"]);
     }
 
     public void Dispose()
