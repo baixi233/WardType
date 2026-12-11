@@ -876,6 +876,51 @@ public sealed class UiHeadlessRenderTests
     }
 
     [AvaloniaFact]
+    public void Changelog_Keeps_The_Requested_Release_When_The_List_Is_Replaced()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-changelog-swap-");
+        string previousCode = I18n.ConfiguredCode;
+        MainWindow? main = null;
+        try
+        {
+            I18n.Configure(I18n.ZhCnCode, forceNotify: true);
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                new InMemoryVault(),
+                new Preferences { Language = I18n.ZhCnCode },
+                customDataDirectory: dataDirectory.FullName);
+
+            main = new MainWindow(controller);
+            main.Show();
+            Dispatcher.UIThread.RunJobs();
+            main.SwitchPage(4);
+            Dispatcher.UIThread.RunJobs();
+
+            static AppReleaseInfo Release(string tag, string body, int daysAgo) => new(
+                tag, Version.Parse(tag.TrimStart('v')), $"WardType {tag}", body,
+                $"https://github.com/test-owner/wardtype-builds/releases/tag/{tag}",
+                DateTimeOffset.UtcNow.AddDays(-daysAgo), false, false, Array.Empty<AppUpdateAsset>(), null);
+
+            // First load: the combo ends up holding v1.0.1.
+            main.SetChangelogReleasesForTest([Release("v1.0.1", "Body 1", 0), Release("v1.0.0", "Body 0", 7)], "v1.0.1");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("v1.0.1", main.SelectedChangelogTagForTest);
+
+            // Second load replaces the list without v1.0.1 and asks for v1.0.0. The combo still holds the
+            // previous item, and looking that up in the new list used to fall back to the newest release.
+            main.SetChangelogReleasesForTest([Release("v1.1.0", "Body 2", -1), Release("v1.0.0", "Body 0", 7)], "v1.0.0");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("v1.0.0", main.SelectedChangelogTagForTest);
+        }
+        finally
+        {
+            main?.RequestRealExit();
+            I18n.Configure(previousCode, forceNotify: true);
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [AvaloniaFact]
     public async Task AboutChangelogSwitchesDisplayedLanguageWithUiLocaleAndKeepsSelectedRelease()
     {
         var dataDirectory = Directory.CreateTempSubdirectory("wt-about-lang-");

@@ -43,16 +43,16 @@ public sealed class SingleInstanceLeaseTests : IDisposable
     }
 
     [Fact]
-    public void Waiting_Launch_Takes_Over_Once_The_First_Lease_Is_Released()
+    public async Task Waiting_Launch_Takes_Over_Once_The_First_Lease_Is_Released()
     {
         var first = SingleInstanceLease.TryAcquire(MutexName, _directory, waitForExit: false);
         Assert.NotNull(first);
 
         var waiter = Task.Run(() => SingleInstanceLease.TryAcquire(MutexName, _directory, waitForExit: true));
-        Thread.Sleep(300);
+        await Task.Delay(300);
         first!.Dispose();
 
-        using var taken = waiter.GetAwaiter().GetResult();
+        using var taken = await waiter;
         Assert.NotNull(taken);
     }
 

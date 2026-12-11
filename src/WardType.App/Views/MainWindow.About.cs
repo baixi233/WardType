@@ -513,7 +513,10 @@ public sealed partial class MainWindow
     private void RefreshChangelog()
     {
         var releases = _changelogReleases ?? Array.Empty<AppReleaseInfo>();
-        var selectedTag = (_changelogVersionCombo.SelectedItem as AppReleaseInfo)?.TagName ?? _selectedChangelogTag;
+        // The requested tag wins over the combo: when the list is replaced the combo can still hold an
+        // item from the previous list, and looking it up in the new one used to fall back to the newest
+        // release instead of keeping what the caller asked for.
+        var selectedTag = _selectedChangelogTag ?? (_changelogVersionCombo.SelectedItem as AppReleaseInfo)?.TagName;
         var selected = releases.FirstOrDefault(release => release.TagName == selectedTag) ?? releases.FirstOrDefault();
         if (selected != null)
             _selectedChangelogTag = selected.TagName;
