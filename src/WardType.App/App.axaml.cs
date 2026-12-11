@@ -33,6 +33,19 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+
+        // Listen as early as possible: the single-instance pipe is already running, and an activation
+        // that arrives during startup must be replayed once the shell and window factory exist.
+        _activateListener = () =>
+        {
+            if (_controller == null)
+            {
+                _activationPending = true;
+                return;
+            }
+            Dispatcher.UIThread.Post(ActivateFromTray);
+        };
+        Program.ActivateExistingWindowRequested += _activateListener;
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -69,8 +82,6 @@ public partial class App : Application
 
             SetupSystemTray(desktop);
 
-            _activateListener = () => Dispatcher.UIThread.Post(ActivateFromTray);
-            Program.ActivateExistingWindowRequested += _activateListener;
 
             void OnReopenRequested(object? sender, ActivatedEventArgs e)
             {
@@ -124,6 +135,12 @@ public partial class App : Application
 
             if (!StartInTrayMode)
                 _mainWindow?.Show();
+            else if (_activationPending)
+            {
+                _activationPending = false;
+                ActivateFromTray();
+            }
+
             Dispatcher.UIThread.Post(() => Program.SignalWindowsUpdateReady(desktop.Args), DispatcherPriority.Background);
 
             EventHandler? processExitHandler = (_, _) => _controller?.Dispose();
@@ -228,6 +245,8 @@ public partial class App : Application
     /// Kept lazy so a silent startup never creates a visible window at all.
     /// </summary>
     private long _lastActivationTicks;
+    private bool _creatingMainWindow;
+    private bool _activationPending;
 
     /// <summary>
     /// Single entry point for tray/menu/pipe activations. A double click on the tray icon raises two
@@ -236,22 +255,52 @@ public partial class App : Application
     /// </summary>
     private void ActivateFromTray()
     {
+        if (_controller == null)
+        {
+            // Activation can arrive before the shell is wired up (the pipe listener starts first).
+            _activationPending = true;
+            return;
+        }
+
         long now = Environment.TickCount64;
         if (_mainWindow != null && now - _lastActivationTicks < 400)
             return;
 
-        EnsureMainWindow().ShowFromTray();
+        if (EnsureMainWindow() is not { } window)
+        {
+            // A re-entrant activation arrived while the window was still being built; show it once
+            // the creation finishes instead of building a second window.
+            _activationPending = true;
+            return;
+        }
+
+        window.ShowFromTray();
         // Timed after the (expensive) first creation so the second click of a double click is always
         // swallowed instead of activating a window that is still being laid out.
         _lastActivationTicks = Environment.TickCount64;
     }
 
-    private MainWindow EnsureMainWindow()
+    private MainWindow? EnsureMainWindow()
     {
         if (_mainWindow != null) return _mainWindow;
-        _mainWindow = new MainWindow(_controller!, _quickAccess);
-        CurrentWindow = _mainWindow;
-        return _mainWindow;
+        if (_creatingMainWindow) return null;
+
+        _creatingMainWindow = true;
+        try
+        {
+            _mainWindow = new MainWindow(_controller!, _quickAccess);
+            CurrentWindow = _mainWindow;
+            return _mainWindow;
+        }
+        finally
+        {
+            _creatingMainWindow = false;
+            if (_activationPending)
+            {
+                _activationPending = false;
+                Dispatcher.UIThread.Post(ActivateFromTray);
+            }
+        }
     }
 
     /// <summary>
