@@ -62,7 +62,7 @@ public sealed class I18nTraditionalChineseTests : IDisposable
 
         Assert.Equal("全部恢復預設", pack.Translations["shortcuts.reset_all_defaults"]);
         Assert.Equal("沒有符合搜尋關鍵詞的項目。", pack.Translations["vault.no_logins_match_your_search"]);
-        Assert.Equal("無法啟動 Bitwarden CLI 進程。", pack.Translations["cli.could_not_start_process"]);
+        Assert.Equal("無法啟動 Bitwarden CLI 處理程序。", pack.Translations["cli.could_not_start_process"]);
     }
 
     /// <summary>
@@ -105,6 +105,33 @@ public sealed class I18nTraditionalChineseTests : IDisposable
         Assert.Equal("比對欄位", pack.Translations["rules.target_field"]);
         Assert.Equal("帳號篩選", pack.Translations["vault.account_filter"]);
         Assert.Equal("重新整理日誌", pack.Translations["updates.refresh_notes"]);
+    }
+
+    /// <summary>
+    /// Characters whose Traditional form depends on the word, plus Mainland terms that Taiwan writes differently.
+    /// 签 is 簽 in 簽名/簽章 but 籤 in 標籤, 制 stays in 控制/限制/機制 but becomes 製作/錄製, and
+    /// 进程/数据/信息/添加/创建/菜单/内存/链接 all have a different Taiwan wording.
+    /// </summary>
+    [Fact]
+    public void Traditional_Pack_Uses_Taiwan_Wording()
+    {
+        var pack = ExportedPack(I18n.ZhTwCode);
+
+        string[] mainlandOnly = ["籤名", "錄制", "進程", "數據", "創建", "添加", "信息", "菜單", "內存", "鏈接", "并發"];
+        var offenders = pack.Translations
+            .SelectMany(pair => mainlandOnly
+                .Where(term => pair.Value.Contains(term, StringComparison.Ordinal))
+                .Select(term => $"{pair.Key}: '{term}' in \"{pair.Value}\""))
+            .ToList();
+        Assert.True(offenders.Count == 0,
+            $"Traditional pack still uses Mainland wording ({offenders.Count} strings):" +
+            Environment.NewLine + string.Join(Environment.NewLine, offenders.Take(20)));
+
+        Assert.Equal("已取消錄製快捷鍵。", pack.Translations["shortcuts.shortcut_recording_canceled"]);
+        Assert.Contains("發布者簽名核驗",
+            pack.Translations["cli.download_complete_verifying_sha_256_publisher_signature"]);
+        Assert.Equal("無法啟動 Bitwarden CLI 處理程序。", pack.Translations["cli.could_not_start_process"]);
+        Assert.Equal("正在載入資料…", pack.Translations["settings.loading_vault"]);
     }
 
     public void Dispose()
