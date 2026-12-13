@@ -264,12 +264,107 @@ public sealed class UiHeadlessRenderTests
 
                 Assert.True(main.BlockExitForUnsavedEdits());
                 Assert.True(main.IsVisible);
-                Assert.Contains(main.GetVisualDescendants().OfType<TextBlock>(),
-                    text => text.Text == I18n.Get("vault.unsaved_changes_before_exit"));
+                // The editor is modal, so the reason must show inside it, not on the shell behind it.
+                Assert.Contains(editor.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text == I18n.Get("vault.unsaved_changes_before_exit") && text.IsEffectivelyVisible);
+                Assert.DoesNotContain(main.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text == I18n.Get("vault.unsaved_changes_before_exit") && text.IsEffectivelyVisible);
 
                 editor.Close();
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(main.BlockExitForUnsavedEdits());
+            }
+            finally
+            {
+                main.RequestRealExit();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task EscapeClosesThePasswordGeneratorOpenedFromTheShell()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-gen-escape-");
+        try
+        {
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()), new InMemoryVault(), new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            await controller.UnlockWithMasterPasswordAsync("demo");
+
+            var main = new MainWindow(controller);
+            try
+            {
+                main.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                var navGenerator = Assert.Single(main.GetVisualDescendants().OfType<Button>(), button =>
+                    button.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(text => text.Text == I18n.Get("generator.password_generator")));
+                navGenerator.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                var generator = Assert.Single(main.OwnedWindows.OfType<PasswordGeneratorDialog>());
+                Assert.True(generator.IsVisible);
+
+                generator.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Escape
+                });
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(generator.IsVisible, "Escape must close the generator window.");
+            }
+            finally
+            {
+                main.RequestRealExit();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>
+    /// macOS can leave an owned, non-modal window behind the shell without the keyboard focus, so the
+    /// shell itself must be able to dismiss the generator with Escape.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task EscapeOnTheShellClosesTheDetachedPasswordGenerator()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-gen-shell-escape-");
+        try
+        {
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()), new InMemoryVault(), new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            await controller.UnlockWithMasterPasswordAsync("demo");
+
+            var main = new MainWindow(controller);
+            try
+            {
+                main.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                var navGenerator = Assert.Single(main.GetVisualDescendants().OfType<Button>(), button =>
+                    button.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(text => text.Text == I18n.Get("generator.password_generator")));
+                navGenerator.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                var generator = Assert.Single(main.OwnedWindows.OfType<PasswordGeneratorDialog>());
+
+                main.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Escape
+                });
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(generator.IsVisible, "Escape on the shell must close the generator.");
             }
             finally
             {

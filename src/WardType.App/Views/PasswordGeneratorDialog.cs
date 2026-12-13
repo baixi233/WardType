@@ -228,10 +228,15 @@ public sealed class PasswordGeneratorDialog : Window
             }),
             footer: genFooter);
 
-        KeyDown += (_, e) =>
+        // Escape must work wherever focus sits: as a tunnel handler it also fires when a child
+        // (a TextBox in the dialog) handles the key itself, and it keeps working on macOS where an
+        // owned, non-modal window does not always stay the key window.
+        AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key == Key.Escape) Close();
-        };
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            Close();
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
 
         // The generator is a transient credential surface, like the quick-access panel: losing focus
         // must end it instead of leaving a password-bearing window behind the main shell. A dialog
@@ -244,6 +249,9 @@ public sealed class PasswordGeneratorDialog : Window
         {
             openedUtc = DateTime.UtcNow;
             closeOnDeactivate = Owner != null;
+            // macOS can leave an owned window behind the shell unless it is re-activated once the
+            // window has been mapped, so the first Escape (or any key) reach this window.
+            Dispatcher.UIThread.Post(Activate, DispatcherPriority.Background);
         };
 
         Closing += (_, _) => isClosing = true;

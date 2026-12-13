@@ -61,6 +61,17 @@ public sealed class EntryEditorDialog : Window
     /// <summary>True while the dialog holds edits the user has not saved yet.</summary>
     internal bool HasUnsavedEdits => _hasLocalEdits;
 
+    /// <summary>
+    /// Shows why an action was refused inside this dialog. The editor is modal, so a notice on the
+    /// shell behind it would be hidden; the message has to appear where the user is looking.
+    /// </summary>
+    internal void ShowBlockingNotice(string message)
+    {
+        _errorText.Text = message;
+        _errorText.IsVisible = true;
+        _errorText.BringIntoView();
+    }
+
     public EntryEditorDialog(AppController controller, LoginDetails? existing, string? defaultAccountId = null)
     {
         _controller = controller;

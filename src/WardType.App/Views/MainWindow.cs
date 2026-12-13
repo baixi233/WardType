@@ -589,14 +589,15 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// Quitting, restarting with different privileges and applying an update all end the process, so
     /// none of them may silently discard typed vault edits. Returns true when the caller must abort;
-    /// the editor is brought back into view so the user can save or close it first.
+    /// the editor is brought back into view with the reason shown inside it, because the modal
+    /// editor covers the shell and any notice on the shell would stay hidden behind it.
     /// </summary>
     internal bool BlockExitForUnsavedEdits()
     {
         if (_activeSensitiveDialog is not EntryEditorDialog { HasUnsavedEdits: true } editor) return false;
 
         ShowFromTray();
-        ShowTransientFooterNotice(I18n.Get("vault.unsaved_changes_before_exit"), isError: true);
+        editor.ShowBlockingNotice(I18n.Get("vault.unsaved_changes_before_exit"));
         editor.Activate();
         return true;
     }
@@ -735,6 +736,15 @@ public sealed partial class MainWindow : Window
         {
             e.Handled = true;
             StopQuickRuleProbe();
+            return;
+        }
+
+        // The generator is a separate, non-modal window: if it did not take the keyboard focus (macOS
+        // can leave it behind the shell), Escape still has to dismiss it from here.
+        if (e.Key == Key.Escape && _activeSensitiveDialog is PasswordGeneratorDialog openGenerator)
+        {
+            e.Handled = true;
+            openGenerator.Close();
             return;
         }
 
