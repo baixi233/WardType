@@ -19,18 +19,40 @@
       and CA1826 indexable-collection style hints stay as LINQ for readability.
     -->
     <NoWarn>$(NoWarn);CA1001;CA1838;CA1859;CA1826;CA1861</NoWarn>
+    <!--
+      Standalone (self-contained) builds are trimmed so the download stays small. Trimming switches
+      System.Text.Json to source-generation-only mode by default, which breaks settings/vault/language
+      pack serialization at runtime, so keep reflection-based serialization available.
+    -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+
+  <!--
+    Trim only the self-contained packages; the framework-dependent build shares the runtime. Both
+    Windows and macOS pipeline runs export the language packs from the trimmed bundle, which exercises
+    System.Text.Json after trimming before the archive is published.
+  -->
+  <PropertyGroup Condition="'$(SelfContained)' == 'true'">
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
   </PropertyGroup>
 
   <ItemGroup>
     <None Include="../../LICENSE" Pack="true" PackagePath="" />
     <EmbeddedResource Include="Assets\WardType.ico" LogicalName="WardType.Assets.WardType.ico" />
+    <!-- The consolidated notices ride inside the executable so the license obligation survives
+         any packaging or extraction method; the About page reads this copy. -->
+    <EmbeddedResource Include="..\..\packaging\THIRD-PARTY-NOTICES.txt" LogicalName="WardType.Assets.ThirdPartyNotices.txt" />
     <AssemblyMetadata Include="ProRequestUrl" Value="$(WardTypeProRequestUrl)" />
+    <!-- Trimming can shrink the self-contained exe below a fixed size guess, so the updater needs
+         the distribution kind recorded at build time to match the right release asset. -->
+    <AssemblyMetadata Include="WardTypeSelfContained" Value="$(SelfContained)" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.2.3" />
     <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
     <PackageReference Include="Semi.Avalonia" Version="11.2.1.10" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
   </ItemGroup>

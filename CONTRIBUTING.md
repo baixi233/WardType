@@ -8,7 +8,7 @@
 - 支持的操作系统：
   - **[.NET 10 支持的 Windows 版本](https://github.com/dotnet/core/blob/main/release-notes/10.0/supported-os.md#windows)**（`win-x64`），ARM64 构建使用 Windows 11 ARM64（`win-arm64`）
   - **macOS 15 Sequoia+ (`osx-arm64` & `osx-x64`)**：完整原生平台特性与 `.app`/`.dmg` 打包流水线已就绪
-  - **Linux (`x64` & `arm64`)**：核心库与共享 UI 已可在 CI 下编译运行，原生 X11 平台层规划于 Phase 3
+  - **Linux (`x64` & `arm64`)**：Avalonia 桌面壳代码可编译，但未在 CI 中构建或测试；原生 X11 平台层规划于 Phase 3
 
 ## 工程结构说明
 

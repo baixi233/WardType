@@ -68,6 +68,7 @@ public static class AppUpdateManager
     private const long MaxArchiveBytes = 250L * 1024 * 1024;
     private const long MaxUpdateNoticeBytes = 32L * 1024 * 1024;
     private const long StandaloneExeThresholdBytes = 40L * 1024 * 1024;
+    private const string SelfContainedMarkerKey = "WardTypeSelfContained";
 
     private static readonly Regex VersionRegex = new(@"^v?(?<maj>\d+)\.(?<min>\d+)(?:\.(?<pat>\d+))?", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex Sha256HexRegex = new(@"^[0-9a-f]{64}$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -331,6 +332,16 @@ public static class AppUpdateManager
 
     public static bool IsCurrentRuntimeSelfContained()
     {
+        // Trimming can push a standalone executable below any fixed size guess, so the build records
+        // the distribution kind in assembly metadata. The size check stays as a fallback for builds
+        // published before the marker existed (and for plain local builds, where it is empty).
+        string? marker = Assembly.GetEntryAssembly()?
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => string.Equals(attribute.Key, SelfContainedMarkerKey, StringComparison.Ordinal))?
+            .Value;
+        if (bool.TryParse(marker, out bool fromBuild))
+            return fromBuild;
+
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             return true;
 
@@ -724,14 +735,6 @@ function Start-WardType([string] $arguments) {
     return [Diagnostics.Process]::Start($start)
 }
 
-function Move-SupportItem([string] $name, [string] $source, [string] $destination) {
-    if ($name -eq 'ThirdPartyNotices') {
-        [IO.Directory]::Move($source, $destination)
-    } else {
-        [IO.File]::Move($source, $destination)
-    }
-}
-
 try {
     $previous = Get-Process -Id {{currentPid.ToString(CultureInfo.InvariantCulture)}} -ErrorAction SilentlyContinue
     if ($previous -and -not $previous.WaitForExit(60000)) { throw 'WardType did not exit.' }
@@ -740,7 +743,7 @@ try {
     [IO.File]::Replace($staged, $target, $backup)
     $replaced = $true
 
-    foreach ($name in @('LICENSE', 'LICENSE-COMMERCIAL', 'ThirdPartyNotices')) {
+    foreach ($name in @('LICENSE', 'LICENSE-COMMERCIAL')) {
         $incoming = Join-Path $supportIncoming $name
         if (-not (Test-Path -LiteralPath $incoming)) { continue }
 
@@ -751,10 +754,10 @@ try {
                 throw "Cannot replace a linked package item: $name"
             }
             [void][IO.Directory]::CreateDirectory($supportBackup)
-            Move-SupportItem $name $destination (Join-Path $supportBackup $name)
+            [IO.File]::Move($destination, (Join-Path $supportBackup $name))
             $savedSupport.Add($name)
         }
-        Move-SupportItem $name $incoming $destination
+        [IO.File]::Move($incoming, $destination)
         $installedSupport.Add($name)
     }
 
@@ -780,10 +783,10 @@ catch {
         [IO.File]::Replace($backup, $target, $rejected)
     }
     foreach ($name in $installedSupport) {
-        Move-SupportItem $name (Join-Path $installDirectory $name) (Join-Path $supportIncoming $name)
+        [IO.File]::Move((Join-Path $installDirectory $name), (Join-Path $supportIncoming $name))
     }
     foreach ($name in $savedSupport) {
-        Move-SupportItem $name (Join-Path $supportBackup $name) (Join-Path $installDirectory $name)
+        [IO.File]::Move((Join-Path $supportBackup $name), (Join-Path $installDirectory $name))
     }
     $keepSupportBackup = $false
     if ($previousExited -and [IO.File]::Exists($target)) {
@@ -843,8 +846,7 @@ finally {
                 continue;
             string relativePath = path[prefix.Length..];
             if (!relativePath.Equals("LICENSE", StringComparison.OrdinalIgnoreCase) &&
-                !relativePath.Equals("LICENSE-COMMERCIAL", StringComparison.OrdinalIgnoreCase) &&
-                !relativePath.StartsWith("ThirdPartyNotices/", StringComparison.OrdinalIgnoreCase))
+                !relativePath.Equals("LICENSE-COMMERCIAL", StringComparison.OrdinalIgnoreCase))
                 continue;
 
             if (entry.Length > remainingBytes || relativePath.Split('/').Any(segment =>
@@ -877,7 +879,7 @@ finally {
         string encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(invocation));
         foreach (string arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encodedCommand })
             psi.ArgumentList.Add(arg);
-        return Process.Start(psi) ?? throw new InvalidOperationException("Failed to start the WardType updater.");
+        return Process.Start(psi) ?? throw new InvalidOperationException(I18n.Get("updates.could_not_launch_updater"));
     }
 
     private static string ApplyMirror(string mirrorPrefix, string officialUrl)

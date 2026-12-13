@@ -298,6 +298,6 @@ WardType's source is available for review. The [WardType Personal Use License](L
 
 The `src/WardType.Pro/` directory and the Pro components in official builds are covered by the [WardType Pro Commercial License](src/WardType.Pro/LICENSE-COMMERCIAL). A Pro purchase grants use of covered official builds under its purchase terms.
 
-Open **About & Updates → Third-Party Licenses** for links to the dependencies' official licenses.
+Open **About & Updates → Third-Party Licenses** for links to the dependencies' official licenses; the full notice texts are embedded in the app and readable there.
 
 Bitwarden® is a registered trademark of Bitwarden Inc. WardType is an independent project with no affiliation to Bitwarden Inc.

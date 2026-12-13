@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using WardType.Core.Localization;
@@ -13,6 +14,19 @@ namespace WardType.Tests;
 public sealed class AppUpdateManagerTests
 {
     private static readonly GitHubReleaseRepository Repository = GitHubReleaseRepository.Parse("test-owner/wardtype-builds")!;
+
+    [Fact]
+    public void AppAssemblyRecordsDistributionKindForUpdateAssetSelection()
+    {
+        // The updater used to guess self-contained vs portable from the exe size, but trimming can
+        // shrink a standalone build below that guess and make it download the portable asset.
+        var metadata = typeof(WardType.App.App).Assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "WardTypeSelfContained");
+
+        Assert.NotNull(metadata);
+        Assert.True(bool.TryParse(metadata!.Value, out _), "WardTypeSelfContained must be a boolean.");
+    }
 
     [Theory]
     [InlineData(true)]
@@ -257,8 +271,7 @@ public sealed class AppUpdateManagerTests
                 {
                     ("WardType.exe", "MZ-fake-wardtype-binary"),
                     ("LICENSE", "new personal use license"),
-                    ("LICENSE-COMMERCIAL", "new commercial license"),
-                    ("ThirdPartyNotices/Dependency/LICENSE.txt", "new dependency license")
+                    ("LICENSE-COMMERCIAL", "new commercial license")
                 })
                 {
                     using var writer = new StreamWriter(zip.CreateEntry(name).Open());
@@ -291,9 +304,6 @@ public sealed class AppUpdateManagerTests
                 File.WriteAllBytes(fakeExe, Encoding.ASCII.GetBytes("MZ-old"));
                 string license = Path.Combine(unicodeDir, "LICENSE");
                 File.WriteAllText(license, "previous project license");
-                string notices = Path.Combine(unicodeDir, "ThirdPartyNotices");
-                Directory.CreateDirectory(notices);
-                File.WriteAllText(Path.Combine(notices, "old.txt"), "old dependency license");
                 string scriptPath = AppUpdateManager.StageWindowsSelfUpdateScript(zipPath, fakeExe, int.MaxValue, unicodeDir);
                 using var updater = AppUpdateManager.LaunchWindowsUpdaterScript(scriptPath);
                 await updater.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
@@ -303,9 +313,7 @@ public sealed class AppUpdateManagerTests
                 Assert.True(File.Exists(zipPath));
                 Assert.Equal("previous project license", File.ReadAllText(license));
                 Assert.False(File.Exists(Path.Combine(unicodeDir, "LICENSE-COMMERCIAL")));
-                Assert.Equal("old dependency license", File.ReadAllText(Path.Combine(notices, "old.txt")));
-                Assert.Empty(Directory.GetDirectories(notices));
-                Assert.Equal(notices, Assert.Single(Directory.GetDirectories(unicodeDir)));
+                Assert.Empty(Directory.GetDirectories(unicodeDir));
             }
         }
         finally

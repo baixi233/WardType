@@ -98,17 +98,6 @@ if ([string]::IsNullOrWhiteSpace($appVersion)) {
 }
 
 $selfContainedFlag = if ($SelfContained) { 'true' } else { 'false' }
-$resolvedOutput = (Resolve-Path -LiteralPath $output).ProviderPath
-$noticesPath = Join-Path $resolvedOutput 'ThirdPartyNotices'
-if (Test-Path -LiteralPath $noticesPath) {
-    $notices = Get-Item -LiteralPath $noticesPath -Force
-    if ($notices.FullName -ne $noticesPath -or !$notices.PSIsContainer -or
-        ($notices.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        throw "Expected a regular notices directory at $noticesPath."
-    }
-    # Remove the notice directory left by earlier builds in a reused output directory.
-    Remove-Item -LiteralPath $notices.FullName -Recurse -Force
-}
 # MSBuild reads these as properties from the environment, so a Pro-capable local build needs them
 # exported for the publish call (and for the validation step below).
 $previousEnv = @{
