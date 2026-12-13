@@ -129,11 +129,13 @@ public sealed partial class MainWindow
         var repoBtn = UiControls.ActionButton(I18n.Get("updates.github_repo"), UiIcons.ExternalLink);
         repoBtn.IsVisible = AppUpdateManager.RepositoryUrl != null;
         repoBtn.Margin = new Thickness(0, 0, 8, 6);
+        SetUrlToolTip(repoBtn, AppUpdateManager.RepositoryUrl);
         repoBtn.Click += (_, _) => OpenExternalUrl(AppUpdateManager.RepositoryUrl);
 
         var issuesBtn = UiControls.ActionButton(I18n.Get("updates.report_issue"), UiIcons.ExternalLink);
         issuesBtn.IsVisible = AppUpdateManager.IssuesPageUrl != null;
         issuesBtn.Margin = new Thickness(0, 0, 8, 6);
+        SetUrlToolTip(issuesBtn, AppUpdateManager.IssuesPageUrl);
         issuesBtn.Click += (_, _) => OpenExternalUrl(AppUpdateManager.IssuesPageUrl);
 
         var supportLinks = new WrapPanel
@@ -350,7 +352,6 @@ public sealed partial class MainWindow
             ("Semi.Avalonia", "https://github.com/irihitech/Semi.Avalonia/blob/1c69f53c3cc8f49d8974c8c3ddf17e60c2b3f464/LICENSE"),
             ("SkiaSharp / HarfBuzzSharp", "https://github.com/mono/SkiaSharp/blob/9699cdf046a989423a5e5eca68e7fd813486d81c/LICENSE.md"),
             ("ANGLE", "https://github.com/AvaloniaUI/angle/blob/26406952a84f41c4be1e762884cda61fd2e022a9/LICENSE"),
-            ("Inter", "https://github.com/rsms/inter/blob/0a5106e0b/LICENSE.txt"),
             ("MicroCom.Runtime", "https://github.com/kekekeks/MicroCom/blob/cd2fa3c89525fbe7b46bd13f9ec8c77bd829e815/LICENSE"),
             ("Tmds.DBus.Protocol", "https://github.com/tmds/Tmds.DBus/blob/8cb04f66c330b64244e996ff68f685f27f7381a0/COPYING"),
             ("System.Security.Cryptography.ProtectedData", "https://github.com/dotnet/runtime/blob/5535e31a712343a63f5d7d796cd874e563e5ac14/LICENSE.TXT"),
@@ -363,17 +364,27 @@ public sealed partial class MainWindow
         {
             var link = UiControls.ActionButton(name, UiIcons.ExternalLink);
             link.Margin = new Thickness(0, 0, 8, 6);
-            ToolTip.SetTip(link, url);
+            SetUrlToolTip(link, url);
             link.Click += (_, _) => OpenExternalUrl(url);
             links.Children.Add(link);
         }
+
+        var viewNoticesBtn = UiControls.ActionButton(
+            I18n.Get("about.third_party_view_notices"), UiIcons.Info);
+        viewNoticesBtn.HorizontalAlignment = HorizontalAlignment.Left;
+        viewNoticesBtn.Margin = new Thickness(0, 2, 0, 0);
+        viewNoticesBtn.Click += (_, _) => _ = new ThirdPartyNoticesDialog().ShowDialog(this);
 
         return new Expander
         {
             Header = I18n.Get("pro.third_party_licenses"),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Content = links
+            Content = new StackPanel
+            {
+                Spacing = 4,
+                Children = { links, viewNoticesBtn }
+            }
         };
     }
 
@@ -396,6 +407,8 @@ public sealed partial class MainWindow
 
         var check = _controller.LatestUpdateCheck;
         var currentVer = AppUpdateManager.GetCurrentVersion();
+        // Keep the hover hint in step with whatever the button will actually open.
+        SetUrlToolTip(_openReleasePageBtn, check?.LatestRelease?.HtmlUrl ?? AppUpdateManager.ReleasesPageUrl);
 
         if (_navAboutBadge != null)
         {
@@ -686,6 +699,7 @@ public sealed partial class MainWindow
         var check = _controller.LatestUpdateCheck;
         if (check?.LatestRelease == null || check.MatchedAsset == null || _appUpdateCts != null)
             return;
+        if (BlockExitForUnsavedEdits()) return;
 
         _checkUpdateBtn.IsEnabled = false;
         _downloadUpdateBtn.IsEnabled = false;
@@ -720,6 +734,9 @@ public sealed partial class MainWindow
                 !string.IsNullOrEmpty(Environment.ProcessPath) &&
                 verifiedArchive.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
+                // An editor opened during the download must not be discarded by the restart that
+                // follows the update.
+                if (BlockExitForUnsavedEdits()) return;
                 string scriptPath = AppUpdateManager.StageWindowsSelfUpdateScript(
                     verifiedArchive,
                     Environment.ProcessPath,
@@ -763,6 +780,16 @@ public sealed partial class MainWindow
             _aboutUpdateProgressBar.IsVisible = false;
             _cancelUpdateBtn.IsVisible = false;
         }
+    }
+
+    /// <summary>
+    /// Surfaces the real destination on hover, the same way the license and language-pack links do,
+    /// so a button that leaves the app is never a surprise.
+    /// </summary>
+    private static void SetUrlToolTip(Control control, string? url)
+    {
+        if (!string.IsNullOrWhiteSpace(url))
+            ToolTip.SetTip(control, url);
     }
 
     private void OpenExternalUrl(string? url)

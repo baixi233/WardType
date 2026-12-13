@@ -107,6 +107,11 @@ public partial class App : Application
             void OnMacShutdownRequested(object? sender, ShutdownRequestedEventArgs e)
             {
                 if (e.Cancel) return;
+                if (CurrentWindow?.BlockExitForUnsavedEdits() == true)
+                {
+                    e.Cancel = true;
+                    return;
+                }
                 if (_shutdownPreparation != null)
                 {
                     e.Cancel = true;
@@ -206,6 +211,7 @@ public partial class App : Application
         exitItem.Click += async (_, _) =>
         {
             if (_shutdownPreparation != null) return;
+            if (CurrentWindow?.BlockExitForUnsavedEdits() == true) return;
             if (_quickAccess != null) _quickAccess.IsShuttingDown = true;
             var preparation = _shutdownPreparation = _controller?.PrepareForExitAsync() ?? Task.CompletedTask;
             await FinishShutdownAsync(desktop, preparation);
@@ -256,7 +262,8 @@ public partial class App : Application
     /// </summary>
     private long _lastActivationTicks;
     private bool _creatingMainWindow;
-    private bool _activationPending;
+    // Set from the activation pipe thread and read on the UI thread, so keep the write visible.
+    private volatile bool _activationPending;
 
     /// <summary>
     /// Single entry point for tray/menu/pipe activations. A double click on the tray icon raises two

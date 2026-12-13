@@ -1157,18 +1157,25 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task OpenPasswordGeneratorAsync()
+    private void OpenPasswordGenerator()
     {
+        // Shown as a popover, not a modal dialog: clicking the main window (or any other window)
+        // must dismiss it, and a disabled owner would swallow that click instead.
+        if (_activeSensitiveDialog is PasswordGeneratorDialog existing)
+        {
+            existing.Activate();
+            return;
+        }
+
         var dlg = new PasswordGeneratorDialog(_controller);
         _activeSensitiveDialog = dlg;
-        try
+        dlg.Closed += (_, _) =>
         {
-            await dlg.ShowDialog(this);
-        }
-        finally
-        {
-            _activeSensitiveDialog = null;
-        }
+            if (ReferenceEquals(_activeSensitiveDialog, dlg))
+                _activeSensitiveDialog = null;
+        };
+        dlg.Show(this);
+        dlg.Activate();
     }
 
     private async Task<bool> ShowParallelAccountsProPromptAsync()

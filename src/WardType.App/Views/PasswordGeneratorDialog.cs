@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using WardType.App.Services;
 using WardType.App.UI;
 using WardType.Core.Localization;
@@ -49,6 +50,7 @@ public sealed class PasswordGeneratorDialog : Window
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        ShowInTaskbar = false;
         Background = UiPalette.CanvasBg;
 
         _outputBox = new TextBox
@@ -229,6 +231,35 @@ public sealed class PasswordGeneratorDialog : Window
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) Close();
+        };
+
+        // The generator is a transient credential surface, like the quick-access panel: losing focus
+        // must end it instead of leaving a password-bearing window behind the main shell. A dialog
+        // without an owner (and the headless render tests) keeps the explicit close behaviour.
+        bool closeOnDeactivate = false;
+        DateTime openedUtc = DateTime.UtcNow;
+        bool isClosing = false;
+
+        Opened += (_, _) =>
+        {
+            openedUtc = DateTime.UtcNow;
+            closeOnDeactivate = Owner != null;
+        };
+
+        Closing += (_, _) => isClosing = true;
+
+        Deactivated += (_, _) =>
+        {
+            if (!closeOnDeactivate || isClosing) return;
+            // macOS reports a deactivation while the window is still settling into place; ignoring
+            // the first moments avoids closing on the activation that opened it.
+            if ((DateTime.UtcNow - openedUtc).TotalMilliseconds < 180) return;
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!closeOnDeactivate || isClosing || !IsVisible || IsActive) return;
+                Close();
+            }, DispatcherPriority.Background);
         };
     }
 

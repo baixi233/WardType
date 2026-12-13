@@ -586,6 +586,21 @@ public sealed partial class MainWindow : Window
         return I18n.Get("onboarding.cli_ready");
     }
 
+    /// <summary>
+    /// Quitting, restarting with different privileges and applying an update all end the process, so
+    /// none of them may silently discard typed vault edits. Returns true when the caller must abort;
+    /// the editor is brought back into view so the user can save or close it first.
+    /// </summary>
+    internal bool BlockExitForUnsavedEdits()
+    {
+        if (_activeSensitiveDialog is not EntryEditorDialog { HasUnsavedEdits: true } editor) return false;
+
+        ShowFromTray();
+        ShowTransientFooterNotice(I18n.Get("vault.unsaved_changes_before_exit"), isError: true);
+        editor.Activate();
+        return true;
+    }
+
     public void RequestRealExit()
     {
         _allowRealClose = true;
@@ -601,11 +616,14 @@ public sealed partial class MainWindow : Window
         _changelogCts?.Cancel();
         _coreTransferCts?.Cancel();
         _quickAccess?.CloseToast();
+        if (_quickAccess != null)
+            _quickAccess.NoticeRequested -= OnQuickAccessNotice;
         _controller.StateChanged -= OnControllerStateChanged;
         _controller.VaultLocked -= OnVaultLocked;
         _controller.StatusMessageChanged -= OnControllerStatusMessage;
         _controller.UpdateCheckChanged -= RefreshAboutPage;
         I18n.LanguageChanged -= OnLanguageChanged;
+        _searchDebounceTimer.Stop();
         _totpTimer.Stop();
         _footerToastTimer.Stop();
         _macAccessibilityRefreshTimer?.Stop();
@@ -817,7 +835,7 @@ public sealed partial class MainWindow : Window
         if (AvaloniaShortcutHelper.Matches(prefs.GetShortcut(ShortcutIds.MainPasswordGenerator), e))
         {
             e.Handled = true;
-            await OpenPasswordGeneratorAsync();
+            OpenPasswordGenerator();
         }
     }
 

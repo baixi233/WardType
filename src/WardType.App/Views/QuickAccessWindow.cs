@@ -29,6 +29,7 @@ public sealed class QuickAccessWindow : Window
     private readonly AppController _controller;
     private readonly CapturedWindowTarget _target;
     private readonly CancellationTokenSource _fillCts = new();
+    private bool _fillInFlight;
 
     private readonly Border _browserNoticeBadge;
 
@@ -123,6 +124,7 @@ public sealed class QuickAccessWindow : Window
         elevateBtn.IsVisible = StartupAndElevationService.IsSupported && !StartupAndElevationService.IsRunningAsAdministrator;
         elevateBtn.Click += async (_, _) =>
         {
+            if (App.CurrentWindow is MainWindow main && main.BlockExitForUnsavedEdits()) return;
             if (StartupAndElevationService.TryRestartElevated(out var err))
             {
                 if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -513,7 +515,9 @@ public sealed class QuickAccessWindow : Window
         {
             _isClosing = true;
             _fillCts.Cancel();
-            _fillCts.Dispose();
+            // Never dispose the token source under a fill that is still unwinding: it would turn a
+            // normal cancellation into an ObjectDisposedException. The fill disposes it when it ends.
+            if (!_fillInFlight) _fillCts.Dispose();
             _controller.StatusMessageChanged -= OnControllerStatus;
             _controller.StateChanged -= SyncFullViewState;
         };
@@ -974,6 +978,7 @@ public sealed class QuickAccessWindow : Window
         var selected = SelectedCandidate;
         if (selected == null || _submittingOrModal) return;
         _submittingOrModal = true;
+        _fillInFlight = true;
         try
         {
             nint? myHwnd = TryGetPlatformHandle()?.Handle;
@@ -1006,9 +1011,23 @@ public sealed class QuickAccessWindow : Window
                 Activate();
             }
         }
+        catch (OperationCanceledException)
+        {
+            // The panel was closed or the vault locked mid-fill; the cancellation is expected.
+        }
         finally
         {
             _submittingOrModal = false;
+            _fillInFlight = false;
+            if (_isClosing)
+            {
+                _fillCts.Dispose();
+            }
+            else if (Opacity == 0 && IsVisible)
+            {
+                // A failed or aborted fill must never leave an invisible but focused panel behind.
+                Opacity = 1;
+            }
         }
     }
 

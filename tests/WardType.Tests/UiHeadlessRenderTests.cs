@@ -30,7 +30,6 @@ public static class HeadlessTestAppBuilder
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<WardType.App.App>()
             .UseSkia()
-            .WithInterFont()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions
             {
                 UseHeadlessDrawing = false
@@ -226,6 +225,55 @@ public sealed class UiHeadlessRenderTests
             finally
             {
                 editor.Close();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ExitIsBlockedWhileAnEditorHasUnsavedEdits()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-unsaved-exit-");
+        try
+        {
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()), new InMemoryVault(), new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            await controller.UnlockWithMasterPasswordAsync("demo");
+
+            var main = new MainWindow(controller);
+            try
+            {
+                main.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                var newEntry = main.GetVisualDescendants().OfType<Button>().First(button =>
+                    button.IsEffectivelyVisible &&
+                    button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == I18n.Get("vault.new")));
+                newEntry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                var editor = Assert.Single(main.OwnedWindows.OfType<EntryEditorDialog>());
+                var nameBox = Assert.Single(editor.GetVisualDescendants().OfType<TextBox>(),
+                    box => AutomationProperties.GetName(box) == I18n.Get("a11y.entry_name"));
+                nameBox.Text = "Unsaved draft";
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.True(main.BlockExitForUnsavedEdits());
+                Assert.True(main.IsVisible);
+                Assert.Contains(main.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Text == I18n.Get("vault.unsaved_changes_before_exit"));
+
+                editor.Close();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(main.BlockExitForUnsavedEdits());
+            }
+            finally
+            {
+                main.RequestRealExit();
             }
         }
         finally
@@ -568,7 +616,8 @@ public sealed class UiHeadlessRenderTests
                 expander => expander.IsEffectivelyVisible && Equals(expander.Header, "第三方许可"));
             licenses.IsExpanded = true;
             Dispatcher.UIThread.RunJobs();
-            var links = Assert.IsType<WrapPanel>(licenses.Content);
+            var licenseBody = Assert.IsType<StackPanel>(licenses.Content);
+            var links = Assert.Single(licenseBody.Children.OfType<WrapPanel>());
             Assert.NotEmpty(links.Children);
             Assert.All(links.Children, control =>
             {
@@ -749,6 +798,21 @@ public sealed class UiHeadlessRenderTests
         if (!string.IsNullOrEmpty(previewDir))
             loginFrame!.Save(Path.Combine(previewDir, "preview-login.png"));
         loginDlg.Close();
+
+        // Render the read-only third-party notices viewer backed by the embedded assembly resource.
+        var noticesDlg = new ThirdPartyNoticesDialog();
+        try
+        {
+            noticesDlg.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(noticesDlg.CaptureRenderedFrame());
+            var noticesText = Assert.Single(noticesDlg.GetVisualDescendants().OfType<SelectableTextBlock>());
+            Assert.False(string.IsNullOrEmpty(noticesText.Text));
+        }
+        finally
+        {
+            noticesDlg.Close();
+        }
 
         // Render MainWindow & PasswordGeneratorDialog in Dark Mode + verify redacted diagnostics contain no secrets
         UiPalette.ApplyTheme("dark");

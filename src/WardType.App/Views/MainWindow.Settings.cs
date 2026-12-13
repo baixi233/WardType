@@ -85,6 +85,7 @@ public sealed partial class MainWindow
 
         var openLocalesDirBtn = UiControls.ActionButton(
             I18n.Get("settings.language_packs.open_folder"));
+        ToolTip.SetTip(openLocalesDirBtn, _controller.LocalesDirectory);
         openLocalesDirBtn.Click += (_, _) =>
         {
             try
@@ -140,12 +141,26 @@ public sealed partial class MainWindow
         {
             IsVisible = StartupAndElevationService.IsSupported
         }, I18n.Get("a11y.start_with_system"));
-        _autoStartCheck.IsCheckedChanged += (_, _) =>
+        _autoStartCheck.IsCheckedChanged += async (_, _) =>
         {
             if (!_autoStartCheck.IsVisible || _suppressThemeSelectionEvent) return;
             bool desired = _autoStartCheck.IsChecked == true;
             bool preferElevated = _controller.Preferences.AlwaysRunAsAdmin;
-            if (StartupAndElevationService.SetAutoStartEnabled(desired, preferElevated))
+
+            // Toggling auto-start can spawn schtasks.exe and, for standard users, an elevation
+            // prompt that waits for the user, so it must never run on the UI thread.
+            _autoStartCheck.IsEnabled = false;
+            bool applied;
+            try
+            {
+                applied = await Task.Run(() => StartupAndElevationService.SetAutoStartEnabled(desired, preferElevated));
+            }
+            finally
+            {
+                _autoStartCheck.IsEnabled = true;
+            }
+
+            if (applied)
             {
                 if (desired && preferElevated && StartupAndElevationService.IsRunningAsAdministrator)
                 {
@@ -181,7 +196,7 @@ public sealed partial class MainWindow
             var downloadLanguagesBtn = UiControls.ActionButton(
                 I18n.Get("settings.language_packs.download_more"), UiIcons.ExternalLink);
             downloadLanguagesBtn.Margin = new Thickness(0, 0, 0, 6);
-            ToolTip.SetTip(downloadLanguagesBtn, localesPage.AbsoluteUri);
+            SetUrlToolTip(downloadLanguagesBtn, localesPage.AbsoluteUri);
             downloadLanguagesBtn.Click += (_, _) => OpenExternalUrl(localesPage.AbsoluteUri);
             languagePackActions.Children.Add(downloadLanguagesBtn);
         }
@@ -341,7 +356,7 @@ public sealed partial class MainWindow
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 RefreshSettingsControls();
-                ShowTransientFooterNotice(ex.Message, isError: true);
+                ShowTransientFooterNotice(I18n.Get("settings.could_not_save_auto_lock_policy"), isError: true);
                 return;
             }
             string label = _autoLockCombo.SelectedItem?.ToString() ?? string.Empty;
@@ -589,12 +604,13 @@ public sealed partial class MainWindow
         elevateSelfBtn.IsVisible = StartupAndElevationService.IsSupported;
         elevateSelfBtn.Click += async (_, _) =>
         {
+            if (BlockExitForUnsavedEdits()) return;
             if (StartupAndElevationService.IsRunningAsAdministrator)
             {
                 bool prevAlwaysAdmin = _controller.Preferences.AlwaysRunAsAdmin;
                 _controller.Preferences.AlwaysRunAsAdmin = false;
                 _controller.Preferences.Save();
-                StartupAndElevationService.SyncAutoStartRegistration(preferElevated: false);
+                await Task.Run(() => StartupAndElevationService.SyncAutoStartRegistration(preferElevated: false));
 
                 if (StartupAndElevationService.TryRestartAsStandardUser(out var err))
                 {
@@ -608,7 +624,7 @@ public sealed partial class MainWindow
                 {
                     _controller.Preferences.AlwaysRunAsAdmin = prevAlwaysAdmin;
                     _controller.Preferences.Save();
-                    StartupAndElevationService.SyncAutoStartRegistration(preferElevated: prevAlwaysAdmin);
+                    await Task.Run(() => StartupAndElevationService.SyncAutoStartRegistration(preferElevated: prevAlwaysAdmin));
                     ShowTransientFooterNotice(
                         err ?? I18n.Get("permissions.could_not_restart_as_standard_user_run_from"),
                         isError: true);
@@ -645,6 +661,7 @@ public sealed partial class MainWindow
         _macAccessibilitySettingsBtn = UiControls.ActionButton(
             I18n.Get("macos.grant_macos_accessibility_permission"), UiIcons.Shield);
         _macAccessibilitySettingsBtn.IsVisible = false;
+        ToolTip.SetTip(_macAccessibilitySettingsBtn, I18n.Get("macos.open_accessibility_hint"));
         _macAccessibilitySettingsBtn.Click += (_, _) => RequestMacAccessibility();
         _macAccessibilityStatus = new TextBlock
         {

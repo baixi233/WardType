@@ -184,6 +184,41 @@ jobs:
               ./build.ps1 -Runtime $rid -Version $tag -SelfContained -OutputDirectory $standDir -SkipTests
               $standZip = Get-ChildItem -Path $standDir -Filter "WardType-*-$rid-standalone.zip" | Select-Object -First 1
               Copy-Item $standZip.FullName "artifacts/WardType-$tag-$rid-standalone.zip" -Force
+
+              # The self-contained build is trimmed, which can silently remove reflection paths.
+              # Exporting the language packs exercises System.Text.Json on the trimmed binary.
+              if ($rid -eq 'win-x64') {
+                $standExe = Join-Path $standDir 'WardType.exe'
+                if (!(Test-Path -LiteralPath $standExe)) { throw "Missing trimmed executable at $standExe." }
+                $smokeLocales = Join-Path $standDir 'smoke-locales'
+                # Start-Process waits for the GUI-subsystem executable and reports its exit code;
+                # calling it with & returns immediately and leaves $LASTEXITCODE unset.
+                $smoke = Start-Process -FilePath $standExe -ArgumentList '--export-locales', $smokeLocales -Wait -PassThru
+                if ($smoke.ExitCode -ne 0) { throw "Trimmed build failed --export-locales (exit $($smoke.ExitCode))." }
+                $exported = @(Get-ChildItem -LiteralPath $smokeLocales -File -ErrorAction SilentlyContinue)
+                if ($exported.Count -lt 1) { throw "Trimmed build exported no language packs." }
+                $sample = Join-Path $smokeLocales 'en-US.json'
+                if (!(Test-Path -LiteralPath $sample)) { throw "Trimmed build did not export en-US.json." }
+                if ((Get-Item -LiteralPath $sample).Length -lt 5000) {
+                  throw "Trimmed build exported an empty en-US.json (reflection serialization is broken)."
+                }
+                if (!(Select-String -LiteralPath $sample -SimpleMatch '"navigation.vault"' -Quiet)) {
+                  throw "Trimmed build lost translations (reflection serialization is broken)."
+                }
+                Remove-Item -LiteralPath $smokeLocales -Recurse -Force
+
+                # Trimming also touches the UI stack (Avalonia ships as trimmable); make sure the
+                # shell still starts a real window before the archive is published.
+                $ui = Start-Process -FilePath $standExe -PassThru
+                try {
+                  # Runners are slow and virus scanners inspect the trimmed exe on first launch.
+                  Start-Sleep -Seconds 12
+                  if ($ui.HasExited) { throw "Trimmed build exited during UI startup (exit $($ui.ExitCode))." }
+                }
+                finally {
+                  if (!$ui.HasExited) { Stop-Process -Id $ui.Id -Force }
+                }
+              }
             }
           }
 
@@ -293,30 +328,89 @@ jobs:
             shasum -a 256 WardType-*.dmg > SHA256SUMS-preview-macos.txt
           )
 
+      # The self-contained macOS bundle is trimmed, which can silently remove reflection paths.
+      # Exporting the language packs exercises System.Text.Json on the trimmed binary before release.
+      - name: Smoke test trimmed bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          HOST_ARCH="$(uname -m)"
+          TESTED=0
+          apps=(artifacts/stage-osx-*/WardType.app/Contents/MacOS/WardType)
+          if [[ ${#apps[@]} -eq 0 ]]; then
+            echo "::error::no staged macOS app found under artifacts/stage-osx-*"
+            exit 1
+          fi
+          for APP in "${apps[@]}"; do
+            # Only the host architecture can be executed; Rosetta is not guaranteed here.
+            case "$APP" in
+              *osx-arm64*) [[ "$HOST_ARCH" == "arm64" ]] || continue ;;
+              *osx-x64*)   [[ "$HOST_ARCH" == "x86_64" ]] || continue ;;
+            esac
+            TESTED=$((TESTED + 1))
+            OUT="$(mktemp -d)"
+            "$APP" --export-locales "$OUT"
+            COUNT="$(find "$OUT" -maxdepth 1 -type f | wc -l | tr -d ' ')"
+            if [[ "$COUNT" -lt 1 ]]; then
+              echo "::error::$APP exported no language packs (trimmed build is broken)"
+              exit 1
+            fi
+            SAMPLE="$OUT/en-US.json"
+            if [[ ! -f "$SAMPLE" ]] || [[ "$(wc -c < "$SAMPLE" | tr -d ' ')" -lt 5000 ]] ||
+               ! grep -q '"navigation.vault"' "$SAMPLE"; then
+              echo "::error::$APP lost translations (reflection serialization is broken under trimming)"
+              exit 1
+            fi
+            rm -rf "$OUT"
+          done
+          if [[ "$TESTED" -eq 0 ]]; then
+            echo "::warning::no staged bundle matches the runner architecture ($HOST_ARCH); trimmed smoke test skipped"
+          fi
+
       # macOS happily starts the bundle executable while LaunchServices already runs one, and two
       # instances each own a bw serve child and show diverging vault state. Fail the run if the guard
       # that prevents that regresses.
       - name: Smoke test single instance
         shell: bash
         run: |
-          set -uo pipefail
-          APP="artifacts/stage-osx-x64/WardType.app/Contents/MacOS/WardType"
-          test -x "$APP"
-          "$APP" --tray >/tmp/wardtype-first.log 2>&1 &
-          sleep 8
-          "$APP" --tray >/tmp/wardtype-second.log 2>&1 || true
-          sleep 5
-          count="$(pgrep -f "$APP" | wc -l | tr -d ' ')"
-          echo "running WardType processes: $count"
-          if [[ "$count" == "0" ]]; then
-            echo "::warning::the app did not stay running in this environment, single-instance check skipped"
-          elif [[ "$count" -gt 1 ]]; then
-            echo "::error::a second launch started a second instance"
-            tail -20 /tmp/wardtype-first.log /tmp/wardtype-second.log
-            pkill -f "$APP" || true
+          set -euo pipefail
+          shopt -s nullglob
+          HOST_ARCH="$(uname -m)"
+          TESTED=0
+          apps=(artifacts/stage-osx-*/WardType.app/Contents/MacOS/WardType)
+          if [[ ${#apps[@]} -eq 0 ]]; then
+            echo "::error::no staged macOS app found under artifacts/stage-osx-*"
+            ls -R artifacts | head -50
             exit 1
           fi
-          pkill -f "$APP" || true
+          for APP in "${apps[@]}"; do
+            # Only the host architecture can be executed; Rosetta is not guaranteed here.
+            case "$APP" in
+              *osx-arm64*) [[ "$HOST_ARCH" == "arm64" ]] || continue ;;
+              *osx-x64*)   [[ "$HOST_ARCH" == "x86_64" ]] || continue ;;
+            esac
+            TESTED=$((TESTED + 1))
+            echo "single-instance check: $APP"
+            "$APP" --tray >/tmp/wardtype-first.log 2>&1 &
+            sleep 8
+            "$APP" --tray >/tmp/wardtype-second.log 2>&1 || true
+            sleep 5
+            count="$(pgrep -f "$APP" | wc -l | tr -d ' ' || true)"
+            echo "running WardType processes: $count"
+            if [[ "$count" == "0" ]]; then
+              echo "::warning::$APP did not stay running in this environment, single-instance check skipped"
+            elif [[ "$count" -gt 1 ]]; then
+              echo "::error::a second launch started a second instance"
+              tail -20 /tmp/wardtype-first.log /tmp/wardtype-second.log
+              pkill -f "$APP" || true
+              exit 1
+            fi
+            pkill -f "$APP" || true
+          done
+          if [[ "$TESTED" -eq 0 ]]; then
+            echo "::warning::no staged bundle matches the runner architecture ($HOST_ARCH); single-instance check skipped"
+          fi
 
       - name: Upload macOS preview artifacts
         uses: actions/upload-artifact@v6

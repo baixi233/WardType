@@ -120,7 +120,8 @@ public static class Program
             else
             {
                 // Self-heal stale or duplicated auto-start entries on every standalone launch.
-                StartupAndElevationService.SyncAutoStartRegistration(bootPrefs.AlwaysRunAsAdmin);
+                // schtasks can take seconds, so never let it delay the first window.
+                _ = Task.Run(() => StartupAndElevationService.SyncAutoStartRegistration(bootPrefs.AlwaysRunAsAdmin));
             }
         }
 
@@ -159,7 +160,6 @@ public static class Program
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
-            .WithInterFont()
             .LogToTrace();
 
     private static void TrySignalExistingInstance(bool showWindow)
