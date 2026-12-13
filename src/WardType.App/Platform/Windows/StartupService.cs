@@ -6,6 +6,7 @@ using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32;
 using WardType.Core.Configuration;
+using WardType.Core.Localization;
 
 namespace WardType.App.Platform.Windows;
 
@@ -315,14 +316,14 @@ public static class StartupAndElevationService
         cancelled = false;
         if (!OperatingSystem.IsWindows())
         {
-            error = "Elevation is only supported on Windows.";
+            error = I18n.Get("permissions.elevation_requires_windows");
             return false;
         }
 
         string? exePath = ResolveExecutableLaunchPath();
         if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath))
         {
-            error = "Cannot locate WardType executable path.";
+            error = I18n.Get("permissions.could_not_locate_wardtype_executable");
             return false;
         }
 
@@ -363,14 +364,14 @@ public static class StartupAndElevationService
         error = null;
         if (!OperatingSystem.IsWindows())
         {
-            error = "De-elevation is only supported on Windows.";
+            error = I18n.Get("permissions.deelevation_requires_windows");
             return false;
         }
 
         string? exePath = ResolveExecutableLaunchPath();
         if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath))
         {
-            error = "Cannot locate WardType executable path.";
+            error = I18n.Get("permissions.could_not_locate_wardtype_executable");
             return false;
         }
 
@@ -386,7 +387,7 @@ public static class StartupAndElevationService
             uint shellPid = ResolveShellProcessId();
             if (shellPid == 0)
             {
-                error = "Unable to locate desktop shell process (explorer.exe).";
+                error = I18n.Get("permissions.could_not_locate_explorer_process");
                 return false;
             }
 

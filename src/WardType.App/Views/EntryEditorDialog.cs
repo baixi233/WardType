@@ -58,6 +58,9 @@ public sealed class EntryEditorDialog : Window
 
     public LoginDetails? SavedEntry { get; private set; }
 
+    /// <summary>True while the dialog holds edits the user has not saved yet.</summary>
+    internal bool HasUnsavedEdits => _hasLocalEdits;
+
     public EntryEditorDialog(AppController controller, LoginDetails? existing, string? defaultAccountId = null)
     {
         _controller = controller;
@@ -265,7 +268,9 @@ public sealed class EntryEditorDialog : Window
         };
 
         _websitesListPanel = new StackPanel { Spacing = 6 };
-        _newWebsiteBox = new TextBox { Watermark = "https://example.com/login", Height = 34, CornerRadius = new CornerRadius(8) };
+        _newWebsiteBox = UiControls.Accessible(
+            new TextBox { Watermark = "https://example.com/login", Height = 34, CornerRadius = new CornerRadius(8) },
+            I18n.Get("a11y.entry_uri"));
         var addWebBtn = UiControls.ActionButton(I18n.Get("entry.add_uri"), UiIcons.Plus, padding: new Thickness(12, 5));
         void AddWebsiteFromInput()
         {

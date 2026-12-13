@@ -141,13 +141,13 @@ public sealed class AccountLoginDialog : Window
             GroupName = "LoginMode"
         };
 
-        _clientIdBox = new TextBox
+        _clientIdBox = UiControls.Accessible(new TextBox
         {
             Text = saved?.ClientId ?? string.Empty,
             Watermark = I18n.Get("accounts.e_g_user_xxxxxxxx_xxxx"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        };
+        }, I18n.Get("accounts.client_id"));
         _clientIdBox.Classes.Add("clearButton");
         _clientSecretBox = UiControls.PasswordBox(
             I18n.Get("accounts.paste_personal_api_key_client_secret"),
@@ -177,8 +177,8 @@ public sealed class AccountLoginDialog : Window
             Children =
             {
                 apiKeyGuide,
-                new StackPanel { Children = { UiControls.SectionLabel("Client ID *"), _clientIdBox } },
-                new StackPanel { Children = { UiControls.SectionLabel("Client Secret *"), _clientSecretBox } }
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("accounts.client_id")), _clientIdBox } },
+                new StackPanel { Children = { UiControls.SectionLabel(I18n.Get("accounts.client_secret")), _clientSecretBox } }
             }
         };
 

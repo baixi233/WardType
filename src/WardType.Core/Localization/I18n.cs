@@ -566,6 +566,7 @@ public static class I18n
         Seed("navigation.core_cli", "核心管理", "Core CLI", "コア管理 (CLI)");
         Seed("navigation.settings", "偏好设置", "Settings", "環境設定");
         Seed("navigation.global_auto_type", "全局快捷填充", "Global Auto-Type", "グローバル自動入力");
+        Seed("navigation.brand_tagline", "桌面自动填充", "Desktop Auto-Type", "デスクトップ自動入力", "桌面自動填入");
         Seed("navigation.change_shortcut", "修改快捷键 →", "Change shortcut →", "ショートカット変更 →");
         Seed("vault.status.locked", "未解锁", "Locked", "ロック中");
         Seed("navigation.checking_status", "正在检查状态…", "Checking status…", "状態を確認中…");
@@ -641,17 +642,15 @@ public static class I18n
         Seed("a11y.github_mirror", "GitHub 加速前缀", "GitHub mirror prefix", "GitHub ミラー接頭辞", "GitHub 加速前綴");
         Seed("a11y.hide_panel_on_blur", "失焦时隐藏面板", "Hide the panel on blur", "フォーカスを外すとパネルを隠す", "失焦時隱藏面板");
         Seed("a11y.copy_totp_after_fill", "填充后复制验证码", "Copy the code after filling", "入力後にコードをコピー", "填入後複製驗證碼");
-        Seed("a11y.private_cli_pipe", "私有 CLI 管道", "Private CLI pipe", "プライベート CLI パイプ", "私有 CLI 管道");
         Seed("a11y.server_url", "服务器地址", "Server URL", "サーバー URL", "伺服器位址");
         Seed("a11y.email", "账号邮箱", "Account email", "アカウントのメール", "帳號電子郵件");
-        Seed("a11y.master_password", "主密码", "Master password", "マスターパスワード", "主密碼");
         Seed("a11y.entry_name", "条目名称", "Entry name", "項目名", "項目名稱");
         Seed("a11y.entry_username", "用户名", "Username", "ユーザー名", "使用者名稱");
-        Seed("a11y.entry_password", "密码", "Password", "パスワード", "密碼");
         Seed("a11y.entry_uri", "登录网址", "Login URL", "ログイン URL", "登入網址");
         Seed("a11y.entry_notes", "备注", "Notes", "メモ", "備註");
         Seed("a11y.matching_logins", "匹配的登录条目", "Matching logins", "一致するログイン項目", "符合的登入項目");
         Seed("vault.account_filter", "账号筛选", "Account Filter", "アカウント絞り込み", "帳號篩選");
+        Seed("vault.unsaved_changes_before_exit", "条目还有未保存的修改，已取消操作。请先保存或关闭编辑器。", "This entry has unsaved changes, so the action was cancelled. Save or close the editor first.", "この項目には未保存の変更があるため、操作を中止しました。先に保存するかエディターを閉じてください。", "項目還有未儲存的變更，已取消操作。請先儲存或關閉編輯器。");
         Seed("vault.logins", "登录条目", "Logins", "ログイン項目");
         Seed("vault.search_name_username_or_domain", "搜索名称、用户名或域名…", "Search name, username, or domain…", "名前、ユーザー名、ドメインを検索…");
         Seed("vault.new", "新建", "New", "新規");
@@ -668,7 +667,6 @@ public static class I18n
 
         // Inspector Pane
         Seed("entry.edit", "编辑条目", "Edit", "編集");
-        Seed("vault.trash", "回收站", "Trash", "ゴミ箱");
         Seed("vault.desktop_and_web_login", "桌面与通用登录凭据", "Desktop & Web Login", "デスクトップ＆汎用ログイン資格情報");
         Seed("vault.copy", "复制", "Copy", "コピー");
         Seed("vault.username_copied", "已复制用户名。", "Username copied.", "ユーザー名をコピーしました。");
@@ -689,7 +687,6 @@ public static class I18n
             "デスクトップ自動入力ルールが未設定です。右上の「対象ウィンドウへドラッグ」をアプリのウィンドウへドラッグするとワンクリックで紐付け・暗号化同期されます。");
         Seed("vault.regex", "正则", "Regex", "正規表現");
         Seed("vault.remove", "移除", "Remove", "削除");
-        Seed("vault.sequence", "专属序列：{0}", "Sequence: {0}", "専用シーケンス：{0}");
         Seed("vault.desktop_auto_type_matching_rules", "桌面 Auto-Type 匹配规则", "Desktop Auto-Type Matching Rules", "デスクトップ Auto-Type 一致ルール");
         Seed("vault.saved_as_never_match_bitwarden_so_browser_autofill", "在 Bitwarden 中设为「永不匹配」，不影响网页扩展填充", "Saved as 'Never match' in Bitwarden so browser autofill is unaffected", "Bitwarden 側では「一致しない (Never)」として保存され、ブラウザ拡張機能に影響しません");
         Seed("vault.website_uris", "关联网站 URI", "Website URIs", "関連ウェブサイト URI");
@@ -721,11 +718,8 @@ public static class I18n
             "保管庫の暗号化同期を担う公式 Bitwarden CLI のダウンロード・検証・切り替えを行います。");
         Seed("cli.browse_local", "选择本地 {0}…", "Browse local {0}…", "ローカルの {0} を選択…");
         Seed("cli.activate_selected_version", "切换启用该版本", "Activate Selected Version", "選択バージョンを有効化");
-        Seed("cli.managed_local_cli_versions", "本机已下载管理的核心版本", "Managed Local CLI Versions", "ダウンロード済みのローカル CLI バージョン");
-        Seed("cli.bitwarden_cli_not_configured", "尚未配置 Bitwarden CLI 核心", "Bitwarden CLI Not Configured", "Bitwarden CLI コアが未設定です");
         Seed("cli.active_bitwarden_cli_v", "当前启用  ·  Bitwarden CLI v{0}", "Active  ·  Bitwarden CLI v{0}", "現在有効  ·  Bitwarden CLI v{0}");
         Seed("cli.active_bitwarden_cli", "当前启用  ·  Bitwarden CLI", "Active  ·  Bitwarden CLI", "現在有効  ·  Bitwarden CLI");
-        Seed("cli.download_official_cli_from_github_releases", "从 GitHub Releases 在线下载核心", "Download Official CLI from GitHub Releases", "GitHub Releases から公式 CLI をダウンロード");
         Seed("cli.e_g_https_proxy_example_com_leave_blank", "例如 https://proxy.example.com/ （留空则直连 GitHub，查询失败自动回退直连）",
             "e.g. https://proxy.example.com/ (leave blank for direct GitHub; auto-falls back on error)",
             "例: https://proxy.example.com/ （空欄で GitHub 直接接続、失敗時は自動的に直接接続へフォールバック）");
@@ -743,10 +737,6 @@ public static class I18n
         Seed("cli.downloading_bitwarden_cli_v", "正在下载 Bitwarden CLI v{0} · {1}%", "Downloading Bitwarden CLI v{0} · {1}%", "Bitwarden CLI v{0} をダウンロード中 · {1}%");
 
         // Settings Page & Language Pack Management
-        Seed("settings.language_packs.section_title", "界面语言与单语言包扩展 (i18n)", "Interface Language & Single-Language Packs (i18n)", "表示言語と単一言語パック拡張 (i18n)");
-        Seed("settings.language_packs.description", "默认自动跟随系统语言。支持将独立的单语言 JSON 包放入 WardTypeData/locales/ 目录扩展更多语言。",
-            "Defaults to your OS language. Drop standalone single-language JSON files into the WardTypeData/locales/ folder to add or customize languages.",
-            "既定では OS のシステム言語に自動追従します。WardTypeData/locales/ フォルダに単一言語 JSON ファイルを配置して言語を追加・カスタマイズできます。");
         Seed("settings.language_packs.reload", "刷新语言包", "Reload Packs", "言語パックを再読込");
         Seed("settings.language_packs.export_templates", "导出参考模板", "Export Templates", "テンプレート出力");
         Seed("settings.language_packs.open_folder", "打开语言包目录", "Open Locales Folder", "フォルダを開く");
@@ -781,7 +771,6 @@ public static class I18n
             "{0} は他のプログラムで使用中のため、元のショートカット {1} を維持しました。");
 
         // Security & Quick Unlock Card
-        Seed("security.account_credentials_quick_unlock_security", "账号凭据、快捷解锁与安全防护", "Account Credentials, Quick Unlock & Security", "アカウント資格情報・クイック解除・セキュリティ");
         Seed("security.set_change_quick_pin", "设置 / 修改快捷 PIN", "Set / Change Quick PIN", "クイック PIN の設定・変更");
         Seed("security.unlock_vault_before_setting_quick_pin", "请先解锁保管库，再设置本地快捷 PIN。", "Please unlock the vault before setting a Quick PIN.", "先に保管庫のロックを解除してからクイック PIN を設定してください。");
         Seed("security.clear_pin", "清除 PIN", "Clear PIN", "PIN を消去");
@@ -792,7 +781,6 @@ public static class I18n
         Seed("security.every_15_minutes", "每 15 分钟自动同步", "Every 15 minutes", "15 分ごとに自動同期");
         Seed("security.every_30_minutes", "每 30 分钟自动同步", "Every 30 minutes", "30 分ごとに自動同期");
         Seed("security.every_60_minutes", "每 60 分钟自动同步", "Every 60 minutes", "60 分ごとに自動同期");
-        Seed("security.appearance_theme_dark_light", "界面主题 (Dark / Light)", "Appearance Theme (Dark / Light)", "外観テーマ (Dark / Light)");
         Seed("security.follow_system_theme", "跟随系统主题", "Follow System Theme", "システム設定に従う");
         Seed("security.light_mode", "浅色模式 (Light)", "Light Mode", "ライトモード");
         Seed("security.dark_mode", "深色模式 (Dark)", "Dark Mode", "ダークモード");
@@ -850,7 +838,6 @@ public static class I18n
         // Auto-Type & Server Card
         Seed("settings.auto_type.delay_after_tab_key_ms", "Tab 切换输入框后等待（毫秒）", "Delay After Tab Key (ms)", "Tab キー移動後の待機時間（ミリ秒）");
         Seed("settings.auto_type.per_character_interval_ms", "单字符输入间隔（毫秒，防丢字）", "Per-Character Interval (ms)", "文字入力間隔（ミリ秒・文字落ち防止）");
-        Seed("accounts.server_url_hint", "Bitwarden 服务器地址（官方云 US / EU 或自建 Vaultwarden HTTPS 地址）", "Bitwarden Server URL (Official US / EU Cloud or self-hosted Vaultwarden HTTPS URL)", "Bitwarden サーバー URL（公式クラウド US / EU または自前 Vaultwarden HTTPS URL）");
         Seed("settings.auto_type.enter_valid_https_server_url_e_g_https", "请输入有效的 HTTPS 服务器地址，例如 https://vault.bitwarden.com 。", "Please enter a valid HTTPS server URL, e.g. https://vault.bitwarden.com.", "有効な HTTPS サーバー URL（例: https://vault.bitwarden.com）を入力してください。");
 
         // Matching & Badges
@@ -888,9 +875,6 @@ public static class I18n
         Seed("shortcuts.shortcuts", "快捷键", "Shortcuts", "ショートカット");
         Seed("shortcuts.shortcut_manager", "快捷键管理", "Shortcut Manager", "ショートカット管理");
         Seed("shortcuts.reset_all_defaults", "全部恢复默认", "Reset All Defaults", "すべて既定に戻す");
-        Seed("shortcuts.view_customize_reset_all_global_quick_access_main", "集中查看、自定义与重置全局唤起、快捷填充面板与主窗口的全部快捷键；支持冲突自动检测。",
-            "View, customize, and reset all Global, Quick Access, and Main Window shortcuts in one place with automatic conflict checks.",
-            "グローバル起動・クイック入力パネル・メインウィンドウの全ショートカットを一元管理し、競合を自動検出します。");
         Seed("shortcuts.global_system_shortcut", "全局系统快捷键", "Global System Shortcut", "グローバルシステムショートカット");
         Seed("shortcuts.global.description", "在任意桌面软件前台按下均可唤起，与其他软件冲突时会自动保留原热键。",
             "Active system-wide across all apps; automatically rolls back if occupied by another app.",
@@ -904,7 +888,6 @@ public static class I18n
             "Active while the WardType main window is focused for faster search, sync, and locking.",
             "WardType メインウィンドウがアクティブな時に有効です。検索・新規・同期・ロックを高速化します。");
         Seed("shortcuts.fixed_navigation", "固定导航键：", "Fixed navigation: ", "固定ナビゲーションキー：");
-        Seed("shortcuts.smart_fill", "智能填充", "Smart Fill", "スマート入力");
         Seed("shortcuts.select_item", "切换候选", "Select Item", "候補を選択");
         Seed("shortcuts.close_abort", "关闭 / 中止填充", "Close / Abort", "閉じる / 中止");
         Seed("shortcuts.active", "已生效", "Active", "有効");
@@ -971,34 +954,6 @@ public static class I18n
         Seed("updates.portable", "便携版", "Portable", "ポータブル版");
         Seed("updates.desktop_app", "桌面应用", "Desktop App", "デスクトップアプリ");
         Seed("about.app_description", "面向 Bitwarden 与 Vaultwarden 的轻量桌面客户端，支持 Auto-Type 快捷填充、端到端加密同步，不收集遥测数据。", "Lightweight desktop client for Bitwarden and Vaultwarden with Auto-Type, end-to-end encrypted sync, and zero telemetry.", "Bitwarden と Vaultwarden 向けの軽量デスクトップクライアント。自動入力とエンドツーエンド暗号化同期に対応し、テレメトリは収集しません。", "適用於 Bitwarden 與 Vaultwarden 的輕量桌面用戶端，支援 Auto-Type 快捷填寫、端對端加密同步，且不收集遙測資料。");
-        Seed("updates.check_updates_silently_on_startup", "启动时静默检查更新", "Check for Updates Silently on Startup", "起動時にバックグラウンドで更新を確認");
-        Seed("updates.checks_official_github_releases_at_most_once_every", "每 24 小时最多直连 GitHub 查询一次公开发行记录，发现新版时在侧栏提示",
-            "Checks official GitHub releases at most once every 24 hours and shows new versions in the sidebar",
-            "公式 GitHub リリースを 24 時間に最大 1 回確認し、新版をサイドバーに表示します");
-        Seed("updates.portable_data_directory", "便携数据目录：{0}", "Portable Data Directory: {0}", "ポータブルデータフォルダ: {0}");
-        Seed("updates.software_update_sha_256_verified", "软件更新（SHA-256 完整性校验）", "Software Update (SHA-256 Verified)", "ソフトウェア更新（SHA-256 検証付き）");
-        Seed("updates.release_source_description", "直接从 GitHub 获取发行信息和 SHA-256 摘要。镜像可加速安装包下载，安装前始终核对官方摘要。",
-            "Release information and SHA-256 checksums come directly from GitHub. Mirrors can speed up package downloads, which are always checked against the official checksum.",
-            "リリース情報と SHA-256 チェックサムは GitHub から直接取得します。ミラーはダウンロードの高速化に使用でき、インストール前には公式チェックサムを必ず検証します。");
-        Seed("updates.auto_type_behavior_server_network", "Auto-Type 行为、服务器与网络", "Auto-Type Behavior, Server & Network", "自動入力の動作・サーバー・ネットワーク");
-        Seed("updates.github_https_mirror_prefix_optional_shared_by_core", "GitHub HTTPS 加速前缀（可选，全局应用于核心下载与软件更新）",
-            "GitHub HTTPS Mirror Prefix (Optional, shared by Core CLI & App Updates)",
-            "GitHub HTTPS ミラー接頭辞（任意・コア管理とアプリ更新で共用）");
-        Seed("updates.configure_mirror", "配置加速…", "Configure Mirror…", "ミラー設定…");
-        Seed("updates.github_route_direct_github_click_configure_mirror_if", "GitHub 通道：直连 GitHub（网络受限时可点击右侧配置加速前缀）",
-            "GitHub Route: Direct GitHub (click Configure Mirror if needed)",
-            "GitHub 経路: 直接接続（必要に応じて右側からミラー設定可能）");
-        Seed("updates.github_route_auto_falls_back_direct", "GitHub 通道：{0}（失败自动回退直连）",
-            "GitHub Route: {0} (auto-falls back to direct)",
-            "GitHub 経路: {0}（失敗時は直接接続へ自動切替）");
-        Seed("updates.configure_github_https_mirror", "配置 GitHub HTTPS 加速前缀", "Configure GitHub HTTPS Mirror", "GitHub HTTPS ミラー接頭辞を設定");
-        Seed("updates.e_g_https_proxy_example_com_leave_blank", "例如 https://proxy.example.com/ （留空则直连 GitHub）",
-            "e.g. https://proxy.example.com/ (leave blank for direct GitHub)",
-            "例: https://proxy.example.com/ （空欄で GitHub 直接接続）");
-        Seed("updates.shared_globally_by_both_core_cli_about_updates", "全局同步应用于「核心管理」与「关于与更新」（等同于偏好设置中的同名配置）。留空则直连 GitHub；若加速节点超时或不可用，系统会自动回退直连。",
-            "Shared globally by both Core CLI and About & Updates (synced with Settings). Leave blank for direct GitHub; failed mirror requests automatically fall back to direct.",
-            "コア管理とアプリ更新でグローバル共用されます（設定画面と連動）。空欄で直接接続し、ミラー障害時は自動で直接接続へ切り替わります。");
-        Seed("updates.use_direct", "恢复直连", "Use Direct", "直接接続に戻す");
         Seed("updates.saved_global_mirror_prefix", "已保存全局加速前缀：{0}", "Saved global mirror prefix: {0}", "グローバルミラー接頭辞を保存しました: {0}");
         Seed("totp.invalid_key_edit_hint", "验证码密钥格式无效，无法解析生成动态码（请点击右上角「编辑条目」修正）",
             "Invalid authenticator key format; unable to generate code (click Edit to fix)",
@@ -1009,10 +964,8 @@ public static class I18n
         Seed("updates.download_and_update", "下载并自动更新", "Download & Update", "ダウンロードして自動更新");
         Seed("updates.download_installer", "下载并打开安装包", "Download Installer", "インストーラーをダウンロード");
         Seed("updates.open_release_page", "打开发布页", "Open Release Page", "リリースページを開く");
+        Seed("updates.could_not_launch_updater", "无法启动更新程序，请重试或手动打开发布页下载。", "Could not start the updater. Try again or download from the release page.", "アップデーターを起動できませんでした。再試行するか、リリースページから手動でダウンロードしてください。", "無法啟動更新程式，請重試或手動打開發行頁下載。");
         Seed("updates.release_notes_and_changelog", "更新日志 (Changelog)", "Release Notes & Changelog", "更新履歴 (Changelog)");
-        Seed("about.page_description", "查看当前版本信息、检查并安全安装 WardType 新版本，以及浏览各版本更新日志。",
-            "Inspect build details, verify and install WardType updates securely, and browse release notes.",
-            "現在のバージョン確認、WardType の安全な更新、および各バージョンの更新履歴を閲覧できます。");
         Seed("updates.current_version_wardtype_v", "当前版本：WardType v{0}", "Current Version: WardType v{0}", "現在のバージョン: WardType v{0}");
         Seed("updates.update_available_wardtype_v_current_v", "发现新版本：WardType v{0}（当前 v{1}）", "Update Available: WardType v{0} (current v{1})", "新しいバージョンが利用可能: WardType v{0}（現在 v{1}）");
         Seed("updates.youre_up_to_date_v", "当前已是最新版本（v{0}）", "You're Up to Date (v{0})", "最新バージョンです（v{0}）");
@@ -1086,7 +1039,6 @@ public static class I18n
         Seed("quick_access.vault_locked_unlock_continue_autofill", "保管库当前已锁定，验证后将直接返回此填充面板。", "Vault is locked. Unlock to continue autofill.", "保管庫はロック中です。認証後そのまま自動入力を続行できます。");
         Seed("vault.vault_auto_locked_due_inactivity", "保管库闲置超时，已自动锁定。", "Vault auto-locked due to inactivity.", "一定時間操作がなかったため保管庫を自動ロックしました。");
         Seed("vault.global_shortcut_updated_to", "全局快捷键已更新为 {0}。", "Global shortcut updated to {0}.", "グローバルショートカットを {0} に更新しました。");
-        Seed("common.bind_app", "关联窗口", "Bind App", "ウィンドウ関連付け");
         Seed("security.switch_to_master_password", "切换主密码", "Master Password", "マスターパスワードへ");
         Seed("cli.mirror_failed_fallback_direct_connection_also_failed", "加速查询失败（{0}）；回退直连也失败（{1}）。", "Mirror failed ({0}); fallback direct connection also failed ({1}).", "ミラー経由の取得に失敗 ({0}) し、直接接続への切替も失敗しました ({1})。");
         Seed("rules.match_value_regex_pattern", "匹配值 / 正则表达式", "Match Value / Regex Pattern", "一致値 / 正規表現パターン");
@@ -1104,7 +1056,6 @@ public static class I18n
         Seed("quick_access.copy_pass", "复制密码", "Copy Pass", "パスワードコピー");
         Seed("quick_access.copy_password_auto_clear_clipboard_after_s", "复制密码并在 {0} 秒后自动清空剪贴板 ({1})", "Copy password and auto-clear clipboard after {0}s ({1})", "パスワードをコピーし {0} 秒後にクリップボードを自動消去 ({1})");
         Seed("entry.encrypted_notes_synced_with_bitwarden", "安全备注（随 Bitwarden 加密同步）", "Encrypted notes (synced with Bitwarden)", "暗号化メモ（Bitwarden と同期）");
-        Seed("common.verifies_zip_size_sha_256_digest_before_installation", "安装前校验 ZIP 大小与 SHA-256 摘要。Windows 和 macOS 的直连与镜像下载均须验证 Bitwarden 发布者签名。", "Verifies ZIP size and SHA-256 before installation. Direct and mirrored downloads on Windows and macOS also require Bitwarden publisher signature verification.", "インストール前に ZIP サイズと SHA-256 を検証します。Windows と macOS では、直接取得とミラー経由の両方で Bitwarden の発行元署名を検証します。");
         Seed("rules.full_window_title", "完整窗口标题", "Window Title", "ウィンドウタイトル");
         Seed("accounts.login.device_verification_required", "官方云触发了新设备邮件或验证码拦截。请改选上方「API Key + 主密码」方式登录（网页端 Settings → Security → Keys 查看 API Key，可免新设备验证直接连接）。", "Bitwarden Cloud triggered new-device verification or CAPTCHA. Please switch to 'API Key + Master Password' mode above (Web Vault -> Settings -> Security -> Keys) to connect directly.", "公式クラウドで新デバイス確認または CAPTCHA が発生しました。上の「API キー + マスターパスワード」方式（Web 保管庫の Settings → Security → Keys）をご利用ください。");
         Seed("accounts.official_eu", "官方欧洲云 (EU)", "Official EU", "公式 EU クラウド");
@@ -1222,7 +1173,6 @@ public static class I18n
         Seed("vault.syncing_vault_with_server", "正在与服务器同步保管库…", "Syncing vault with server…", "サーバーと保管庫を同期中…");
         Seed("accounts.encrypting_and_saving_item", "正在加密保存条目…", "Encrypting and saving item…", "項目を暗号化して保存中…");
         Seed("vault.syncing_latest_item_merging_desktop_rules", "正在同步最新条目并合并桌面规则…", "Syncing latest item and merging desktop rules…", "最新データを同期してデスクトップルールをマージ中…");
-        Seed("common.recording_press_new_key_combination_now_ctrl_alt", "正在录制「{0}」：请直接按下新组合键（支持 Ctrl / Alt / Shift / Win + 字母、数字、空格、回车或功能键；按 Esc 取消）。", "Recording '{0}': press a new key combination now (Ctrl / Alt / Shift / Win + key; press Esc to cancel).", "「{0}」を録音中: 新しいキーの組み合わせを押してください（Esc でキャンセル）。");
         Seed("rules.detecting_move_cursor_over_target_window_release", "拖到目标窗口后松开，按 Esc 取消。", "Drag to the target window and release. Press Esc to cancel.", "対象ウィンドウにドラッグして離します。Esc でキャンセル。", "拖到目標視窗後放開，按 Esc 取消。");
         Seed("updates.checking_wardtype_updates_on_github", "正在从官方 GitHub 检查 WardType 更新…", "Checking for WardType updates on GitHub…", "公式 GitHub で WardType の更新を確認中…");
         Seed("cli.querying_cli_releases_directly_from_github", "正在直连 GitHub 查询 CLI 版本…", "Querying CLI releases directly from GitHub…", "GitHub から直接 CLI バージョン一覧を取得中…");
@@ -1249,6 +1199,8 @@ public static class I18n
         Seed("windows.target_window_has_no_visible_title_matching_by", "目标窗口未公开窗口标题，建议使用应用 EXE 名称匹配。", "Target window has no visible title; matching by App EXE Name is recommended.", "対象ウィンドウにタイトルがありません。アプリ EXE 名での一致をおすすめします。");
         Seed("windows.target_window_elevated_or_protected_by_os_exe", "目标窗口权限较高或受系统保护，无法读取其 EXE 名称（可手动输入或改用窗口标题）。", "Target window is elevated or protected by the OS; EXE name cannot be read (enter manually or match by window title).", "対象ウィンドウが保護されているため EXE 名を読み取れません（手動入力するかタイトル一致を使用してください）。");
         Seed("auto_type.aborted_on_focus_loss", "目标窗口焦点已切换，已立即中止自动输入以保护密码。", "Target window lost focus; auto-type aborted immediately to protect credentials.", "対象ウィンドウからフォーカスが外れたため、保護のため自動入力を中止しました。");
+        Seed("accounts.client_id", "Client ID *", "Client ID *", "Client ID *", "Client ID *");
+        Seed("accounts.client_secret", "Client Secret *", "Client Secret *", "Client Secret *", "Client Secret *");
         Seed("accounts.paste_personal_api_key_client_secret", "粘贴 Personal API Key 的 client_secret", "Paste Personal API Key client_secret", "Personal API Key の client_secret を貼り付け");
         Seed("rules.exact_match", "精确匹配", "Exact Match", "完全一致");
         Seed("rules.exact_match_recommended", "精确匹配（推荐）", "Exact Match", "完全一致（推奨）");
@@ -1313,7 +1265,6 @@ public static class I18n
         Seed("cli.response_not_valid_github_release_json", "返回内容不是有效的 GitHub Release JSON。", "Response is not valid GitHub Release JSON.", "応答が有効な GitHub Release JSON ではありません。");
         Seed("cli.item_not_login_record", "这个条目不是登录类型记录。", "This item is not a login record.", "この項目はログイン形式のレコードではありません。");
         Seed("cli.item_does_not_have_valid_totp_verification_code", "这个条目没有可用的动态验证码 (TOTP)。", "This item does not have a valid TOTP verification code.", "この項目には有効な 2FA コード (TOTP) がありません。");
-        Seed("vault.concurrent_revision_conflict", "远端保管库版本已更新（检测到并发冲突），请先同步后再重试。", "Remote vault revision changed (concurrent edit conflict). Please sync and try again.", "リモートの保管庫が更新されています（競合検出）。同期後に再試行してください。");
         Seed("accounts.connect_bitwarden_vaultwarden", "连接 Bitwarden / Vaultwarden 账号", "Connect Bitwarden / Vaultwarden", "Bitwarden / Vaultwarden に接続");
         Seed("accounts.connect_bitwarden", "连接 Bitwarden 账号", "Connect Bitwarden Account", "Bitwarden アカウントに接続");
         Seed("accounts.connect_and_unlock", "连接并解锁", "Connect & Unlock", "接続してロック解除");
@@ -1350,7 +1301,6 @@ public static class I18n
         Seed("settings.resetting_app_signs_out_bitwarden_account_wipes_local", "重置应用将退出当前 Bitwarden 账号，清除本机缓存、快捷 PIN 与已保存凭据，并将语言、主题、全部快捷键、服务器地址、GitHub 加速前缀及开机自启恢复为出厂默认状态。",
             "Resetting the app signs out your Bitwarden account, wipes local cache, Quick PIN, and saved credentials, and restores language, theme, shortcuts, server URL, GitHub mirror, and auto-start to factory defaults.",
             "アプリをリセットすると Bitwarden アカウントからサインアウトし、ローカルキャッシュ・クイック PIN・資格情報を消去したうえ、言語・テーマ・ショートカット・サーバー URL・GitHub ミラー・自動起動を初期設定へ戻します。");
-        Seed("settings.click_sign_out_above_before_changing_server_url", "请先在上方点击「退出登录」，再切换服务器地址。", "Please click 'Sign Out' above before changing the server URL.", "サーバー URL を変更する前に、上の「サインアウト」をクリックしてください。");
 
         // Global Default Auto-Type Sequence
         Seed("settings.auto_type.invalid_auto_type_sequence", "无效的自动填充序列。", "Invalid Auto-Type sequence.", "自動入力シーケンスが無効です。");
@@ -1358,9 +1308,6 @@ public static class I18n
         Seed("settings.auto_type.default_global", "默认（跟随全局：{0}）", "Default (Global: {0})", "既定（グローバル: {0}）");
 
         // Instant Auto-Save Settings & Transient Footer Notifications
-        Seed("settings.auto_save_hint", "修改选项立即生效，输入框失焦或按回车自动保存；支持自定义语言包、快捷 PIN、输入节奏及服务器地址。",
-            "Selectors and switches apply immediately; text fields save on blur or Enter. Configure languages, Quick PIN, Auto-Type timing, and server URL.",
-            "選択項目やスイッチは即時反映され、入力欄はフォーカス移動または Enter で自動保存されます。言語・クイック PIN・入力速度・サーバー URL を設定できます。");
         Seed("settings.applied_interface_language_switched_to", "已生效：界面语言已切换为「{0}」。", "Applied: Interface language switched to '{0}'.", "反映済み: 表示言語を「{0}」に切り替えました。");
         Seed("settings.applied_theme_switched_to", "已生效：界面主题已切换为「{0}」。", "Applied: Theme switched to '{0}'.", "反映済み: テーマを「{0}」に切り替えました。");
         Seed("settings.applied_auto_lock_policy_set", "已生效：自动锁定策略已设为「{0}」。", "Applied: Auto-lock policy set to '{0}'.", "反映済み: 自動ロックを「{0}」に設定しました。");
@@ -1370,7 +1317,6 @@ public static class I18n
         Seed("settings.applied_per_character_interval_set_ms", "已生效：单字符输入间隔已设为 {0} 毫秒。", "Applied: Per-character interval set to {0} ms.", "反映済み: 文字入力間隔を {0} ミリ秒に設定しました。");
         Seed("settings.auto_type.copy_totp_enabled", "已开启：自动填充后接力复制 2FA 验证码 (TOTP)。", "Enabled: Copy 2FA TOTP code automatically after autofill.", "有効化: 自動入力後に 2FA コード (TOTP) を自動コピーします。");
         Seed("settings.disabled_do_not_copy_2fa_totp_code_after", "已关闭：自动填充后不再自动复制 2FA 验证码。", "Disabled: Do not copy 2FA TOTP code after autofill.", "無効化: 自動入力後に 2FA コードを自動コピーしません。");
-        Seed("settings.applied_bitwarden_server_url_updated", "已生效：Bitwarden 服务器地址已更新为 {0}", "Applied: Bitwarden server URL updated to {0}", "反映済み: Bitwarden サーバー URL を {0} に更新しました");
         Seed("settings.applied_global_default_sequence_updated", "已生效：全局默认按键序列已更新为 {0}", "Applied: Global default sequence updated to {0}", "反映済み: グローバル既定シーケンスを {0} に更新しました");
 
         // Persistent Administrator Launch & Standard User Switch
@@ -1380,6 +1326,10 @@ public static class I18n
         Seed("permissions.elevated_restart_unavailable", "无法以管理员身份重启（请通过打包后的 WardType.exe 运行）。",
             "Could not restart as Administrator (run from packaged WardType.exe).",
             "管理者として再起動できませんでした（パッケージ版の WardType.exe から実行してください）。");
+        Seed("permissions.elevation_requires_windows", "仅 Windows 支持申请管理员权限。", "Elevation is only supported on Windows.", "管理者権限への昇格は Windows でのみ利用できます。", "僅 Windows 可申請管理員權限。");
+        Seed("permissions.deelevation_requires_windows", "仅 Windows 支持降回普通权限。", "De-elevation is only supported on Windows.", "標準権限への切り替えは Windows でのみ利用できます。", "僅 Windows 可切回標準權限。");
+        Seed("permissions.could_not_locate_wardtype_executable", "未找到 WardType 可执行文件。", "Cannot locate the WardType executable.", "WardType の実行ファイルが見つかりません。", "未找到 WardType 執行檔。");
+        Seed("permissions.could_not_locate_explorer_process", "未找到桌面外壳进程 (explorer.exe)，请从桌面会话重试。", "Could not locate the desktop shell process (explorer.exe). Retry from a desktop session.", "デスクトップシェル (explorer.exe) が見つかりません。デスクトップセッションから再試行してください。", "未找到桌面殼層處理程序 (explorer.exe)，請從桌面工作階段重試。");
         Seed("permissions.restart_as_standard_user", "切换为普通权限重启", "Restart as Standard User", "標準権限で再起動");
         Seed("permissions.administrator_prompt_canceled", "已取消管理员授权。", "Administrator prompt canceled.", "管理者権限の昇格をキャンセルしました。");
         Seed("permissions.could_not_restart_as_standard_user_run_from", "无法以普通权限重启（请通过打包后的 WardType.exe 运行）。",
@@ -1598,6 +1548,7 @@ public static class I18n
         Seed("about.software_update", "软件更新", "Software Update", "ソフトウェア更新", "軟體更新");
         Seed("about.check_for_updates_on_startup", "启动时检查更新", "Check for Updates on Startup", "起動時に更新を確認", "啟動時檢查更新");
         Seed("about.startup_update_check_description", "每 24 小时最多检查一次，发现新版时在侧栏提示。", "Checks at most once every 24 hours and shows new versions in the sidebar.", "24 時間に一度まで確認し、新しいバージョンがある場合はサイドバーに表示します。", "每 24 小時最多檢查一次，發現新版時在側欄提示。");
+        Seed("about.third_party_view_notices", "查看完整许可证", "View Full Licenses", "ライセンス全文を表示", "檢視完整授權條文");
         Seed("about.support_and_licenses", "支持与许可", "Support & Licenses", "サポートとライセンス", "支援與授權");
         Seed("vault.move_to_trash", "移到回收站", "Move to Trash", "ごみ箱に移動", "移到資源回收筒");
         Seed("rules.custom_sequence_badge", "专属序列", "Custom Sequence", "カスタムシーケンス", "專屬序列");
@@ -1618,6 +1569,7 @@ public static class I18n
         Seed("settings.security_and_unlock", "安全与解锁", "Security & Unlock", "セキュリティとロック解除", "安全與解鎖");
         Seed("settings.auto_type.default_fill_mode_saved", "已保存默认填充模式。", "Default fill mode saved.", "既定の入力モードを保存しました。", "已儲存預設填寫模式。");
         Seed("settings.auto_type.default_fill_mode_save_failed", "无法保存默认填充模式，请检查数据目录的写入权限。", "Could not save the default fill mode. Check that the data folder is writable.", "既定の入力モードを保存できませんでした。データフォルダーへの書き込み権限を確認してください。", "無法儲存預設填寫模式，請檢查資料目錄的寫入權限。");
+        Seed("settings.could_not_save_auto_lock_policy", "无法保存自动锁定设置，请检查数据目录的写入权限。", "Could not save the auto-lock setting. Check that the data folder is writable.", "自動ロック設定を保存できませんでした。データフォルダーへの書き込み権限を確認してください。", "無法儲存自動鎖定設定，請檢查資料目錄的寫入權限。");
         Seed("settings.typing_timing_and_default_sequence", "输入节奏与默认序列", "Typing Timing & Default Sequence", "入力間隔と既定のキーシーケンス", "輸入節奏與預設序列");
         Seed("settings.auto_type", "自动填充", "Auto-Type", "自動入力", "自動填寫");
         Seed("settings.auto_type.default_fill_mode", "默认填充模式", "Default Fill Mode", "既定の入力モード", "預設填寫模式");
@@ -1681,7 +1633,7 @@ public static class I18n
         // terms, 制作 is 製作 and 录制 is 錄製 (制 itself stays in 控制/限制/机制, so it needs phrases).
         ("字段", "欄位"), ("软件", "軟體"), ("日志", "日誌"), ("制作", "製作"), ("录制", "錄製"),
         ("数据", "資料"), ("信息", "資訊"), ("进程", "處理程序"), ("创建", "建立"), ("添加", "新增"),
-        ("菜单", "選單"), ("内存", "記憶體"), ("链接", "連結")
+        ("菜单", "選單"), ("内存", "記憶體"), ("链接", "連結"), ("支持", "支援")
     };
 
     /// <summary>
@@ -1724,7 +1676,7 @@ public static class I18n
         ('项', '項'), ('须', '須'), ('预', '預'), ('题', '題'), ('颜', '顏'), ('饰', '飾'), ('馈', '饋'), ('驱', '驅'),
         ('验', '驗'), ('齐', '齊'),
         // Characters whose Simplified form appeared in later seeds (vault.account_filter used 筛).
-        ('边', '邊'), ('况', '況'), ('筛', '篩')
+        ('边', '邊'), ('况', '況'), ('筛', '篩'), ('壳', '殼')
     };
 
     private static string ConvertToTraditional(string text)

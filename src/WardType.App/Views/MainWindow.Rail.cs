@@ -80,7 +80,7 @@ public sealed partial class MainWindow
                         Children =
                         {
                             new TextBlock { Text = "WardType", FontSize = 16.5, FontWeight = FontWeight.Bold, Foreground = UiPalette.RailTextPrimary },
-                            new TextBlock { Text = "Desktop Auto-Type", FontSize = 11, Foreground = UiPalette.RailTextMuted }
+                            new TextBlock { Text = I18n.Get("navigation.brand_tagline"), FontSize = 11, Foreground = UiPalette.RailTextMuted }
                         }
                     }
                 }
@@ -183,10 +183,11 @@ public sealed partial class MainWindow
         navCore = CreateRailNavButton(I18n.Get("navigation.core_cli"), UiIcons.Cpu, () => SwitchPage(1), out navCoreLabel);
         navShortcuts = CreateRailNavButton(I18n.Get("shortcuts.shortcuts"), UiIcons.Keyboard, () => SwitchPage(2), out navShortcutsLabel);
         navSettings = CreateRailNavButton(I18n.Get("navigation.settings"), UiIcons.Settings, () => SwitchPage(3), out navSettingsLabel);
-        navAboutBadge = UiControls.SemiTag("New", "Green", 10);
+        // The tag only becomes visible with an update, which also sets its text to the version.
+        navAboutBadge = UiControls.SemiTag(string.Empty, "Green", 10);
         navAboutBadge.IsVisible = false;
         navAbout = CreateRailNavButton(I18n.Get("updates.about_and_updates"), UiIcons.Info, () => SwitchPage(4), out navAboutLabel, navAboutBadge);
-        navGenerator = CreateRailNavButton(I18n.Get("generator.password_generator"), UiIcons.Sparkles, async () => await OpenPasswordGeneratorAsync(), out navGeneratorLabel);
+        navGenerator = CreateRailNavButton(I18n.Get("generator.password_generator"), UiIcons.Sparkles, () => OpenPasswordGenerator(), out navGeneratorLabel);
 
         bottomTitle = new TextBlock { Text = I18n.Get("navigation.global_auto_type"), FontSize = 11, Foreground = UiPalette.RailTextMuted };
         hotkeyLabel = new TextBlock

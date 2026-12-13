@@ -367,6 +367,7 @@ public static class UiControls
         toggle.OnContent = null;
         toggle.OffContent = null;
         toggle.VerticalAlignment = VerticalAlignment.Center;
+        Accessible(toggle, title);
 
         var textStack = new StackPanel
         {
