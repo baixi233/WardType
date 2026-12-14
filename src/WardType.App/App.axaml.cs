@@ -5,6 +5,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Semi.Avalonia;
+using WardType.App.Platform.Windows;
 using WardType.App.Services;
 using WardType.App.UI;
 using WardType.App.Views;
@@ -29,6 +30,7 @@ public partial class App : Application
     private Action? _languageListener;
     private Action? _activateListener;
     private Task? _shutdownPreparation;
+    private bool _switchingPrivileges;
 
     public override void Initialize()
     {
@@ -75,6 +77,7 @@ public partial class App : Application
                 _controller,
                 () => CurrentWindow?.TryGetPlatformHandle()?.Handle ?? nint.Zero,
                 () => CurrentWindow?.HasVisibleSensitiveDialog == true);
+            _quickAccess.NoticeRequested += OnQuickAccessNotice;
             _controller.AttachMainWindowHandle(nint.Zero);
 
             Services.DiagnosticsLog.Default.Info("startup", $"mode={(StartInTrayMode ? "tray" : "window")}, version={System.Reflection.Assembly.GetExecutingAssembly().GetName().Version}");
@@ -191,14 +194,24 @@ public partial class App : Application
         var openItem = new NativeMenuItem();
         openItem.Click += (_, _) => ActivateFromTray();
 
-        var quickItem = new NativeMenuItem();
-        quickItem.Click += (_, _) => _quickAccess?.ShowOrActivate();
+        // Privilege and start-up switches live here as well: the tray is the only surface that stays
+        // reachable when the shell is closed, and the native menu renders the platform check glyph for
+        // the current state.
+        var adminItem = new NativeMenuItem { ToggleType = NativeMenuItemToggleType.CheckBox };
+        adminItem.Click += async (_, _) => await ToggleAdministratorModeAsync();
+
+        var autoStartItem = new NativeMenuItem { ToggleType = NativeMenuItemToggleType.CheckBox };
+        autoStartItem.Click += async (_, _) => await ToggleAutoStartAsync();
 
         var lockItem = new NativeMenuItem();
         lockItem.Click += (_, _) =>
         {
             if (_controller?.AccountStatus == WardType.Core.Models.VaultStatus.SignedIn && _controller.IsUnlocked)
-                _controller.LockVault(I18n.Get("tray.vault_locked_from_system_tray"));
+            {
+                string locked = I18n.Get("tray.vault_locked_from_system_tray");
+                _controller.LockVault(locked);
+                NoticeCenter.Default.ShowWhenUnattended(locked, NoticeLevel.Success);
+            }
         };
 
         void SyncTrayLockAvailability()
@@ -226,21 +239,40 @@ public partial class App : Application
         {
             SyncSemiLocale();
             openItem.Header = I18n.Get("tray.open_wardtype");
-            quickItem.Header = I18n.Get("tray.quick_auto_type");
+            adminItem.Header = I18n.Get("tray.administrator_mode");
+            autoStartItem.Header = I18n.Get("tray.auto_start");
             lockItem.Header = I18n.Get("shortcuts.vault.lock.title");
             exitItem.Header = I18n.Get("tray.quit_wardtype");
             if (_trayIcon != null)
                 _trayIcon.ToolTipText = I18n.Get("tray.app_tooltip");
         }
 
+        void SyncTrayState()
+        {
+            adminItem.IsChecked = StartupAndElevationService.IsSupported &&
+                                  StartupAndElevationService.IsRunningAsAdministrator;
+            autoStartItem.IsChecked = StartupAndElevationService.IsSupported &&
+                                      StartupAndElevationService.IsAutoStartEnabled();
+        }
+
         SyncTrayHeaders();
+        SyncTrayState();
         _languageListener = SyncTrayHeaders;
         I18n.LanguageChanged += _languageListener;
 
         var menu = new NativeMenu();
+        // Checked state must reflect the current process and registration at the moment the menu opens.
+        menu.NeedsUpdate += (_, _) => SyncTrayState();
         menu.Items.Add(openItem);
-        menu.Items.Add(quickItem);
         menu.Items.Add(new NativeMenuItemSeparator());
+        // Added only where the platform has these switches: a native macOS menu does not honour
+        // IsVisible, so an "invisible" item would still be listed there and do nothing.
+        if (StartupAndElevationService.IsSupported)
+        {
+            menu.Items.Add(adminItem);
+            menu.Items.Add(autoStartItem);
+            menu.Items.Add(new NativeMenuItemSeparator());
+        }
         menu.Items.Add(lockItem);
         menu.Items.Add(new NativeMenuItemSeparator());
         menu.Items.Add(exitItem);
@@ -254,6 +286,115 @@ public partial class App : Application
         };
         _trayIcon.Clicked += (_, _) => ActivateFromTray();
     }
+
+    /// <summary>
+    /// Switches between administrator and standard-user mode and restarts the app, exactly like the
+    /// settings page: the persisted preference only takes effect in the next process. Callers pass a
+    /// notifier so a refused UAC prompt or a failed restart is reported where the user is looking.
+    /// </summary>
+    internal async Task ApplyAdministratorModeAsync(bool enable, Action<string, bool>? notify)
+    {
+        if (!StartupAndElevationService.IsSupported) return;
+        if (_controller == null || _switchingPrivileges) return;
+        if (CurrentWindow?.BlockExitForUnsavedEdits() == true) return;
+        if (StartupAndElevationService.IsRunningAsAdministrator == enable) return;
+
+        // Elevation prompts and restarts take seconds; a second tray click must not start another one.
+        _switchingPrivileges = true;
+
+        bool previous = _controller.Preferences.AlwaysRunAsAdmin;
+        _controller.Preferences.AlwaysRunAsAdmin = enable;
+        _controller.Preferences.Save();
+
+        string? error = null;
+        bool cancelled = false;
+        if (enable)
+        {
+            await Task.Run(() => StartupAndElevationService.SyncAutoStartRegistration(preferElevated: true));
+            if (!StartupAndElevationService.TryRestartElevated(out error, out cancelled))
+            {
+                _controller.Preferences.AlwaysRunAsAdmin = previous;
+                _controller.Preferences.Save();
+                await Task.Run(() => StartupAndElevationService.SyncAutoStartRegistration(preferElevated: previous));
+                _switchingPrivileges = false;
+                notify?.Invoke(
+                    cancelled
+                        ? I18n.Get("permissions.administrator_prompt_canceled")
+                        : (error ?? I18n.Get("permissions.elevated_restart_unavailable")),
+                    true);
+                return;
+            }
+        }
+        else
+        {
+            await Task.Run(() => StartupAndElevationService.SyncAutoStartRegistration(preferElevated: false));
+            if (!StartupAndElevationService.TryRestartAsStandardUser(out error))
+            {
+                _controller.Preferences.AlwaysRunAsAdmin = previous;
+                _controller.Preferences.Save();
+                await Task.Run(() => StartupAndElevationService.SyncAutoStartRegistration(preferElevated: previous));
+                _switchingPrivileges = false;
+                notify?.Invoke(error ?? I18n.Get("permissions.could_not_restart_as_standard_user_run_from"), true);
+                return;
+            }
+        }
+
+        NoticeCenter.Default.SetShuttingDown();
+        await _controller.PrepareForExitAsync();
+        CurrentWindow?.RequestRealExit();
+        _controller.Dispose();
+        if (Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            desktop.Shutdown();
+    }
+
+    private async Task ToggleAdministratorModeAsync()
+    {
+        if (_shutdownPreparation != null) return;
+        await ApplyAdministratorModeAsync(!StartupAndElevationService.IsRunningAsAdministrator, NotifyFromTray);
+    }
+
+    private async Task ToggleAutoStartAsync()
+    {
+        if (_controller == null || !StartupAndElevationService.IsSupported) return;
+
+        bool desired = !StartupAndElevationService.IsAutoStartEnabled();
+        bool preferElevated = _controller.Preferences.AlwaysRunAsAdmin;
+        bool applied = await Task.Run(() => StartupAndElevationService.SetAutoStartEnabled(desired, preferElevated));
+        if (!applied)
+        {
+            NotifyFromTray(I18n.Get("security.could_not_update_startup_entry_run_from_packaged"), true);
+            return;
+        }
+
+        NotifyFromTray(
+            desired
+                ? (preferElevated && StartupAndElevationService.IsRunningAsAdministrator
+                    ? I18n.Get("permissions.startup_elevated_enabled")
+                    : I18n.Get("security.enabled_windows_startup_minimized_tray"))
+                : I18n.Get("security.disabled_windows_startup"),
+            false);
+    }
+
+    /// <summary>
+    /// The panel can refuse to open before any window exists; route the message to the shell when it
+    /// exists and to the toast otherwise, so a hotkey press is never silently ignored.
+    /// </summary>
+    private void OnQuickAccessNotice(string message)
+    {
+        // A minimised or background shell cannot show the footer either, so only an active window
+        // takes the message; everything else is worth a toast.
+        if (CurrentWindow is { IsVisible: true, IsActive: true } window)
+            window.ShowTrayNotice(message, isError: true);
+        else
+            NoticeCenter.Default.Show(message, NoticeLevel.Warning);
+    }
+
+    /// <summary>
+    /// Tray actions happen while the shell may be hidden or not created at all, so their result goes
+    /// through the shared toast: it is visible no matter which window currently owns the screen.
+    /// </summary>
+    private void NotifyFromTray(string message, bool isError) =>
+        NoticeCenter.Default.Show(message, isError ? NoticeLevel.Error : NoticeLevel.Success);
 
     private static async Task FinishShutdownAsync(IClassicDesktopStyleApplicationLifetime desktop, Task preparation)
     {

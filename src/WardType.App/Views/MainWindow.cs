@@ -189,8 +189,6 @@ public sealed partial class MainWindow : Window
     {
         _controller = controller;
         _quickAccess = quickAccess;
-        if (_quickAccess != null)
-            _quickAccess.NoticeRequested += OnQuickAccessNotice;
 
         UpdateWindowTitle();
         Icon = UiPalette.CreateBrandWindowIcon();
@@ -563,6 +561,9 @@ public sealed partial class MainWindow : Window
             _loadingStatusSubtitle.Text = msg;
     }
 
+    /// <summary>Shows feedback that originated outside the vault page (tray action, refused hotkey).</summary>
+    internal void ShowTrayNotice(string message, bool isError) => ShowTransientFooterNotice(message, isError);
+
     private void ShowTransientFooterNotice(string message, bool isError = false)
     {
         _footerToastTimer.Stop();
@@ -617,8 +618,6 @@ public sealed partial class MainWindow : Window
         _changelogCts?.Cancel();
         _coreTransferCts?.Cancel();
         _quickAccess?.CloseToast();
-        if (_quickAccess != null)
-            _quickAccess.NoticeRequested -= OnQuickAccessNotice;
         _controller.StateChanged -= OnControllerStateChanged;
         _controller.VaultLocked -= OnVaultLocked;
         _controller.StatusMessageChanged -= OnControllerStatusMessage;
@@ -639,8 +638,6 @@ public sealed partial class MainWindow : Window
         SyncTotpTimer();
         Activate();
     }
-
-    private void OnQuickAccessNotice(string message) => _footerStatusText.Text = message;
 
     /// <summary>True while a sensitive dialog owns the screen, so the global hotkey stays inert.</summary>
     internal bool HasVisibleSensitiveDialog => _activeSensitiveDialog is { IsVisible: true };

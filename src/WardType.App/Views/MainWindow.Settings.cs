@@ -604,57 +604,11 @@ public sealed partial class MainWindow
         elevateSelfBtn.IsVisible = StartupAndElevationService.IsSupported;
         elevateSelfBtn.Click += async (_, _) =>
         {
-            if (BlockExitForUnsavedEdits()) return;
-            if (StartupAndElevationService.IsRunningAsAdministrator)
-            {
-                bool prevAlwaysAdmin = _controller.Preferences.AlwaysRunAsAdmin;
-                _controller.Preferences.AlwaysRunAsAdmin = false;
-                _controller.Preferences.Save();
-                await Task.Run(() => StartupAndElevationService.SyncAutoStartRegistration(preferElevated: false));
-
-                if (StartupAndElevationService.TryRestartAsStandardUser(out var err))
-                {
-                    await _controller.PrepareForExitAsync();
-                    RequestRealExit();
-                    _controller.Dispose();
-                    if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-                        desktop.Shutdown();
-                }
-                else
-                {
-                    _controller.Preferences.AlwaysRunAsAdmin = prevAlwaysAdmin;
-                    _controller.Preferences.Save();
-                    await Task.Run(() => StartupAndElevationService.SyncAutoStartRegistration(preferElevated: prevAlwaysAdmin));
-                    ShowTransientFooterNotice(
-                        err ?? I18n.Get("permissions.could_not_restart_as_standard_user_run_from"),
-                        isError: true);
-                }
-            }
-            else
-            {
-                bool prevAlwaysAdmin = _controller.Preferences.AlwaysRunAsAdmin;
-                _controller.Preferences.AlwaysRunAsAdmin = true;
-                _controller.Preferences.Save();
-
-                if (StartupAndElevationService.TryRestartElevated(out var err, out bool cancelled))
-                {
-                    await _controller.PrepareForExitAsync();
-                    RequestRealExit();
-                    _controller.Dispose();
-                    if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-                        desktop.Shutdown();
-                }
-                else
-                {
-                    _controller.Preferences.AlwaysRunAsAdmin = prevAlwaysAdmin;
-                    _controller.Preferences.Save();
-                    ShowTransientFooterNotice(
-                        cancelled
-                            ? I18n.Get("permissions.administrator_prompt_canceled")
-                            : (err ?? I18n.Get("permissions.elevated_restart_unavailable")),
-                        isError: true);
-                }
-            }
+            // Shared with the tray switch so both surfaces follow the same save/restart/revert path.
+            if (Avalonia.Application.Current is App app)
+                await app.ApplyAdministratorModeAsync(
+                    !StartupAndElevationService.IsRunningAsAdministrator,
+                    ShowTransientFooterNotice);
         };
 
         bool supportsMacAccessibility = _controller.Platform.CheckAccessibilityTrust != null;

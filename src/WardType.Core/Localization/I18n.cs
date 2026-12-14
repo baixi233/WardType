@@ -586,12 +586,13 @@ public static class I18n
         Seed("navigation.working", "处理中…", "Working…", "処理中…");
 
         // Tray Menu
-        Seed("tray.quick_auto_type", "快捷填充 (Quick Auto-Type)", "Quick Auto-Type", "クイック自動入力 (Quick Auto-Type)");
         Seed("tray.open_wardtype", "打开主界面", "Open WardType", "メイン画面を開く");
         Seed("shortcuts.vault.lock.title", "立即锁定保管库", "Lock Vault Now", "今すぐロック");
         Seed("tray.quit_wardtype", "退出 WardType", "Quit WardType", "WardType を終了");
         Seed("tray.vault_locked_from_system_tray", "已从系统托盘手动锁定保管库。", "Vault locked from system tray.", "システムトレイから保管庫をロックしました。");
         Seed("tray.app_tooltip", "WardType — Bitwarden 桌面自动填充", "WardType — Bitwarden Desktop Auto-Type", "WardType — Bitwarden デスクトップ自動入力", "WardType — Bitwarden 桌面自動填入");
+        Seed("tray.administrator_mode", "管理员权限", "Administrator Privileges", "管理者権限", "管理員權限");
+        Seed("tray.auto_start", "开机自启", "Start with System", "自動起動", "開機自啟");
 
         // Core / platform diagnostics that surface through the status bar
         Seed("cli.login_finished_press_key_to_return", "登录流程已结束，按任意键返回 WardType...",
