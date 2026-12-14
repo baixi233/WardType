@@ -56,6 +56,9 @@ public sealed class AppController : IDisposable
     private bool _initializing;
     private bool _disposed;
     private bool _hotkeyAvailable;
+    private bool _hotkeyWarningShown;
+    private bool _backgroundSyncFailureNotified;
+    private readonly INoticeSink? _notices;
     private long _vaultDataVersion;
     private long _vaultLockGeneration;
     private string _lastStatusMessage = string.Empty;
@@ -76,16 +79,18 @@ public sealed class AppController : IDisposable
         IVault? customVault = null,
         Preferences? customPreferences = null,
         Func<AccountProfile, string?, IVault>? customVaultFactory = null,
-        string? customDataDirectory = null)
-        : this(customPlatform, customVault, customPreferences, customVaultFactory, customDataDirectory, null)
+        string? customDataDirectory = null,
+        INoticeSink? notices = null)
+        : this(customPlatform, customVault, customPreferences, customVaultFactory, customDataDirectory, null, notices)
     {
     }
 
     internal AppController(
         PlatformServices? customPlatform, IVault? customVault, Preferences? customPreferences,
         Func<AccountProfile, string?, IVault>? customVaultFactory, string? customDataDirectory,
-        AppEdition? edition)
+        AppEdition? edition, INoticeSink? notices = null)
     {
+        _notices = notices;
         _dataDirectory = string.IsNullOrWhiteSpace(customDataDirectory)
             ? Preferences.DataDirectory
             : customDataDirectory;
@@ -157,7 +162,9 @@ public sealed class AppController : IDisposable
             {
                 if (Preferences.IsNeverLockEnabled)
                     return;
-                LockVault(I18n.Get("vault.system_locked_or_suspended_vault_locked_automatically"));
+                string locked = I18n.Get("vault.system_locked_or_suspended_vault_locked_automatically");
+                LockVault(locked);
+                _notices?.ShowWhenUnattended(locked, NoticeLevel.Info);
             });
 
         _idleTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -166,7 +173,9 @@ public sealed class AppController : IDisposable
             if (IsUnlocked && Preferences.AutoLockMinutes > 0 &&
                 _activityWatch.Elapsed >= TimeSpan.FromMinutes(Preferences.AutoLockMinutes))
             {
-                LockVault(I18n.Get("vault.vault_auto_locked_due_inactivity"));
+                string locked = I18n.Get("vault.vault_auto_locked_due_inactivity");
+                LockVault(locked);
+                _notices?.ShowWhenUnattended(locked, NoticeLevel.Info);
                 return;
             }
 
@@ -511,6 +520,16 @@ public sealed class AppController : IDisposable
     {
         Platform.BindMainWindowHandle?.Invoke(hwnd);
         _hotkeyAvailable = Platform.HotkeyService.TryRegister(Preferences.Modifiers, Preferences.HotkeyVirtualKey);
+        if (!_hotkeyAvailable && !_hotkeyWarningShown)
+        {
+            // The shell can be reopened many times; warn once until the hotkey works again.
+            _hotkeyWarningShown = true;
+            _notices?.Show(I18n.Get("shortcuts.default_global_shortcut_currently_occupied"), NoticeLevel.Warning);
+        }
+        else if (_hotkeyAvailable)
+        {
+            _hotkeyWarningShown = false;
+        }
         RaiseStateChanged();
     }
 
@@ -529,6 +548,7 @@ public sealed class AppController : IDisposable
         Preferences.SetGlobalHotkey(modifiers, virtualKey);
         Preferences.Save();
         _hotkeyAvailable = true;
+        _hotkeyWarningShown = false;
         ReportStatus(I18n.Format("vault.global_shortcut_updated_to", Preferences.HotkeyLabel));
         RaiseStateChanged();
         return true;
@@ -644,6 +664,16 @@ public sealed class AppController : IDisposable
             _latestUpdateCheck = result;
             Preferences.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
             try { Preferences.Save(); } catch { }
+
+            if (silent && result.HasUpdate && result.LatestRelease != null)
+            {
+                _notices?.Show(
+                    I18n.Format(
+                        "updates.update_available_wardtype_v_current_v",
+                        result.LatestRelease.Version,
+                        result.CurrentVersion),
+                    NoticeLevel.Info);
+            }
 
             if (!silent)
             {
@@ -1187,6 +1217,8 @@ public sealed class AppController : IDisposable
             }
 
             ReportStatus(firstFailureMsg ?? I18n.Get("accounts.quick_pin_session_expired_unlock_master_password"));
+            if (!QuickUnlock.HasPinConfigured && firstFailureMsg != null)
+                _notices?.Show(firstFailureMsg, NoticeLevel.Error);
             return false;
         }
         finally
@@ -1464,6 +1496,13 @@ public sealed class AppController : IDisposable
         {
             // Scheduled background work must never surface as an unobserved task exception.
             Debug.WriteLine($"Background sync failed: {ex}");
+            if (!_backgroundSyncFailureNotified)
+            {
+                // A recurring failure must not turn into a toast every interval; the next success
+                // re-arms the warning.
+                _backgroundSyncFailureNotified = true;
+                _notices?.ShowWhenUnattended(I18n.Format("vault.failed_to_sync", "WardType"), NoticeLevel.Warning);
+            }
         }
     }
 
@@ -1519,6 +1558,18 @@ public sealed class AppController : IDisposable
         }, countsAsActivity: !silentStatus));
 
         _syncWatch.Restart();
+        if (failedLabels.Count == 0)
+            _backgroundSyncFailureNotified = false;
+
+        // A silent sync never throws on a server error; it collects failed accounts instead.
+        if (silentStatus && failedLabels.Count > 0 && !_backgroundSyncFailureNotified)
+        {
+            _backgroundSyncFailureNotified = true;
+            _notices?.ShowWhenUnattended(
+                I18n.Format("vault.failed_to_sync", string.Join(" / ", failedLabels)),
+                NoticeLevel.Warning);
+        }
+
         if (succeeded > 0)
         {
             RebuildAggregatedSnapshots(bumpVersion: true);

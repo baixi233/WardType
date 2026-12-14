@@ -54,7 +54,10 @@ public partial class App : Application
         {
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-            _controller = new AppController();
+            // Notices must work before any window exists, so the center is enabled with the app,
+            // not with the shell.
+            NoticeCenter.Default.Enabled = true;
+            _controller = new AppController(notices: NoticeCenter.Default);
             SyncSemiLocale();
             Dispatcher.UIThread.UnhandledException += (_, e) =>
             {
@@ -119,6 +122,7 @@ public partial class App : Application
                 }
 
                 var preparation = _shutdownPreparation = _controller.PrepareForExitAsync();
+                NoticeCenter.Default.SetShuttingDown();
                 if (preparation.IsCompletedSuccessfully) return;
 
                 // The native quit callback is synchronous. Finish cleanup after it returns.
@@ -213,6 +217,7 @@ public partial class App : Application
             if (_shutdownPreparation != null) return;
             if (CurrentWindow?.BlockExitForUnsavedEdits() == true) return;
             if (_quickAccess != null) _quickAccess.IsShuttingDown = true;
+            NoticeCenter.Default.SetShuttingDown();
             var preparation = _shutdownPreparation = _controller?.PrepareForExitAsync() ?? Task.CompletedTask;
             await FinishShutdownAsync(desktop, preparation);
         };

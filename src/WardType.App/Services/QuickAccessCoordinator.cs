@@ -17,7 +17,6 @@ public sealed class QuickAccessCoordinator : IDisposable
     private readonly Func<bool> _isSensitiveDialogOpen;
 
     private QuickAccessWindow? _activePanel;
-    private AutoTypeToastWindow? _activeToast;
     private bool _disposed;
 
     public QuickAccessCoordinator(
@@ -83,24 +82,18 @@ public sealed class QuickAccessCoordinator : IDisposable
 
     public void CloseToast()
     {
-        var toast = _activeToast;
-        _activeToast = null;
-        toast?.Close();
+        if (_disposed) return;
+        NoticeCenter.Default.Dismiss();
     }
 
     private void ShowFillToast(Screen? screen, bool totpCopied)
     {
         if (IsShuttingDown || !_controller.IsUnlocked) return;
 
-        CloseToast();
-        var toast = new AutoTypeToastWindow(screen, totpCopied);
-        _activeToast = toast;
-        toast.Closed += (_, _) =>
-        {
-            if (_activeToast == toast)
-                _activeToast = null;
-        };
-        toast.Show();
+        NoticeCenter.Default.Show(
+            I18n.Get(totpCopied ? "auto_type.toast.totp_copied" : "auto_type.toast.completed"),
+            NoticeLevel.Success,
+            screen);
     }
 
     public void Dispose()

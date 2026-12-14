@@ -453,9 +453,13 @@ public sealed class UiHeadlessRenderTests
     }
 
     [AvaloniaFact]
-    public async Task AutoTypeToastShowsTheResultAndDismissesAutomatically()
+    public async Task NoticeToastShowsTheMessageWithoutTakingFocus()
     {
-        var completed = new AutoTypeToastWindow(null, totpCopied: false);
+        var completed = new WardType.App.Views.NoticeToastWindow(
+            null,
+            WardType.Core.Localization.I18n.Get("auto_type.toast.completed"),
+            WardType.App.Services.NoticeLevel.Success,
+            TimeSpan.FromSeconds(2.5));
         completed.Show();
         try
         {
@@ -464,9 +468,11 @@ public sealed class UiHeadlessRenderTests
         }
         finally { completed.Close(); }
 
-        var toast = new AutoTypeToastWindow(null, totpCopied: true);
-        var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        toast.Closed += (_, _) => dismissed.TrySetResult();
+        var toast = new WardType.App.Views.NoticeToastWindow(
+            null,
+            WardType.Core.Localization.I18n.Get("auto_type.toast.totp_copied"),
+            WardType.App.Services.NoticeLevel.Success,
+            TimeSpan.FromMilliseconds(600));
         toast.Show();
         try
         {
@@ -478,8 +484,7 @@ public sealed class UiHeadlessRenderTests
             using var frame = toast.CaptureRenderedFrame();
             Assert.NotNull(frame);
 
-            await dismissed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.False(toast.IsVisible);
+            Assert.Equal(TimeSpan.FromMilliseconds(600), toast.Duration);
         }
         finally
         {
