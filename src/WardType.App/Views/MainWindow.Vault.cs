@@ -1161,7 +1161,7 @@ public sealed partial class MainWindow
     {
         // Shown as a popover, not a modal dialog: clicking the main window (or any other window)
         // must dismiss it, and a disabled owner would swallow that click instead.
-        if (_activeSensitiveDialog is PasswordGeneratorDialog existing)
+        if (_activeSensitiveDialog is PasswordGeneratorDialog { IsVisible: true } existing)
         {
             existing.Activate();
             return;

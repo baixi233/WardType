@@ -378,6 +378,57 @@ public sealed class UiHeadlessRenderTests
     }
 
     [AvaloniaFact]
+    public async Task DeactivatingThePasswordGeneratorHidesImmediatelyAndCloses()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-gen-blur-close-");
+        try
+        {
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()), new InMemoryVault(), new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            await controller.UnlockWithMasterPasswordAsync("demo");
+
+            var main = new MainWindow(controller);
+            try
+            {
+                main.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                var navGenerator = Assert.Single(main.GetVisualDescendants().OfType<Button>(), button =>
+                    button.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(text => text.Text == I18n.Get("generator.password_generator")));
+                navGenerator.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                var generator = Assert.Single(main.OwnedWindows.OfType<PasswordGeneratorDialog>());
+                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                generator.Closed += (_, _) => closed.TrySetResult();
+
+                // An immediate open-time bounce inside the 180 ms settle window must leave it visible.
+                generator.HandleDeactivated();
+                Assert.True(generator.IsVisible);
+
+                // Past the 180 ms open-settle window, deactivating must hide the generator
+                // synchronously (no child-window re-ordering flicker) and then close it.
+                await Task.Delay(220);
+                generator.HandleDeactivated();
+                Assert.False(generator.IsVisible);
+
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Empty(main.OwnedWindows.OfType<PasswordGeneratorDialog>());
+            }
+            finally
+            {
+                main.RequestRealExit();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [AvaloniaFact]
     public async Task EscapeCancelsWindowRuleDragsBeforeMouseRelease()
     {
         var dataDirectory = Directory.CreateTempSubdirectory("wt-rule-drag-");

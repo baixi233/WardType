@@ -599,6 +599,67 @@ public sealed class VaultConcurrencyAndCoreTests
         }
     }
 
+    [Fact]
+    public async Task BitwardenCliVault_ListPopulatesDetailsCacheForInstantInspection()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string workDir = Path.Combine(Path.GetTempPath(), "wt-list-cache-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(workDir);
+        try
+        {
+            string fakeCli = await CompileFakeBitwardenCliAsync(workDir);
+            string itemJson = """
+                {
+                  "id": "item-cache-1",
+                  "type": 1,
+                  "name": "Example Account",
+                  "notes": "Vault note",
+                  "revisionDate": "2026-12-01T00:00:00.000Z",
+                  "login": {
+                    "username": "alice@example.com",
+                    "password": "s3cr3t-password",
+                    "totp": "JBSWY3DPEHPK3PXP",
+                    "uris": [{ "uri": "https://example.com", "match": 0 }]
+                  }
+                }
+                """;
+            await File.WriteAllTextAsync(Path.Combine(workDir, "local_item.json"), itemJson);
+            await File.WriteAllTextAsync(Path.Combine(workDir, "cloud_item.json"), itemJson);
+
+            using var vault = new BitwardenCliVault(fakeCli, workDir, usePrivatePipe: false);
+            await vault.UnlockAsync("master", CancellationToken.None);
+
+            var list = await vault.ListAsync(CancellationToken.None);
+            Assert.Single(list);
+
+            var first = await vault.GetLoginAsync("item-cache-1", CancellationToken.None);
+            Assert.Equal("s3cr3t-password", first.Password);
+            Assert.Equal("Vault note", first.Notes);
+            first.Password = "mutated-by-caller";
+
+            var second = await vault.GetLoginAsync("item-cache-1", CancellationToken.None);
+            Assert.Equal("s3cr3t-password", second.Password);
+            Assert.Equal(0, CountGetItems(workDir));
+
+            // Sync invalidates the in-memory details cache until the next ListAsync refresh.
+            await vault.SyncAsync(CancellationToken.None);
+            var afterSync = await vault.GetLoginAsync("item-cache-1", CancellationToken.None);
+            Assert.Equal("s3cr3t-password", afterSync.Password);
+            Assert.Equal(1, CountGetItems(workDir));
+        }
+        finally
+        {
+            try { Directory.Delete(workDir, true); } catch { }
+        }
+    }
+
+    private static int CountGetItems(string workDir)
+    {
+        string log = Path.Combine(workDir, "get_item_log.txt");
+        return File.Exists(log) ? File.ReadAllLines(log).Length : 0;
+    }
+
     private static int CountSyncs(string workDir)
     {
         string log = Path.Combine(workDir, "sync_log.txt");
@@ -673,6 +734,7 @@ public sealed class VaultConcurrencyAndCoreTests
                 }
                 if (cmd == "get" && args.Length >= 3 && args[1] == "item")
                 {
+                    File.AppendAllText(Path.Combine(dir, "get_item_log.txt"), args[2] + "\n");
                     Console.WriteLine(File.ReadAllText(localFile, Encoding.UTF8));
                     return 0;
                 }

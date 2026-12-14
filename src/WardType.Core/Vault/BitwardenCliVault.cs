@@ -23,6 +23,10 @@ public sealed class BitwardenCliVault : IVault
     private readonly ConcurrentDictionary<int, Process> _activeCliProcesses = new();
     private readonly SemaphoreSlim _commandGate = new(1, 1);
     private readonly object _pipeState = new();
+    private readonly object _detailsCacheLock = new();
+    private readonly Dictionary<string, LoginDetails> _cachedDetails = new(StringComparer.Ordinal);
+    private string? _cachedDetailsSession;
+    private long _detailsGeneration;
     private Version? _knownVersion;
     private BitwardenPrivatePipe? _privatePipe;
     private bool _privatePipeEnabled;
@@ -94,6 +98,7 @@ public sealed class BitwardenCliVault : IVault
         _cachedFolders = null;
         _cachedFoldersAt = DateTimeOffset.MinValue;
         _lastSyncAt = DateTimeOffset.MinValue;
+        ClearDetailsCache();
     }
 
     public async Task<Version> GetVersionAsync(CancellationToken token)
@@ -136,6 +141,7 @@ public sealed class BitwardenCliVault : IVault
             StopPrivatePipe();
             _pipeFailed = false;
             Volatile.Write(ref _sessionKey, key);
+            ClearDetailsCache();
         }
     }
 
@@ -465,6 +471,7 @@ public sealed class BitwardenCliVault : IVault
         string key = RequireSession();
         _cachedFolders = null;
         _cachedFoldersAt = DateTimeOffset.MinValue;
+        ClearDetailsCache();
         if ((await TryPrivateRequestAsync(HttpMethod.Post, "/sync", key, token)).Success)
         {
             _lastSyncAt = DateTimeOffset.UtcNow;
@@ -514,11 +521,13 @@ public sealed class BitwardenCliVault : IVault
             // Non-fatal if folders fail to enumerate
         }
 
+        long detailsGeneration = ReadDetailsGeneration();
         var itemsArray = (await TryPrivateRequestAsync(HttpMethod.Get, "/list/object/items", key, token)).Data as JsonArray;
         itemsArray ??= JsonNode.Parse(await RunCliAsync(new[] { "list", "items" }, token, sessionKey: key)) as JsonArray
             ?? throw new VaultException(I18n.Get("cli.could_not_parse_vault_items"));
 
         var list = new List<LoginSummary>(itemsArray.Count);
+        var freshDetails = new Dictionary<string, LoginDetails>(itemsArray.Count, StringComparer.Ordinal);
         foreach (var node in itemsArray)
         {
             if (node is not JsonObject item) continue;
@@ -527,28 +536,35 @@ public sealed class BitwardenCliVault : IVault
 
             string id = GetString(item, "id");
             if (string.IsNullOrEmpty(id)) continue;
-            if (item["login"] is not JsonObject login) continue;
+            if (item["login"] is not JsonObject) continue;
 
             string rawFolderId = GetString(item, "folderId");
             string? folderId = string.IsNullOrEmpty(rawFolderId) ? null : rawFolderId;
             string folderName = folderId != null && folderMap.TryGetValue(folderId, out var fn) ? fn : string.Empty;
 
-            var (websites, rules) = ExtractUris(login["uris"] as JsonArray);
+            var details = MapItemToLoginDetails(item);
+            details.FolderName = folderName;
+            freshDetails[id] = details;
+
             list.Add(new LoginSummary
             {
                 Id = id,
-                Name = GetString(item, "name"),
-                Username = GetString(login, "username"),
-                HasPassword = !string.IsNullOrEmpty(GetString(login, "password")),
-                HasTotp = !string.IsNullOrEmpty(GetString(login, "totp")),
-                Favorite = GetBool(item, "favorite"),
+                Name = details.Name,
+                Username = details.Username,
+                HasPassword = !string.IsNullOrEmpty(details.Password),
+                HasTotp = !string.IsNullOrEmpty(details.Totp),
+                Favorite = details.Favorite,
                 FolderId = folderId,
                 FolderName = folderName,
-                RevisionDate = GetString(item, "revisionDate"),
-                WebsiteUris = websites,
-                DesktopRules = rules
+                RevisionDate = details.RevisionDate,
+                WebsiteUris = details.WebsiteUris,
+                DesktopRules = details.DesktopRules
             });
         }
+
+        // Reuse the full payloads that `bw list items` already decrypted so entry switching
+        // stays instant on platforms without the persistent pipe (macOS/Linux).
+        ReplaceDetailsCache(key, freshDetails, detailsGeneration);
 
         return list
             .OrderByDescending(x => x.Favorite)
@@ -559,8 +575,13 @@ public sealed class BitwardenCliVault : IVault
     public async Task<LoginDetails> GetLoginAsync(string id, CancellationToken token)
     {
         string key = RequireSession();
+        if (TryGetCachedDetails(key, id, out var cached, out long detailsGeneration))
+            return cached;
+
         var item = await FetchItemObjectAsync(id, key, token);
-        return MapItemToLoginDetails(item);
+        var details = MapItemToLoginDetails(item);
+        CacheDetails(key, details, detailsGeneration);
+        return CloneDetails(details);
     }
 
     public async Task<string> GetTotpAsync(string id, CancellationToken token)
@@ -637,7 +658,9 @@ public sealed class BitwardenCliVault : IVault
         }
 
         var saved = await PersistItemObjectAsync(id, item, key, token);
-        return MapItemToLoginDetails(saved);
+        var mapped = MapItemToLoginDetails(saved);
+        CacheDetails(key, mapped);
+        return CloneDetails(mapped);
     }
 
     /// <summary>
@@ -696,14 +719,106 @@ public sealed class BitwardenCliVault : IVault
 
         login["uris"] = BuildUrisJsonArray(websites, mergedRules);
         var saved = await PersistItemObjectAsync(id, latestItem, key, token);
-        return MapItemToLoginDetails(saved);
+        var mapped = MapItemToLoginDetails(saved);
+        CacheDetails(key, mapped);
+        return CloneDetails(mapped);
     }
 
     public async Task TrashAsync(string id, CancellationToken token)
     {
         string key = RequireSession();
         await RunCliAsync(new[] { "delete", "item", id }, token, sessionKey: key);
+        RemoveCachedDetails(id);
     }
+
+    private void ClearDetailsCache()
+    {
+        lock (_detailsCacheLock)
+        {
+            _detailsGeneration++;
+            _cachedDetails.Clear();
+            _cachedDetailsSession = null;
+        }
+    }
+
+    private long ReadDetailsGeneration()
+    {
+        lock (_detailsCacheLock)
+            return _detailsGeneration;
+    }
+
+    private void ReplaceDetailsCache(string key, Dictionary<string, LoginDetails> fresh, long expectedGeneration)
+    {
+        lock (_detailsCacheLock)
+        {
+            if (_detailsGeneration != expectedGeneration) return;
+            if (!ReferenceEquals(Volatile.Read(ref _sessionKey), key)) return;
+            _cachedDetails.Clear();
+            foreach (var (id, details) in fresh)
+                _cachedDetails[id] = details;
+            _cachedDetailsSession = key;
+        }
+    }
+
+    private bool TryGetCachedDetails(string key, string id, out LoginDetails details, out long generation)
+    {
+        lock (_detailsCacheLock)
+        {
+            generation = _detailsGeneration;
+            if (ReferenceEquals(Volatile.Read(ref _sessionKey), key) &&
+                ReferenceEquals(_cachedDetailsSession, key) &&
+                _cachedDetails.TryGetValue(id, out var cached))
+            {
+                details = CloneDetails(cached);
+                return true;
+            }
+        }
+        details = null!;
+        return false;
+    }
+
+    private void CacheDetails(string key, LoginDetails details, long? expectedGeneration = null)
+    {
+        if (string.IsNullOrEmpty(details.Id)) return;
+        lock (_detailsCacheLock)
+        {
+            if (expectedGeneration.HasValue && _detailsGeneration != expectedGeneration.Value) return;
+            if (!ReferenceEquals(Volatile.Read(ref _sessionKey), key)) return;
+            if (!ReferenceEquals(_cachedDetailsSession, key))
+            {
+                _cachedDetails.Clear();
+                _cachedDetailsSession = key;
+            }
+            _cachedDetails[details.Id] = CloneDetails(details);
+        }
+    }
+
+    private void RemoveCachedDetails(string id)
+    {
+        lock (_detailsCacheLock)
+        {
+            _detailsGeneration++;
+            _cachedDetails.Remove(id);
+        }
+    }
+
+    private static LoginDetails CloneDetails(LoginDetails source) => new()
+    {
+        Id = source.Id,
+        AccountId = source.AccountId,
+        Name = source.Name,
+        Username = source.Username,
+        Password = source.Password,
+        Totp = source.Totp,
+        Notes = source.Notes,
+        Favorite = source.Favorite,
+        FolderId = source.FolderId,
+        FolderName = source.FolderName,
+        RevisionDate = source.RevisionDate,
+        WebsiteUris = new List<VaultUriEntry>(source.WebsiteUris),
+        DesktopRules = new List<DesktopUriRule>(source.DesktopRules),
+        CustomFields = new List<CustomFieldEntry>(source.CustomFields)
+    };
 
     public void Dispose()
     {

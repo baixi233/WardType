@@ -39,6 +39,9 @@ public sealed class PasswordGeneratorDialog : Window
     private readonly CheckBox _includeNumberCheck;
 
     private readonly TextBlock _statusLabel;
+    private bool _closeOnDeactivate;
+    private DateTime _openedUtc = DateTime.UtcNow;
+    private bool _isClosing;
 
     public PasswordGeneratorDialog(AppController controller)
     {
@@ -241,34 +244,34 @@ public sealed class PasswordGeneratorDialog : Window
         // The generator is a transient credential surface, like the quick-access panel: losing focus
         // must end it instead of leaving a password-bearing window behind the main shell. A dialog
         // without an owner (and the headless render tests) keeps the explicit close behaviour.
-        bool closeOnDeactivate = false;
-        DateTime openedUtc = DateTime.UtcNow;
-        bool isClosing = false;
-
         Opened += (_, _) =>
         {
-            openedUtc = DateTime.UtcNow;
-            closeOnDeactivate = Owner != null;
+            _openedUtc = DateTime.UtcNow;
+            _closeOnDeactivate = Owner != null;
             // macOS can leave an owned window behind the shell unless it is re-activated once the
-            // window has been mapped, so the first Escape (or any key) reach this window.
-            Dispatcher.UIThread.Post(Activate, DispatcherPriority.Background);
-        };
-
-        Closing += (_, _) => isClosing = true;
-
-        Deactivated += (_, _) =>
-        {
-            if (!closeOnDeactivate || isClosing) return;
-            // macOS reports a deactivation while the window is still settling into place; ignoring
-            // the first moments avoids closing on the activation that opened it.
-            if ((DateTime.UtcNow - openedUtc).TotalMilliseconds < 180) return;
-
+            // window has been mapped, so the first Escape (or any key) reaches this window.
             Dispatcher.UIThread.Post(() =>
             {
-                if (!closeOnDeactivate || isClosing || !IsVisible || IsActive) return;
-                Close();
-            }, DispatcherPriority.Background);
+                if (!_isClosing && IsVisible && !IsActive) Activate();
+            });
         };
+
+        Closing += (_, _) => _isClosing = true;
+        Deactivated += (_, _) => HandleDeactivated();
+    }
+
+    internal void HandleDeactivated()
+    {
+        if (!_closeOnDeactivate || _isClosing) return;
+        // macOS reports a deactivation while the window is still settling into place; ignoring
+        // the first moments avoids closing on the activation that opened it.
+        if ((DateTime.UtcNow - _openedUtc).TotalMilliseconds < 180) return;
+
+        // Hide synchronously so macOS AppKit / child-window z-order callbacks cannot flash the
+        // owned window back to the front while Close() runs on the next dispatcher turn.
+        _isClosing = true;
+        Hide();
+        Dispatcher.UIThread.Post(Close);
     }
 
     private void Regenerate()
