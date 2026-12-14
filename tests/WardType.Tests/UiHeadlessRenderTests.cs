@@ -551,6 +551,14 @@ public sealed class UiHeadlessRenderTests
             prefs,
             customDataDirectory: dataDirectory.FullName);
 
+        string previousCode = WardType.Core.Localization.I18n.ConfiguredCode;
+        MainWindow? mainWin = null;
+        RuleEditorDialog? ruleDlg = null;
+        QuickAccessWindow? quickWin = null;
+        AccountLoginDialog? loginDlg = null;
+        PasswordGeneratorDialog? genDlg = null;
+        try
+        {
         await controller.UnlockWithMasterPasswordAsync("demo");
 
         long vBeforeSync = controller.VaultDataVersion;
@@ -560,13 +568,13 @@ public sealed class UiHeadlessRenderTests
         Assert.True(controller.VaultDataVersion > vBeforeSync);
         Assert.True(reloadedFired);
 
-        var mainWin = new MainWindow(controller);
+        mainWin = new MainWindow(controller);
         mainWin.Show();
         Dispatcher.UIThread.RunJobs();
         controller.ReportStatus("保管库已解锁（共 2 条登录记录）。");
         Dispatcher.UIThread.RunJobs();
 
-        var frame = mainWin.CaptureRenderedFrame();
+        var frame = CaptureFrame(mainWin);
         Assert.NotNull(frame);
         Assert.True(frame!.PixelSize.Width >= 1000);
 
@@ -711,7 +719,7 @@ public sealed class UiHeadlessRenderTests
         {
             mainWin.SwitchPage(4);
             Dispatcher.UIThread.RunJobs();
-            Assert.NotNull(mainWin.CaptureRenderedFrame());
+            Assert.NotNull(CaptureFrame(mainWin));
             var licenses = Assert.Single(mainWin.GetVisualDescendants().OfType<Expander>(),
                 expander => expander.IsEffectivelyVisible && Equals(expander.Header, "第三方许可"));
             licenses.IsExpanded = true;
@@ -739,10 +747,10 @@ public sealed class UiHeadlessRenderTests
             ExecutableName = "WeChat.exe",
             WindowTitle = "微信登录"
         };
-        var ruleDlg = new RuleEditorDialog(controller, sampleCtx);
+        ruleDlg = new RuleEditorDialog(controller, sampleCtx);
         ruleDlg.Show();
         Dispatcher.UIThread.RunJobs();
-        var ruleFrame = ruleDlg.CaptureRenderedFrame();
+        var ruleFrame = CaptureFrame(ruleDlg);
         Assert.NotNull(ruleFrame);
         var advanced = Assert.Single(ruleDlg.GetVisualDescendants().OfType<Expander>());
         Assert.False(advanced.IsExpanded);
@@ -758,7 +766,7 @@ public sealed class UiHeadlessRenderTests
         ruleDlg.Close();
 
         // Render QuickAccessWindow with ranked candidates
-        var quickWin = new QuickAccessWindow(controller, new CapturedWindowTarget
+        quickWin = new QuickAccessWindow(controller, new CapturedWindowTarget
         {
             WindowHandle = 1001,
             FocusHandle = 1002,
@@ -785,7 +793,7 @@ public sealed class UiHeadlessRenderTests
         Assert.True(menu.IsOpen);
         menu.Hide();
         Dispatcher.UIThread.RunJobs();
-        var quickFrame = quickWin.CaptureRenderedFrame();
+        var quickFrame = CaptureFrame(quickWin);
         Assert.NotNull(quickFrame);
         if (!string.IsNullOrEmpty(previewDir))
         {
@@ -890,10 +898,10 @@ public sealed class UiHeadlessRenderTests
         }
 
         // Render native AccountLoginDialog
-        var loginDlg = new AccountLoginDialog(controller);
+        loginDlg = new AccountLoginDialog(controller);
         loginDlg.Show();
         Dispatcher.UIThread.RunJobs();
-        var loginFrame = loginDlg.CaptureRenderedFrame();
+        var loginFrame = CaptureFrame(loginDlg);
         Assert.NotNull(loginFrame);
         if (!string.IsNullOrEmpty(previewDir))
             loginFrame!.Save(Path.Combine(previewDir, "preview-login.png"));
@@ -905,7 +913,7 @@ public sealed class UiHeadlessRenderTests
         {
             noticesDlg.Show();
             Dispatcher.UIThread.RunJobs();
-            Assert.NotNull(noticesDlg.CaptureRenderedFrame());
+            Assert.NotNull(CaptureFrame(noticesDlg));
             var noticesText = Assert.Single(noticesDlg.GetVisualDescendants().OfType<SelectableTextBlock>());
             Assert.False(string.IsNullOrEmpty(noticesText.Text));
         }
@@ -918,15 +926,15 @@ public sealed class UiHeadlessRenderTests
         UiPalette.ApplyTheme("dark");
         Assert.True(UiPalette.IsDarkMode);
         Dispatcher.UIThread.RunJobs();
-        var darkMainFrame = mainWin.CaptureRenderedFrame();
+        var darkMainFrame = CaptureFrame(mainWin);
         Assert.NotNull(darkMainFrame);
         if (!string.IsNullOrEmpty(previewDir))
             darkMainFrame!.Save(Path.Combine(previewDir, "preview-main-dark.png"));
 
-        var genDlg = new PasswordGeneratorDialog(controller);
+        genDlg = new PasswordGeneratorDialog(controller);
         genDlg.Show();
         Dispatcher.UIThread.RunJobs();
-        var genFrame = genDlg.CaptureRenderedFrame();
+        var genFrame = CaptureFrame(genDlg);
         Assert.NotNull(genFrame);
         if (!string.IsNullOrEmpty(previewDir))
             genFrame!.Save(Path.Combine(previewDir, "preview-generator-dark.png"));
@@ -963,7 +971,19 @@ public sealed class UiHeadlessRenderTests
             text => text.IsEffectivelyVisible && text.Text == "网络与维护");
 
         mainWin.RequestRealExit();
-        dataDirectory.Delete(recursive: true);
+        mainWin = null;
+        }
+        finally
+        {
+            genDlg?.Close();
+            loginDlg?.Close();
+            quickWin?.Close();
+            ruleDlg?.Close();
+            mainWin?.RequestRealExit();
+            UiPalette.ApplyTheme("light");
+            WardType.Core.Localization.I18n.Configure(previousCode, forceNotify: true);
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
     }
 
     [AvaloniaFact]
@@ -1211,6 +1231,17 @@ public sealed class UiHeadlessRenderTests
             SessionMonitor = defaults.SessionMonitor,
             SignatureVerifier = defaults.SignatureVerifier
         };
+    }
+
+    private static Avalonia.Media.Imaging.WriteableBitmap? CaptureFrame(TopLevel window)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            var frame = window.CaptureRenderedFrame();
+            if (frame != null) return frame;
+        }
+        return null;
     }
 
     private sealed class TestRuleWindowPlatform : IWindowPlatform
