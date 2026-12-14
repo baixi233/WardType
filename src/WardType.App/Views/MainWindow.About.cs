@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
@@ -442,8 +443,7 @@ public sealed partial class MainWindow
 
             if (check.MatchedAsset != null)
             {
-                double mb = check.MatchedAsset.SizeBytes > 0 ? check.MatchedAsset.SizeBytes / (1024.0 * 1024.0) : 0;
-                string sizeStr = mb > 0 ? $"{mb:0.1} MB" : I18n.Get("about.unknown_size");
+                string sizeStr = FormatUpdateAssetSize(check.MatchedAsset.SizeBytes);
                 _aboutUpdateStatusDetail.Text = I18n.Format(
                     "updates.package_integrity_description",
                     check.MatchedAsset.FileName,
@@ -791,6 +791,16 @@ public sealed partial class MainWindow
         if (!string.IsNullOrWhiteSpace(url))
             ToolTip.SetTip(control, url);
     }
+
+    /// <summary>
+    /// Download size with one decimal place. "0.1" is not a one-decimal pattern: in a custom numeric
+    /// format the trailing "1" is a literal character, so a 10.6 MB package was reported as "111 MB".
+    /// Invariant culture keeps the separator stable for every interface language.
+    /// </summary>
+    internal static string FormatUpdateAssetSize(long sizeBytes) =>
+        sizeBytes > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{sizeBytes / (1024.0 * 1024.0):0.0} MB")
+            : I18n.Get("about.unknown_size");
 
     private void OpenExternalUrl(string? url)
     {

@@ -15,6 +15,18 @@ public sealed class AppUpdateManagerTests
 {
     private static readonly GitHubReleaseRepository Repository = GitHubReleaseRepository.Parse("test-owner/wardtype-builds")!;
 
+    [Theory]
+    [InlineData(11_159_165L, "10.6 MB")]
+    [InlineData(10_050_438L, "9.6 MB")]
+    [InlineData(117_000_000L, "111.6 MB")]
+    [InlineData(1L, "0.0 MB")]
+    public void UpdateDownloadSizeUsesOneDecimalPlaceNotALiteralDigit(long bytes, string expected)
+    {
+        // "0.1" is a custom numeric pattern whose trailing "1" is a literal, so a 10.6 MB asset used
+        // to be reported as "111 MB" in the update prompt.
+        Assert.Equal(expected, WardType.App.Views.MainWindow.FormatUpdateAssetSize(bytes));
+    }
+
     [Fact]
     public void AppAssemblyRecordsDistributionKindForUpdateAssetSelection()
     {
