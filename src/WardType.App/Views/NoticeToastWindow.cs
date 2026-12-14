@@ -24,7 +24,8 @@ internal sealed class NoticeToastWindow : Window
     private const double MaxToastWidth = 420;
     private const double BottomOffset = 36;
 
-    private readonly DispatcherTimer _timer;
+    private readonly TimeSpan _duration;
+    private readonly CancellationTokenSource _dismissCts = new();
 
     public NoticeToastWindow(Screen? screen, string message, NoticeLevel level, TimeSpan duration)
     {
@@ -45,7 +46,6 @@ internal sealed class NoticeToastWindow : Window
         SystemDecorations = SystemDecorations.None;
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
         Background = Brushes.Transparent;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         var (icon, accent) = level switch
         {
@@ -94,10 +94,20 @@ internal sealed class NoticeToastWindow : Window
             }
         };
 
-        _timer = new DispatcherTimer { Interval = duration };
+        _duration = duration;
 
-        // Place it before the first frame so the window never flashes at the OS default position.
-        if (screen != null) Position = BottomCentered(screen, MinToastWidth, 52);
+        // Place it before the first frame so the window never flashes at the OS default position,
+        // and switch to Manual so Show() does not snap it back to the centre of the screen.
+        screen ??= Screens?.Primary;
+        if (screen != null)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = BottomCentered(screen, MinToastWidth, 52);
+        }
+        else
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
 
         var handle = TryGetPlatformHandle();
         if (OperatingSystem.IsWindows() && handle is { HandleDescriptor: "HWND" })
@@ -116,13 +126,41 @@ internal sealed class NoticeToastWindow : Window
             // Re-centre with the measured size.
             if (screen != null) Position = BottomCentered(screen, Bounds.Width, Bounds.Height);
         };
-        // Start immediately: the toast must expire even if a platform never raises Opened.
-        _timer.Start();
-        Closed += (_, _) => _timer.Stop();
+        // Dismiss on a plain delay rather than a DispatcherTimer: the timer only advances while a
+        // dispatcher loop runs, and a missed tick would leave the toast on screen forever.
+        _ = DismissAfterAsync(duration);
+        Closed += (_, _) =>
+        {
+            if (!_dismissCts.IsCancellationRequested) _dismissCts.Cancel();
+        };
     }
 
     /// <summary>Exposed for tests: how long this toast stays up.</summary>
-    internal TimeSpan Duration => _timer.Interval;
+    internal TimeSpan Duration => _duration;
+
+    private async Task DismissAfterAsync(TimeSpan delay)
+    {
+        try
+        {
+            await Task.Delay(delay, _dismissCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            if (!_dismissCts.IsCancellationRequested) Close();
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_dismissCts.IsCancellationRequested) Close();
+            });
+        }
+    }
 
     private static PixelPoint BottomCentered(Screen screen, double width, double height)
     {

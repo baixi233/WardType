@@ -15,6 +15,7 @@ namespace WardType.Tests;
 /// The toast is the only feedback channel that survives a hidden shell, so its single-instance,
 /// replacement, de-duplication and shutdown behaviour is pinned here.
 /// </summary>
+[Collection("GlobalI18n")]
 public sealed class NoticeCenterTests
 {
     private static string TextOf(NoticeToastWindow toast) =>
@@ -152,6 +153,28 @@ public sealed class NoticeCenterTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task ToastDismissesItselfAfterItsDuration()
+    {
+        var center = new NoticeCenter();
+        try
+        {
+            // A direct window with a short duration keeps the test fast; the centre only maps
+            // level to duration, so this exercises the same dismissal path.
+            var shortToast = new NoticeToastWindow(null, "expires soon", NoticeLevel.Info,
+                TimeSpan.FromMilliseconds(300));
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            shortToast.Closed += (_, _) => closed.TrySetResult();
+            shortToast.Show();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(shortToast.IsVisible);
+        }
+        finally
+        {
+            center.SetShuttingDown();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
 
     [AvaloniaFact]
     public void WarningsAreAnnouncedAssertivelyAndSuccessPolitely()
