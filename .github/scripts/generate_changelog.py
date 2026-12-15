@@ -291,6 +291,33 @@ def build_prompt(commits: Sequence[CommitRecord], current_tag: str | None) -> st
     )
 
 
+def _find_non_fenced_headings(text: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Locate non-fenced English and Simplified Chinese top-level section headings."""
+    en_spans: list[tuple[int, int]] = []
+    zh_spans: list[tuple[int, int]] = []
+    fence_marker: str | None = None
+    offset = 0
+
+    for line in text.splitlines(keepends=True):
+        stripped = line.lstrip()
+        if fence_marker is None:
+            if stripped.startswith("```"):
+                fence_marker = "```"
+            elif stripped.startswith("~~~"):
+                fence_marker = "~~~"
+            else:
+                trimmed_line = line.rstrip("\r\n")
+                if ENGLISH_HEADING_PATTERN.match(trimmed_line):
+                    en_spans.append((offset, offset + len(trimmed_line)))
+                elif CHINESE_HEADING_PATTERN.match(trimmed_line):
+                    zh_spans.append((offset, offset + len(trimmed_line)))
+        elif stripped.startswith(fence_marker):
+            fence_marker = None
+        offset += len(line)
+
+    return en_spans, zh_spans
+
+
 def normalize_and_validate_ai_notes(raw_text: str) -> str:
     """Clean and validate bilingual Markdown output returned by Gemini."""
     text = (raw_text or "").replace("\r\n", "\n").strip()
@@ -301,15 +328,19 @@ def normalize_and_validate_ai_notes(raw_text: str) -> str:
     if not text:
         raise ValueError("Gemini returned empty release notes.")
 
-    en_match = ENGLISH_HEADING_PATTERN.search(text)
-    zh_match = CHINESE_HEADING_PATTERN.search(text)
-    if not en_match or not zh_match:
+    en_spans, zh_spans = _find_non_fenced_headings(text)
+    if not en_spans or not zh_spans:
         raise ValueError("Gemini output is missing required '## English' or '## 简体中文' section.")
-    if en_match.start() >= zh_match.start():
+    if len(en_spans) != 1 or len(zh_spans) != 1:
+        raise ValueError("Gemini output must contain exactly one '## English' and one '## 简体中文' section.")
+
+    en_start, en_end = en_spans[0]
+    zh_start, zh_end = zh_spans[0]
+    if en_start >= zh_start:
         raise ValueError("Gemini output must place the English section before Simplified Chinese.")
 
-    english_part = text[en_match.end() : zh_match.start()]
-    chinese_part = text[zh_match.end() :]
+    english_part = text[en_end:zh_start]
+    chinese_part = text[zh_end:]
 
     if not LATIN_PATTERN.search(english_part) or not BULLET_LINE_PATTERN.search(english_part):
         raise ValueError("English section has no valid bullet items.")

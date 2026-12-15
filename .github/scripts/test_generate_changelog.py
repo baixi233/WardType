@@ -193,6 +193,18 @@ class GenerateChangelogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gc.normalize_and_validate_ai_notes(swapped)
 
+    def test_validate_rejects_duplicate_or_fenced_headings(self) -> None:
+        duplicated = VALID_BILINGUAL_NOTES + "\n## 简体中文\n\n- 重复区块\n"
+        with self.assertRaises(ValueError):
+            gc.normalize_and_validate_ai_notes(duplicated)
+
+        fenced_only = (
+            "```markdown\n## English\n\n- item\n```\n\n"
+            "## 简体中文\n\n- 中文条目\n"
+        )
+        with self.assertRaises(ValueError):
+            gc.normalize_and_validate_ai_notes(fenced_only)
+
     def test_conventional_quiet_and_empty_fallbacks(self) -> None:
         quiet_only = [gc.CommitRecord(sha="aaaaaaa", subject="chore: tidy scripts")]
         quiet_notes = gc.build_conventional_release_notes(quiet_only)
