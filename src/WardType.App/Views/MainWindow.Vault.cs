@@ -1085,17 +1085,8 @@ public sealed partial class MainWindow
     {
         if (targetAccountId != null && _controller.FindAccount(targetAccountId) == null) return;
         var dlg = new UnlockDialog(_controller, targetAccountId);
-        _activeSensitiveDialog = dlg;
-        try
-        {
-            await dlg.ShowDialog<bool>(this);
-            RefreshSettingsControls();
-        }
-        finally
-        {
-            if (ReferenceEquals(_activeSensitiveDialog, dlg))
-                _activeSensitiveDialog = null;
-        }
+        await ShowTrackedDialogAsync<bool>(dlg);
+        RefreshSettingsControls();
     }
 
     private async Task OpenAccountLoginFormAsync(string? targetAccountId = null, bool createNewAccount = false)
@@ -1122,17 +1113,8 @@ public sealed partial class MainWindow
         }
 
         var loginDlg = new AccountLoginDialog(_controller, targetAccountId, createNewAccount);
-        _activeSensitiveDialog = loginDlg;
-        try
-        {
-            await loginDlg.ShowDialog<bool>(this);
-            RefreshSettingsControls();
-        }
-        finally
-        {
-            if (ReferenceEquals(_activeSensitiveDialog, loginDlg))
-                _activeSensitiveDialog = null;
-        }
+        await ShowTrackedDialogAsync<bool>(loginDlg);
+        RefreshSettingsControls();
     }
 
     private async Task OpenEntryEditorAsync(LoginDetails? existing)
@@ -1148,22 +1130,13 @@ public sealed partial class MainWindow
         }
 
         var dlg = new EntryEditorDialog(_controller, existing, defaultAccountId: _selectedAccountFilter);
-        _activeSensitiveDialog = dlg;
-        try
+        var saved = await ShowTrackedDialogAsync<LoginDetails?>(dlg);
+        if (saved != null && _controller.FindAccount(saved.AccountId)?.IsUnlocked == true)
         {
-            var saved = await dlg.ShowDialog<LoginDetails?>(this);
-            if (saved != null && _controller.FindAccount(saved.AccountId)?.IsUnlocked == true)
-            {
-                _inspectedDetails = saved;
-                _inspectedDataVersion = _controller.VaultDataVersion;
-                RefreshVaultMasterList(selectCompositeKey: LoginSummary.FormatCompositeKey(saved.AccountId, saved.Id ?? string.Empty));
-                RenderInspectorPane();
-            }
-        }
-        finally
-        {
-            if (ReferenceEquals(_activeSensitiveDialog, dlg))
-                _activeSensitiveDialog = null;
+            _inspectedDetails = saved;
+            _inspectedDataVersion = _controller.VaultDataVersion;
+            RefreshVaultMasterList(selectCompositeKey: LoginSummary.FormatCompositeKey(saved.AccountId, saved.Id ?? string.Empty));
+            RenderInspectorPane();
         }
     }
 

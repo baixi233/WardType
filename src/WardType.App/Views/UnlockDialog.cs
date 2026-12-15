@@ -24,9 +24,12 @@ public sealed class UnlockDialog : Window
     private readonly TextBlock _modeTitle;
     private readonly TextBlock _modeHint;
     private readonly TextBlock _errorText;
+    private readonly Button _cancelBtn;
     private readonly Button _submitBtn;
     private readonly Button _toggleModeBtn;
     private bool _usingPinMode;
+    private bool _isSubmitting;
+    private bool _allowClose;
 
     private sealed record AccountChoice(string Id, string Label);
 
@@ -142,8 +145,11 @@ public sealed class UnlockDialog : Window
             _secretBox.Focus();
         };
 
-        var cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
-        cancelBtn.Click += (_, _) => Close(false);
+        _cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
+        _cancelBtn.Click += (_, _) =>
+        {
+            if (!_isSubmitting) Close(false);
+        };
 
         _submitBtn = UiControls.ActionButton(I18n.Get("security.unlock"), UiIcons.Unlock, primary: true);
         _submitBtn.Click += async (_, _) => await SubmitAsync();
@@ -154,10 +160,10 @@ public sealed class UnlockDialog : Window
         };
 
         Grid.SetColumn(_toggleModeBtn, 0);
-        Grid.SetColumn(cancelBtn, 2);
+        Grid.SetColumn(_cancelBtn, 2);
         Grid.SetColumn(_submitBtn, 4);
         footer.Children.Add(_toggleModeBtn);
-        footer.Children.Add(cancelBtn);
+        footer.Children.Add(_cancelBtn);
         footer.Children.Add(_submitBtn);
 
         Content = UiControls.WrapImmersiveDialogChrome(
@@ -170,7 +176,15 @@ public sealed class UnlockDialog : Window
                 Children = { headerRow, _accountPickerPanel, _secretBox, _errorText }
             },
             footer: footer,
-            onClose: () => Close(false));
+            onClose: () =>
+            {
+                if (!_isSubmitting) Close(false);
+            });
+        Closing += (_, e) =>
+        {
+            if (_isSubmitting && !_allowClose)
+                e.Cancel = true;
+        };
 
         _secretBox.KeyDown += async (_, e) =>
         {
@@ -183,7 +197,7 @@ public sealed class UnlockDialog : Window
 
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && _submitBtn.IsEnabled)
+            if (e.Key == Key.Escape && !_isSubmitting && _submitBtn.IsEnabled)
             {
                 e.Handled = true;
                 Close(false);
@@ -226,6 +240,7 @@ public sealed class UnlockDialog : Window
 
     private async Task SubmitAsync()
     {
+        if (_isSubmitting) return;
         string input = _secretBox.Text ?? string.Empty;
         if (string.IsNullOrEmpty(input))
         {
@@ -251,6 +266,7 @@ public sealed class UnlockDialog : Window
             {
                 UnlockedSuccessfully = true;
                 _secretBox.Text = string.Empty;
+                _allowClose = true;
                 Close(true);
                 return;
             }
@@ -280,8 +296,10 @@ public sealed class UnlockDialog : Window
 
     private void SetControlsEnabled(bool enabled)
     {
+        _isSubmitting = !enabled;
         _accountCombo.IsEnabled = enabled;
         _secretBox.IsEnabled = enabled;
+        _cancelBtn.IsEnabled = enabled;
         _submitBtn.IsEnabled = enabled;
         _toggleModeBtn.IsEnabled = enabled;
     }
@@ -301,8 +319,8 @@ public sealed class SetPinDialog : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Background = UiPalette.CardBg;
 
-        var pin1 = UiControls.PasswordBox(I18n.Get("accounts.enter_pin_4_letters_or_digits"), height: 36);
-        var pin2 = UiControls.PasswordBox(I18n.Get("accounts.confirm_quick_pin"), height: 36);
+        var pin1 = UiControls.PasswordBox(I18n.Get("accounts.enter_pin_4_letters_or_digits"), height: 36, alphanumericOnly: true);
+        var pin2 = UiControls.PasswordBox(I18n.Get("accounts.confirm_quick_pin"), height: 36, alphanumericOnly: true);
         var err = new TextBlock { Foreground = UiPalette.DangerText, FontSize = 12, IsVisible = false, TextWrapping = TextWrapping.Wrap };
 
         var cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));

@@ -157,7 +157,7 @@ public sealed partial class MainWindow
         {
             if (_suppressAutoCheckToggleEvent) return;
             _controller.Preferences.AutoCheckUpdates = _autoCheckUpdatesToggle.IsChecked == true;
-            _controller.Preferences.Save();
+            _controller.SavePreferences();
             ShowTransientFooterNotice(_controller.Preferences.AutoCheckUpdates
                 ? I18n.Get("updates.enabled_silent_startup_update_checks_at_most_once")
                 : I18n.Get("updates.disabled_automatic_update_checks_manual_check_only"));
@@ -782,11 +782,13 @@ public sealed partial class MainWindow
         }
         catch (OperationCanceledException)
         {
-            ShowTransientFooterNotice(I18n.Get("about.software_update_download_canceled"));
+            if (IsVisible)
+                ShowTransientFooterNotice(I18n.Get("about.software_update_download_canceled"));
         }
         catch (Exception ex)
         {
-            ShowTransientFooterNotice(I18n.Format("about.update_failed", ex.Message), isError: true);
+            if (IsVisible)
+                ShowTransientFooterNotice(I18n.Format("about.update_failed", ex.Message), isError: true);
         }
         finally
         {

@@ -51,7 +51,10 @@ public sealed class EntryEditorDialog : Window
     private readonly CheckBox _genDigits;
     private readonly CheckBox _genSymbols;
     private readonly TextBlock _errorText;
+    private readonly Button _cancelBtn;
     private readonly Button _saveBtn;
+    private bool _isSubmitting;
+    private bool _allowClose;
 
     private sealed record FolderChoice(string? Id, string Label);
     private sealed record AccountChoice(string Id, string Label);
@@ -354,8 +357,11 @@ public sealed class EntryEditorDialog : Window
             IsVisible = false
         };
 
-        var cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
-        cancelBtn.Click += (_, _) => Close(null);
+        _cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
+        _cancelBtn.Click += (_, _) =>
+        {
+            if (!_isSubmitting) Close(null);
+        };
 
         _saveBtn = UiControls.ActionButton(I18n.Get("entry.save_item"), UiIcons.Vault, primary: true);
         _saveBtn.Click += async (_, _) => await SaveAsync();
@@ -503,7 +509,7 @@ public sealed class EntryEditorDialog : Window
                     Orientation = Orientation.Horizontal,
                     HorizontalAlignment = HorizontalAlignment.Right,
                     Spacing = 10,
-                    Children = { cancelBtn, _saveBtn }
+                    Children = { _cancelBtn, _saveBtn }
                 }
             }
         };
@@ -514,8 +520,23 @@ public sealed class EntryEditorDialog : Window
             subtitle: null,
             body: scroller,
             footer: bottomBar,
-            onClose: () => Close(null));
-        KeyDown += (_, e) => { if (e.Key == Key.Escape && _saveBtn.IsEnabled) Close(null); };
+            onClose: () =>
+            {
+                if (!_isSubmitting) Close(null);
+            });
+        Closing += (_, e) =>
+        {
+            if (_isSubmitting && !_allowClose)
+                e.Cancel = true;
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && !_isSubmitting && _saveBtn.IsEnabled)
+            {
+                e.Handled = true;
+                Close(null);
+            }
+        };
 
         _nameBox.TextChanged += (_, _) => MarkDirty();
         _folderCombo.SelectionChanged += (_, _) => MarkDirty();
@@ -524,6 +545,11 @@ public sealed class EntryEditorDialog : Window
         _passwordBox.TextChanged += (_, _) => MarkDirty();
         _totpBox.TextChanged += (_, _) => MarkDirty();
         _notesBox.TextChanged += (_, _) => MarkDirty();
+        _newWebsiteBox.TextChanged += (_, _) => MarkDirty();
+        _newFieldNameBox.TextChanged += (_, _) => MarkDirty();
+        _newFieldValueBox.TextChanged += (_, _) => MarkDirty();
+        // Reset any initial template/selection events raised while the dialog finishes loading.
+        Loaded += (_, _) => _hasLocalEdits = false;
         Opened += (_, _) => _controller.AccountLocked += OnAccountLocked;
         Closed += (_, _) => _controller.AccountLocked -= OnAccountLocked;
 
@@ -543,21 +569,31 @@ public sealed class EntryEditorDialog : Window
         _pendingSyncedDetails = null;
         _usernameBox.Text = _passwordBox.Text = _totpBox.Text = _notesBox.Text = _newFieldValueBox.Text = string.Empty;
         _customFieldsListPanel.Children.Clear();
+        _allowClose = true;
         Close(null);
     }
 
     private void PopulateFolderCombo(string? selectedFolderId)
     {
-        _folderCombo.Items.Clear();
-        _folderCombo.Items.Add(new FolderChoice(null, I18n.Get("vault.no_folder")));
-        int folderIdx = 0;
-        foreach (var f in _controller.GetFoldersForAccount(_targetAccountId))
+        bool previousSuppression = _isApplyingExternalReload;
+        _isApplyingExternalReload = true;
+        try
         {
-            _folderCombo.Items.Add(new FolderChoice(f.Id, f.Name));
-            if (!string.IsNullOrEmpty(selectedFolderId) && string.Equals(f.Id, selectedFolderId, StringComparison.Ordinal))
-                folderIdx = _folderCombo.Items.Count - 1;
+            _folderCombo.Items.Clear();
+            _folderCombo.Items.Add(new FolderChoice(null, I18n.Get("vault.no_folder")));
+            int folderIdx = 0;
+            foreach (var f in _controller.GetFoldersForAccount(_targetAccountId))
+            {
+                _folderCombo.Items.Add(new FolderChoice(f.Id, f.Name));
+                if (!string.IsNullOrEmpty(selectedFolderId) && string.Equals(f.Id, selectedFolderId, StringComparison.Ordinal))
+                    folderIdx = _folderCombo.Items.Count - 1;
+            }
+            _folderCombo.SelectedIndex = folderIdx;
         }
-        _folderCombo.SelectedIndex = folderIdx;
+        finally
+        {
+            _isApplyingExternalReload = previousSuppression;
+        }
     }
 
     private void MarkDirty()
@@ -581,7 +617,10 @@ public sealed class EntryEditorDialog : Window
                 !string.Equals(latest.Totp, _workingCopy.Totp, StringComparison.Ordinal) ||
                 !string.Equals(latest.Notes, _workingCopy.Notes, StringComparison.Ordinal) ||
                 latest.Favorite != _workingCopy.Favorite ||
-                !string.Equals(latest.FolderId, _workingCopy.FolderId, StringComparison.Ordinal);
+                !string.Equals(latest.FolderId, _workingCopy.FolderId, StringComparison.Ordinal) ||
+                !latest.WebsiteUris.SequenceEqual(_workingCopy.WebsiteUris) ||
+                !latest.DesktopRules.SequenceEqual(_workingCopy.DesktopRules) ||
+                !latest.CustomFields.SequenceEqual(_workingCopy.CustomFields);
 
             if (!changed) return;
 
@@ -695,13 +734,21 @@ public sealed class EntryEditorDialog : Window
                     int idx = _workingCopy.DesktopRules.IndexOf(rule);
                     if (idx >= 0)
                     {
-                        _workingCopy.DesktopRules.RemoveAt(idx);
-                        if (!_workingCopy.DesktopRules.Any(r => string.Equals(r.CanonicalUri, edited.CanonicalUri, StringComparison.Ordinal)))
+                        bool duplicate = _workingCopy.DesktopRules
+                            .Where((_, i) => i != idx)
+                            .Any(r => string.Equals(r.CanonicalUri, edited.CanonicalUri, StringComparison.Ordinal));
+                        if (duplicate)
                         {
-                            _workingCopy.DesktopRules.Insert(idx, edited);
+                            _errorText.Text = I18n.Get("entry.duplicate_desktop_rule");
+                            _errorText.IsVisible = true;
                         }
-                        MarkDirty();
-                        RebuildRulesList();
+                        else
+                        {
+                            _workingCopy.DesktopRules[idx] = edited;
+                            _errorText.IsVisible = false;
+                            MarkDirty();
+                            RebuildRulesList();
+                        }
                     }
                 }
             };
@@ -824,6 +871,7 @@ public sealed class EntryEditorDialog : Window
 
     private async Task SaveAsync()
     {
+        if (_isSubmitting) return;
         string entryName = (_nameBox.Text ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(entryName))
         {
@@ -838,6 +886,7 @@ public sealed class EntryEditorDialog : Window
         {
             _workingCopy.WebsiteUris.Add(new VaultUriEntry(pendingWeb, null));
             _newWebsiteBox.Text = string.Empty;
+            RebuildWebsitesList();
         }
 
         string pendingField = (_newFieldNameBox.Text ?? string.Empty).Trim();
@@ -849,6 +898,8 @@ public sealed class EntryEditorDialog : Window
                 _newFieldHiddenCheck.IsChecked == true ? 1 : 0));
             _newFieldNameBox.Text = string.Empty;
             _newFieldValueBox.Text = string.Empty;
+            _newFieldHiddenCheck.IsChecked = false;
+            RebuildCustomFieldsList();
         }
 
         _workingCopy.Name = entryName;
@@ -861,7 +912,9 @@ public sealed class EntryEditorDialog : Window
         _workingCopy.Totp = (_totpBox.Text ?? string.Empty).Trim();
         _workingCopy.Notes = _notesBox.Text ?? string.Empty;
 
+        _isSubmitting = true;
         _saveBtn.IsEnabled = false;
+        _cancelBtn.IsEnabled = false;
         _errorText.IsVisible = false;
         string? lastMsg = null;
         void Capture(string m) => lastMsg = m;
@@ -875,6 +928,7 @@ public sealed class EntryEditorDialog : Window
             if (saved != null)
             {
                 SavedEntry = saved;
+                _allowClose = true;
                 Close(saved);
                 return;
             }
@@ -884,7 +938,9 @@ public sealed class EntryEditorDialog : Window
         finally
         {
             _controller.StatusMessageChanged -= Capture;
+            _isSubmitting = false;
             _saveBtn.IsEnabled = true;
+            _cancelBtn.IsEnabled = true;
         }
     }
 }

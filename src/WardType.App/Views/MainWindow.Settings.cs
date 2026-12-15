@@ -374,7 +374,7 @@ public sealed partial class MainWindow
             };
             if (minutes == _controller.Preferences.AutoSyncMinutes) return;
             _controller.Preferences.AutoSyncMinutes = minutes;
-            _controller.Preferences.Save();
+            _controller.SavePreferences();
             string label = _autoSyncCombo.SelectedItem?.ToString() ?? string.Empty;
             ShowTransientFooterNotice(I18n.Format("settings.applied_background_auto_sync_set", label));
         };
@@ -388,7 +388,7 @@ public sealed partial class MainWindow
             int val = Math.Clamp((int)Math.Round(e.NewValue.Value), 5, 300);
             if (val == _controller.Preferences.ClipboardClearSeconds) return;
             _controller.Preferences.ClipboardClearSeconds = val;
-            _controller.Preferences.Save();
+            _controller.SavePreferences();
             ShowTransientFooterNotice(I18n.Format("settings.applied_clipboard_auto_clear_set_s", val));
         };
         _clipboardTtlInput.LostFocus += (_, _) =>
@@ -495,7 +495,7 @@ public sealed partial class MainWindow
             int val = Math.Clamp((int)Math.Round(e.NewValue.Value), 50, 3000);
             if (val == _controller.Preferences.Delay) return;
             _controller.Preferences.Delay = val;
-            _controller.Preferences.Save();
+            _controller.SavePreferences();
             ShowTransientFooterNotice(I18n.Format("settings.applied_delay_after_tab_set_ms", val));
         };
         _tabDelayInput.LostFocus += (_, _) =>
@@ -517,7 +517,7 @@ public sealed partial class MainWindow
             int val = Math.Clamp((int)Math.Round(e.NewValue.Value), 0, 50);
             if (val == _controller.Preferences.KeyPressIntervalMs) return;
             _controller.Preferences.KeyPressIntervalMs = val;
-            _controller.Preferences.Save();
+            _controller.SavePreferences();
             ShowTransientFooterNotice(I18n.Format("settings.applied_per_character_interval_set_ms", val));
         };
         _charIntervalInput.LostFocus += (_, _) =>
@@ -543,7 +543,7 @@ public sealed partial class MainWindow
         {
             if (_suppressThemeSelectionEvent) return;
             _controller.Preferences.HideQuickAccessOnBlur = _hideQuickAccessOnBlurCheck.IsChecked == true;
-            _controller.Preferences.Save();
+            _controller.SavePreferences();
             ShowTransientFooterNotice(_controller.Preferences.HideQuickAccessOnBlur
                 ? I18n.Get("settings.enabled_quick_access_auto_hides_when_unfocused")
                 : I18n.Get("settings.auto_type.hide_on_blur_disabled"));
@@ -575,7 +575,7 @@ public sealed partial class MainWindow
             if (_suppressThemeSelectionEvent) return;
             if (!_controller.IsProActive) return;
             _controller.Preferences.CopyTotpAfterAutofill = _copyTotpAfterFillCheck.IsChecked == true;
-            _controller.Preferences.Save();
+            _controller.SavePreferences();
             ShowTransientFooterNotice(_controller.Preferences.CopyTotpAfterAutofill
                 ? I18n.Get("settings.auto_type.copy_totp_enabled")
                 : I18n.Get("settings.disabled_do_not_copy_2fa_totp_code_after"));
@@ -678,7 +678,7 @@ public sealed partial class MainWindow
             }
 
             _controller.Preferences.GitHubMirror = norm;
-            _controller.Preferences.Save();
+            _controller.SavePreferences();
             RefreshGitHubMirrorDisplays();
             ShowTransientFooterNotice(string.IsNullOrEmpty(norm)
                 ? I18n.Get("cli.configured_for_direct_github_connection")
@@ -719,7 +719,7 @@ public sealed partial class MainWindow
                 return;
             }
             _controller.Preferences.DefaultAutoTypeSequence = candidate;
-            _controller.Preferences.Save();
+            _controller.SavePreferences();
             _defaultSequenceBox.Text = candidate;
             ShowTransientFooterNotice(I18n.Format("settings.applied_global_default_sequence_updated", candidate));
         }
@@ -1090,19 +1090,10 @@ public sealed partial class MainWindow
                 editProfileBtn.Click += async (_, _) =>
                 {
                     var dlg = new AccountProfileEditDialog(_controller, session);
-                    _activeSensitiveDialog = dlg;
-                    try
+                    if (await ShowTrackedDialogAsync<bool>(dlg))
                     {
-                        if (await dlg.ShowDialog<bool>(this))
-                        {
-                            ShowTransientFooterNotice(I18n.Format("accounts.updated_vault_profile", session.DisplayLabel));
-                            RefreshSettingsControls();
-                        }
-                    }
-                    finally
-                    {
-                        if (ReferenceEquals(_activeSensitiveDialog, dlg))
-                            _activeSensitiveDialog = null;
+                        ShowTransientFooterNotice(I18n.Format("accounts.updated_vault_profile", session.DisplayLabel));
+                        RefreshSettingsControls();
                     }
                 };
                 AddAct(editProfileBtn);

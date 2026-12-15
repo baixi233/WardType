@@ -509,7 +509,8 @@ public sealed class QuickAccessWindow : Window
         _candidatesList.SelectionChanged += (_, _) => UpdateActionButtonsState();
         _candidatesList.DoubleTapped += async (_, _) =>
         {
-            if (SelectedCandidate != null)
+            FlushPendingSearch();
+            if (!_submittingOrModal && !_isClosing && SelectedCandidate != null)
                 await TriggerSelectedFillAsync(SelectedFillPreset);
         };
 
@@ -995,8 +996,9 @@ public sealed class QuickAccessWindow : Window
 
     private async Task TriggerSelectedFillAsync(FillPreset preset)
     {
+        FlushPendingSearch();
         var selected = SelectedCandidate;
-        if (selected == null || _submittingOrModal) return;
+        if (selected == null || _submittingOrModal || _isClosing) return;
         _submittingOrModal = true;
         _fillInFlight = true;
         try
@@ -1102,8 +1104,9 @@ public sealed class QuickAccessWindow : Window
 
     private async Task OpenBindRuleEditorAsync()
     {
+        FlushPendingSearch();
         var selected = SelectedCandidate;
-        if (selected == null || _submittingOrModal) return;
+        if (selected == null || _submittingOrModal || _isClosing) return;
 
         _submittingOrModal = true;
         Topmost = false;
@@ -1114,6 +1117,7 @@ public sealed class QuickAccessWindow : Window
 
             var dlg = new RuleEditorDialog(_controller, initialWindow: _target.Context, parentWindowHandles: handles);
             var createdRule = await dlg.ShowDialog<DesktopUriRule?>(this);
+            if (_isClosing || !IsVisible) return;
             if (createdRule != null)
             {
                 await _controller.MutateDesktopRulesAsync(
@@ -1121,6 +1125,7 @@ public sealed class QuickAccessWindow : Window
                     selected.Entry.Id,
                     new[] { createdRule },
                     Array.Empty<string>());
+                if (_isClosing || !IsVisible) return;
                 RefreshCandidateList();
                 _statusText.Text = I18n.Format(
                     "quick_access.window_rule_bound_synced",
@@ -1129,11 +1134,14 @@ public sealed class QuickAccessWindow : Window
         }
         finally
         {
-            Topmost = true;
-            _openedUtc = DateTime.UtcNow;
-            Activate();
             _submittingOrModal = false;
-            _searchBox.Focus();
+            if (!_isClosing && IsVisible)
+            {
+                Topmost = true;
+                _openedUtc = DateTime.UtcNow;
+                Activate();
+                _searchBox.Focus();
+            }
         }
     }
 }

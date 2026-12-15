@@ -1147,6 +1147,7 @@ public static class I18n
         Seed("cli.cli_archive_sha_256_mismatch_installation_refused", "核心压缩包 SHA-256 校验不匹配，已拒绝安装。", "CLI archive SHA-256 mismatch; installation refused.", "CLI アーカイブの SHA-256 が一致しないためインストールを中止しました。");
         Seed("cli.signature_verifier_unavailable", "无法验证 Bitwarden CLI 的发布者签名，已取消安装。", "Bitwarden CLI publisher signature verification is unavailable. Installation was canceled.", "Bitwarden CLI の発行元署名を検証できないため、インストールを中止しました。", "無法驗證 Bitwarden CLI 的發行者簽章，已取消安裝。");
         Seed("entry.desktop_auto_type_rules", "桌面 Auto-Type 规则", "Desktop Auto-Type Rules", "デスクトップ自動入力ルール");
+        Seed("entry.duplicate_desktop_rule", "该桌面匹配规则已存在，保留原规则未改动。", "A matching desktop rule already exists; kept the original rule.", "同じデスクトップ一致ルールがすでに存在するため、元のルールを保持しました。", "該桌面匹配規則已存在，保留原規則未改動。");
         Seed("vault.desktop_auto_type_rules_updated_synced", "桌面匹配规则已更新并同步。", "Desktop Auto-Type rules updated and synced.", "デスクトップ自動入力ルールを更新・同期しました。");
         Seed("updates.update_check_failed", "检查更新失败：{0}", "Update check failed: {0}", "更新の確認に失敗しました: {0}");
         Seed("windows.auto_type.modifier_keys_ctrl_alt_shift_win_are_still", "检测到修饰键（Ctrl/Alt/Shift/Win）仍处于按下状态，已安全中止填充。", "Modifier keys (Ctrl/Alt/Shift/Win) are still held down; autofill aborted safely.", "修飾キー（Ctrl/Alt/Shift/Win）が押されたままのため、自動入力を安全に中止しました。");

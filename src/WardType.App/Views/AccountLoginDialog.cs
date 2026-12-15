@@ -44,8 +44,11 @@ public sealed class AccountLoginDialog : Window
     private readonly CheckBox _saveEncryptedCheck;
     private readonly TextBlock _errorText;
     private readonly ScrollViewer _errorScroll;
+    private readonly Button _cancelBtn;
     private readonly Button _connectBtn;
     private readonly Button _terminalFallbackBtn;
+    private bool _isSubmitting;
+    private bool _allowClose;
 
     private sealed record ColorChoice(string Code, string Label);
 
@@ -277,8 +280,11 @@ public sealed class AccountLoginDialog : Window
             Close(signedIn);
         };
 
-        var cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
-        cancelBtn.Click += (_, _) => Close(false);
+        _cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
+        _cancelBtn.Click += (_, _) =>
+        {
+            if (!_isSubmitting) Close(false);
+        };
 
         _connectBtn = UiControls.ActionButton(I18n.Get("accounts.connect_and_unlock"), UiIcons.Unlock, primary: true);
         _connectBtn.Click += async (_, _) => await SubmitConnectAsync();
@@ -330,10 +336,10 @@ public sealed class AccountLoginDialog : Window
             ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,8,Auto")
         };
         Grid.SetColumn(_terminalFallbackBtn, 0);
-        Grid.SetColumn(cancelBtn, 2);
+        Grid.SetColumn(_cancelBtn, 2);
         Grid.SetColumn(_connectBtn, 4);
         footerGrid.Children.Add(_terminalFallbackBtn);
-        footerGrid.Children.Add(cancelBtn);
+        footerGrid.Children.Add(_cancelBtn);
         footerGrid.Children.Add(_connectBtn);
 
         var formCard = UiControls.Card(new StackPanel
@@ -401,7 +407,15 @@ public sealed class AccountLoginDialog : Window
             I18n.Get("accounts.login.uses_local_cli"),
             body: body,
             footer: footerGrid,
-            onClose: () => Close(false));
+            onClose: () =>
+            {
+                if (!_isSubmitting) Close(false);
+            });
+        Closing += (_, e) =>
+        {
+            if (_isSubmitting && !_allowClose)
+                e.Cancel = true;
+        };
 
         _masterPasswordBox.KeyDown += async (_, e) =>
         {
@@ -422,7 +436,7 @@ public sealed class AccountLoginDialog : Window
 
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && _connectBtn.IsEnabled)
+            if (e.Key == Key.Escape && !_isSubmitting && _connectBtn.IsEnabled)
             {
                 e.Handled = true;
                 Close(false);
@@ -442,6 +456,7 @@ public sealed class AccountLoginDialog : Window
 
     private async Task SubmitConnectAsync()
     {
+        if (_isSubmitting) return;
         string server = (_serverBox.Text ?? string.Empty).Trim().TrimEnd('/');
         if (!Uri.TryCreate(server, UriKind.Absolute, out var serverUri) ||
             serverUri.Scheme != Uri.UriSchemeHttps ||
@@ -517,6 +532,7 @@ public sealed class AccountLoginDialog : Window
                 ConnectedAccountId = target.Id;
                 _masterPasswordBox.Text = string.Empty;
                 _clientSecretBox.Text = string.Empty;
+                _allowClose = true;
                 Close(true);
                 return;
             }
@@ -557,6 +573,8 @@ public sealed class AccountLoginDialog : Window
 
     private void SetBusyState(bool busy)
     {
+        _isSubmitting = busy;
+        _cancelBtn.IsEnabled = !busy;
         _connectBtn.IsEnabled = !busy;
         _terminalFallbackBtn.IsEnabled = !busy;
         _labelBox.IsEnabled = !busy;

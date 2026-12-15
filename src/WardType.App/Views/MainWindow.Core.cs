@@ -338,6 +338,15 @@ public sealed partial class MainWindow
         _coreManagedVersions.IsVisible = installed.Count > 0;
         _coreFastModeRow.IsVisible = hasActiveCore && OperatingSystem.IsWindows();
         _coreLocalCard.IsVisible = _coreManagedVersions.IsVisible || _coreFastModeRow.IsVisible;
+        _suppressThemeSelectionEvent = true;
+        try
+        {
+            _privateCliPipeCheck.IsChecked = _controller.Preferences.UsePrivateCliPipe;
+        }
+        finally
+        {
+            _suppressThemeSelectionEvent = false;
+        }
         _installedCoresCombo.ItemsSource = installed;
         _installedCoresCombo.IsEnabled = installed.Count > 0;
         _switchCoreBtn.IsEnabled = installed.Count > 0;

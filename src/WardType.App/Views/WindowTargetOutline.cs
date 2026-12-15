@@ -16,6 +16,9 @@ internal sealed class WindowTargetOutline
 
     public void Update(InspectedWindowInfo? target)
     {
+        _confirmation?.Dispose();
+        _confirmation = null;
+
         if (target?.Bounds is not { Width: > 0, Height: > 0 } bounds)
         {
             _window?.Hide();
@@ -23,11 +26,24 @@ internal sealed class WindowTargetOutline
             return;
         }
 
-        if (_visibleBounds == bounds) return;
         var window = _window ??= CreateWindow();
+        if (window.Content is Border border)
+            border.Opacity = 1;
+
+        if (_visibleBounds == bounds && window.IsVisible)
+            return;
+
         window.Position = new PixelPoint((int)Math.Round(bounds.X), (int)Math.Round(bounds.Y));
         // Avalonia's Cocoa backend uses desktop points even on Retina displays.
-        double scaling = OperatingSystem.IsWindows() ? window.RenderScaling : 1;
+        double scaling = 1;
+        if (OperatingSystem.IsWindows())
+        {
+            var center = new PixelPoint(
+                (int)Math.Round(bounds.X + bounds.Width / 2),
+                (int)Math.Round(bounds.Y + bounds.Height / 2));
+            double screenScale = window.Screens?.ScreenFromPoint(center)?.Scaling ?? window.RenderScaling;
+            scaling = screenScale > 0 ? screenScale : 1;
+        }
         window.Width = bounds.Width / scaling;
         window.Height = bounds.Height / scaling;
         if (!window.IsVisible)

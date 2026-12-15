@@ -635,8 +635,7 @@ public sealed class RuleEditorDialog : Window
         _validationErrorText.IsVisible = false;
 
         if (!_controller.IsProActive &&
-            (matchKind == RuleMatchKind.Regex || _sequencePresetCombo.SelectedIndex > 0 ||
-             (_existingRule != null && AppEdition.IsProRule(_existingRule))))
+            (matchKind == RuleMatchKind.Regex || _sequencePresetCombo.SelectedIndex > 0))
         {
             _validationErrorText.Text = AppEdition.ProRequired;
             _validationErrorText.IsVisible = true;

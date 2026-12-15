@@ -26,6 +26,8 @@ internal sealed class NoticeToastWindow : Window
 
     private readonly TimeSpan _duration;
     private readonly CancellationTokenSource _dismissCts = new();
+    private readonly object _dismissLock = new();
+    private bool _dismissDisposed;
 
     public NoticeToastWindow(Screen? screen, string message, NoticeLevel level, TimeSpan duration)
     {
@@ -131,7 +133,11 @@ internal sealed class NoticeToastWindow : Window
         _ = DismissAfterAsync(duration);
         Closed += (_, _) =>
         {
-            if (!_dismissCts.IsCancellationRequested) _dismissCts.Cancel();
+            lock (_dismissLock)
+            {
+                if (!_dismissDisposed && !_dismissCts.IsCancellationRequested)
+                    _dismissCts.Cancel();
+            }
         };
     }
 
@@ -140,25 +146,41 @@ internal sealed class NoticeToastWindow : Window
 
     private async Task DismissAfterAsync(TimeSpan delay)
     {
+        CancellationToken token;
+        lock (_dismissLock)
+        {
+            if (_dismissDisposed) return;
+            token = _dismissCts.Token;
+        }
+
         try
         {
-            await Task.Delay(delay, _dismissCts.Token).ConfigureAwait(false);
+            await Task.Delay(delay, token).ConfigureAwait(false);
+            if (token.IsCancellationRequested) return;
+
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                Close();
+            }
+            else
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!token.IsCancellationRequested) Close();
+                });
+            }
         }
         catch (OperationCanceledException)
         {
-            return;
+            // Toast closed before timeout elapsed.
         }
-
-        if (Dispatcher.UIThread.CheckAccess())
+        finally
         {
-            if (!_dismissCts.IsCancellationRequested) Close();
-        }
-        else
-        {
-            Dispatcher.UIThread.Post(() =>
+            lock (_dismissLock)
             {
-                if (!_dismissCts.IsCancellationRequested) Close();
-            });
+                _dismissDisposed = true;
+                _dismissCts.Dispose();
+            }
         }
     }
 

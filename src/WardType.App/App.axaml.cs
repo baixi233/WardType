@@ -125,6 +125,7 @@ public partial class App : Application
                 }
 
                 var preparation = _shutdownPreparation = _controller.PrepareForExitAsync();
+                if (_quickAccess != null) _quickAccess.IsShuttingDown = true;
                 NoticeCenter.Default.SetShuttingDown();
                 if (preparation.IsCompletedSuccessfully) return;
 
@@ -169,6 +170,8 @@ public partial class App : Application
 
             desktop.Exit += (_, _) =>
             {
+                if (_quickAccess != null) _quickAccess.IsShuttingDown = true;
+                NoticeCenter.Default.SetShuttingDown();
                 AppDomain.CurrentDomain.ProcessExit -= processExitHandler;
                 if (macActivation != null)
                     macActivation.Activated -= OnReopenRequested;
@@ -304,7 +307,7 @@ public partial class App : Application
 
         bool previous = _controller.Preferences.AlwaysRunAsAdmin;
         _controller.Preferences.AlwaysRunAsAdmin = enable;
-        _controller.Preferences.Save();
+        _controller.SavePreferences();
 
         string? error = null;
         bool cancelled = false;
@@ -314,7 +317,7 @@ public partial class App : Application
             if (!StartupAndElevationService.TryRestartElevated(out error, out cancelled))
             {
                 _controller.Preferences.AlwaysRunAsAdmin = previous;
-                _controller.Preferences.Save();
+                _controller.SavePreferences();
                 await Task.Run(() => StartupAndElevationService.SyncAutoStartRegistration(preferElevated: previous));
                 _switchingPrivileges = false;
                 notify?.Invoke(
@@ -331,7 +334,7 @@ public partial class App : Application
             if (!StartupAndElevationService.TryRestartAsStandardUser(out error))
             {
                 _controller.Preferences.AlwaysRunAsAdmin = previous;
-                _controller.Preferences.Save();
+                _controller.SavePreferences();
                 await Task.Run(() => StartupAndElevationService.SyncAutoStartRegistration(preferElevated: previous));
                 _switchingPrivileges = false;
                 notify?.Invoke(error ?? I18n.Get("permissions.could_not_restart_as_standard_user_run_from"), true);
@@ -339,8 +342,10 @@ public partial class App : Application
             }
         }
 
+        if (_quickAccess != null) _quickAccess.IsShuttingDown = true;
         NoticeCenter.Default.SetShuttingDown();
-        await _controller.PrepareForExitAsync();
+        var preparation = _shutdownPreparation ??= _controller.PrepareForExitAsync();
+        await preparation;
         CurrentWindow?.RequestRealExit();
         _controller.Dispose();
         if (Avalonia.Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -355,7 +360,7 @@ public partial class App : Application
 
     private async Task ToggleAutoStartAsync()
     {
-        if (_controller == null || !StartupAndElevationService.IsSupported) return;
+        if (_controller == null || _shutdownPreparation != null || !StartupAndElevationService.IsSupported) return;
 
         bool desired = !StartupAndElevationService.IsAutoStartEnabled();
         bool preferElevated = _controller.Preferences.AlwaysRunAsAdmin;
@@ -418,6 +423,7 @@ public partial class App : Application
     /// </summary>
     private void ActivateFromTray()
     {
+        if (_shutdownPreparation != null) return;
         if (_controller == null)
         {
             // Activation can arrive before the shell is wired up (the pipe listener starts first).
