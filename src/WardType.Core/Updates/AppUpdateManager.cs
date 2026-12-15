@@ -65,6 +65,7 @@ public static class AppUpdateManager
     public static string? IssuesPageUrl => BuildRepository == null ? null : BuildRepository.RepositoryUrl + "/issues";
     public static string RepositoryNotConfigured => I18n.Get("pro.build_has_no_github_release_source_configured_wardtype");
     private const string ReleaseDateAssetName = "wardtype-release-date.txt";
+    private const long MaxApiBytes = 24L * 1024 * 1024;
     private const long MaxArchiveBytes = 250L * 1024 * 1024;
     private const long MaxUpdateNoticeBytes = 32L * 1024 * 1024;
     private const long StandaloneExeThresholdBytes = 40L * 1024 * 1024;
@@ -78,24 +79,9 @@ public static class AppUpdateManager
     private static readonly Regex ChineseSectionTitleRegex = new(@"^(?:简体中文|繁體中文|繁体中文|中文)(?:\s*\([^)]*\))?$", RegexOptions.Compiled);
     private static readonly Regex HorizontalRuleRegex = new(@"^([-*_])(?:\s*\1){2,}$", RegexOptions.Compiled);
 
-    private static readonly HttpClient Http = CreateHttpClient();
-
-    private static HttpClient CreateHttpClient()
-    {
-        var client = new HttpClient(new SocketsHttpHandler
-        {
-            AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate,
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 5
-        })
-        {
-            Timeout = TimeSpan.FromMinutes(8)
-        };
-        var ver = GetCurrentVersion();
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("WardType", $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}"));
-        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        return client;
-    }
+    private static readonly HttpClient Http = GitHubHttpsClient.CreateClient(
+        timeout: TimeSpan.FromMinutes(8),
+        acceptGitHubJson: true);
 
     private enum ReleaseNoteSectionKind
     {
@@ -818,7 +804,11 @@ finally {
                     throw new CoreException(I18n.Get("updates.extracted_wardtype_exe_has_invalid_pe_header"));
                 using var dst = new FileStream(stagedExe, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 dst.Write("MZ"u8);
-                src.CopyTo(dst);
+                GitHubHttpsClient.CopyBounded(
+                    src,
+                    dst,
+                    MaxArchiveBytes - 2,
+                    () => new CoreException(I18n.Get("updates.package_too_large")));
             }
             StageWindowsUpdateNotices(zip, entry, stagedSupportDirectory);
             File.WriteAllText(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
@@ -885,11 +875,29 @@ finally {
     private static string ApplyMirror(string mirrorPrefix, string officialUrl)
         => string.IsNullOrEmpty(mirrorPrefix) ? officialUrl : mirrorPrefix + officialUrl;
 
-    private static async Task<string> FetchStringAsync(string url, CancellationToken token)
+    private static Task<string> FetchStringAsync(string url, CancellationToken token) =>
+        FetchStringAsync(url, Http, token);
+
+    internal static async Task<string> FetchStringAsync(string url, HttpClient? client, CancellationToken token)
     {
-        using var resp = await Http.GetAsync(url, token).ConfigureAwait(false);
-        resp.EnsureSuccessStatusCode();
-        return await resp.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            throw new CoreException(I18n.Get("updates.download_url_not_allowed"));
+
+        using var resp = await GitHubHttpsClient.SendWithValidatedRedirectsAsync(
+            client ?? Http,
+            uri,
+            maxHops: 5,
+            HttpCompletionOption.ResponseHeadersRead,
+            () => new HttpRequestException("Update API endpoint returned an unsafe or non-HTTPS redirect."),
+            code => new HttpRequestException($"Response status code does not indicate success: {code}.", null, (System.Net.HttpStatusCode)code),
+            () => new HttpRequestException("Update API endpoint exceeded the redirect limit."),
+            token).ConfigureAwait(false);
+
+        return await GitHubHttpsClient.ReadLimitedTextAsync(
+            resp,
+            MaxApiBytes,
+            () => new CoreException(I18n.Get("updates.package_too_large")),
+            token).ConfigureAwait(false);
     }
 
     private static async Task DownloadVerifiedFileWithMirrorFallbackAsync(
@@ -928,49 +936,44 @@ finally {
         await DownloadAndCheckAsync(officialUrl).ConfigureAwait(false);
     }
 
-    private static async Task DownloadFileCoreAsync(
+    private static Task DownloadFileCoreAsync(
         string url,
         string destinationPath,
         long expectedSize,
         IProgress<int>? progress,
+        CancellationToken token) =>
+        DownloadFileCoreAsync(url, destinationPath, expectedSize, progress, Http, token);
+
+    internal static async Task DownloadFileCoreAsync(
+        string url,
+        string destinationPath,
+        long expectedSize,
+        IProgress<int>? progress,
+        HttpClient? client,
         CancellationToken token)
     {
-        using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-        resp.EnsureSuccessStatusCode();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            throw new CoreException(I18n.Get("updates.download_url_not_allowed"));
 
-        long total = resp.Content.Headers.ContentLength ?? expectedSize;
-        if (total > MaxArchiveBytes)
-            throw new CoreException(I18n.Get("updates.package_too_large"));
+        using var resp = await GitHubHttpsClient.SendWithValidatedRedirectsAsync(
+            client ?? Http,
+            uri,
+            maxHops: 6,
+            HttpCompletionOption.ResponseHeadersRead,
+            () => new HttpRequestException("Update download endpoint returned an unsafe or non-HTTPS redirect."),
+            code => new HttpRequestException($"Response status code does not indicate success: {code}.", null, (System.Net.HttpStatusCode)code),
+            () => new HttpRequestException("Update download endpoint exceeded the redirect limit."),
+            token).ConfigureAwait(false);
 
-        await using var netStream = await resp.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        await using var fileStream = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-
-        byte[] buffer = new byte[81920];
-        long downloaded = 0;
-        int lastPct = -1;
-
-        while (true)
-        {
-            int read = await netStream.ReadAsync(buffer, token).ConfigureAwait(false);
-            if (read == 0) break;
-
-            downloaded += read;
-            if (downloaded > MaxArchiveBytes)
-                throw new CoreException(I18n.Get("updates.package_too_large"));
-
-            await fileStream.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
-
-            if (total > 0)
-            {
-                int pct = (int)Math.Clamp((downloaded * 100L) / total, 0, 100);
-                if (pct != lastPct)
-                {
-                    lastPct = pct;
-                    progress?.Report(pct);
-                }
-            }
-        }
-
-        progress?.Report(100);
+        await GitHubHttpsClient.DownloadToFileAsync(
+            resp,
+            destinationPath,
+            FileMode.Create,
+            expectedSize,
+            MaxArchiveBytes,
+            () => new CoreException(I18n.Get("updates.package_too_large")),
+            () => new CoreException(I18n.Get("updates.downloaded_file_size_does_not_match_release_metadata")),
+            progress,
+            token).ConfigureAwait(false);
     }
 }

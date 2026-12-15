@@ -536,4 +536,59 @@ public sealed class AppUpdateManagerTests
             I18n.Configure(previousCode, forceNotify: true);
         }
     }
+
+    [Fact]
+    public async Task FetchStringAndDownload_Rejects_HttpDowngradeRedirect_And_OversizedPayload()
+    {
+        var handler = new StubHttpHandler(req =>
+        {
+            if (req.RequestUri!.AbsoluteUri.EndsWith("/downgrade", StringComparison.Ordinal))
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("http://insecure.example.com/payload");
+                return redirect;
+            }
+            if (req.RequestUri.AbsoluteUri.EndsWith("/huge-api", StringComparison.Ordinal))
+            {
+                var huge = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("ok", Encoding.UTF8)
+                };
+                huge.Content.Headers.ContentLength = 30L * 1024 * 1024;
+                return huge;
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(new byte[256])
+            };
+        });
+        using var client = new HttpClient(handler);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            AppUpdateManager.FetchStringAsync("https://api.github.com/downgrade", client, CancellationToken.None));
+
+        await Assert.ThrowsAsync<CoreException>(() =>
+            AppUpdateManager.FetchStringAsync("https://api.github.com/huge-api", client, CancellationToken.None));
+
+        var dir = Directory.CreateTempSubdirectory("wt-upd-net-");
+        try
+        {
+            string dst = Path.Combine(dir.FullName, "pkg.zip");
+            await Assert.ThrowsAsync<HttpRequestException>(() =>
+                AppUpdateManager.DownloadFileCoreAsync("https://github.com/downgrade", dst, 100, null, client, CancellationToken.None));
+
+            await Assert.ThrowsAsync<CoreException>(() =>
+                AppUpdateManager.DownloadFileCoreAsync("https://github.com/exact", dst, 100, null, client, CancellationToken.None));
+        }
+        finally
+        {
+            try { dir.Delete(recursive: true); } catch { }
+        }
+    }
+
+    private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(responder(request));
+    }
 }

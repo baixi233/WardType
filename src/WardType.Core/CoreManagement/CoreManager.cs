@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using WardType.Core.Localization;
 using WardType.Core.Models;
 using WardType.Core.Platform;
+using WardType.Core.Updates;
 using WardType.Core.Vault;
 
 namespace WardType.Core.CoreManagement;
@@ -348,7 +349,7 @@ public static class CoreManager
         if (string.IsNullOrWhiteSpace(text)) return string.Empty;
         string trimmed = text.Trim();
         if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
-            !IsSafeHttps(uri) ||
+            !GitHubHttpsClient.IsSafeHttps(uri) ||
             uri.Query.Length != 0 ||
             uri.Fragment.Length != 0)
         {
@@ -475,7 +476,11 @@ public static class CoreManager
 
             using var entryStream = matches[0].Open();
             using var outStream = new FileStream(stagedExe, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            entryStream.CopyTo(outStream);
+            GitHubHttpsClient.CopyBounded(
+                entryStream,
+                outStream,
+                MaxExecutableBytes,
+                () => new CoreException(I18n.Format("cli.valid_executable_not_found_archive", exeName)));
         }
 
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -528,33 +533,29 @@ public static class CoreManager
 
         try
         {
-            Uri current = uri;
-            for (int hop = 0; hop < 5; hop++)
-            {
-                using var resp = await client.GetAsync(current, deadline.Token);
-                int status = (int)resp.StatusCode;
-                if (status is >= 300 and < 400)
-                {
-                    var next = resp.Headers.Location;
-                    if (next == null || !Uri.TryCreate(current, next, out var resolved) || !IsSafeHttps(resolved))
-                        throw new CoreException(I18n.Get("cli.release_api_returned_unsafe_redirect_url"));
-                    current = resolved;
-                    continue;
-                }
+            using var resp = await GitHubHttpsClient.SendWithValidatedRedirectsAsync(
+                client,
+                uri,
+                maxHops: 5,
+                HttpCompletionOption.ResponseContentRead,
+                () => new CoreException(I18n.Get("cli.release_api_returned_unsafe_redirect_url")),
+                status => new CoreException($"HTTP {status}"),
+                () => new CoreException(I18n.Get("cli.too_many_redirects_while_querying_releases")),
+                deadline.Token);
 
-                if (!resp.IsSuccessStatusCode)
-                    throw new CoreException($"HTTP {status}");
+            string jsonText = await GitHubHttpsClient.ReadLimitedTextAsync(
+                resp,
+                MaxApiBytes,
+                () => new CoreException(I18n.Get("cli.could_not_read_github_release_list")),
+                deadline.Token);
 
-                var array = ParseReleaseJson(await resp.Content.ReadAsStringAsync(deadline.Token));
-                var parsed = ParseReleaseArray(array);
-                bool hasNext = resp.Headers.TryGetValues("Link", out var links)
-                    ? links.Any(link => link.Contains("rel=\"next\"", StringComparison.OrdinalIgnoreCase))
-                    : array.Count >= ReleasePageSize;
-                string fingerprint = string.Join('\n', array.OfType<JsonObject>().Select(item => ReadString(item["tag_name"])));
-                return (parsed.Select(r => r with { FromMirror = mirrored }).ToList(), hasNext, fingerprint);
-            }
-
-            throw new CoreException(I18n.Get("cli.too_many_redirects_while_querying_releases"));
+            var array = ParseReleaseJson(jsonText);
+            var parsed = ParseReleaseArray(array);
+            bool hasNext = resp.Headers.TryGetValues("Link", out var links)
+                ? links.Any(link => link.Contains("rel=\"next\"", StringComparison.OrdinalIgnoreCase))
+                : array.Count >= ReleasePageSize;
+            string fingerprint = string.Join('\n', array.OfType<JsonObject>().Select(item => ReadString(item["tag_name"])));
+            return (parsed.Select(r => r with { FromMirror = mirrored }).ToList(), hasNext, fingerprint);
         }
         catch (OperationCanceledException)
         {
@@ -576,83 +577,28 @@ public static class CoreManager
         IProgress<int>? progress,
         CancellationToken token)
     {
-        Uri current = uri;
-        HttpResponseMessage? response = null;
-        try
-        {
-            for (int hop = 0; hop < 6; hop++)
-            {
-                var candidate = await client.GetAsync(current, HttpCompletionOption.ResponseHeadersRead, token);
-                int code = (int)candidate.StatusCode;
-                if (code is >= 300 and < 400)
-                {
-                    var next = candidate.Headers.Location;
-                    candidate.Dispose();
-                    if (next == null || !Uri.TryCreate(current, next, out var resolved) || !IsSafeHttps(resolved))
-                        throw new CoreException(I18n.Get("cli.download_url_returned_invalid_https_redirect"));
-                    current = resolved;
-                    continue;
-                }
+        using var response = await GitHubHttpsClient.SendWithValidatedRedirectsAsync(
+            client,
+            uri,
+            maxHops: 6,
+            HttpCompletionOption.ResponseHeadersRead,
+            () => new CoreException(I18n.Get("cli.download_url_returned_invalid_https_redirect")),
+            code => new CoreException(I18n.Format("cli.download_server_returned_http", code)),
+            () => new CoreException(I18n.Get("cli.too_many_redirects_while_downloading_archive")),
+            token);
 
-                if (!candidate.IsSuccessStatusCode)
-                {
-                    candidate.Dispose();
-                    throw new CoreException(I18n.Format("cli.download_server_returned_http", code));
-                }
-
-                response = candidate;
-                break;
-            }
-
-            if (response == null)
-                throw new CoreException(I18n.Get("cli.too_many_redirects_while_downloading_archive"));
-
-            await using var netStream = await response.Content.ReadAsStreamAsync(token);
-            await using var fileStream = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-
-            byte[] buffer = new byte[81920];
-            long totalRead = 0;
-            int lastPercent = -1;
-            int read;
-
-            while ((read = await netStream.ReadAsync(buffer, token)) > 0)
-            {
-                totalRead += read;
-                if (totalRead > expectedSize)
-                    throw new CoreException(I18n.Get("cli.download_size_exceeded"));
-
-                await fileStream.WriteAsync(buffer.AsMemory(0, read), token);
-                int pct = (int)(totalRead * 100L / expectedSize);
-                if (pct != lastPercent)
-                {
-                    lastPercent = pct;
-                    progress?.Report(pct);
-                }
-            }
-
-            if (totalRead != expectedSize)
-                throw new CoreException(I18n.Get("cli.incomplete_download_byte_count_does_not_match_release"));
-        }
-        finally
-        {
-            response?.Dispose();
-        }
+        await GitHubHttpsClient.DownloadToFileAsync(
+            response,
+            archivePath,
+            FileMode.CreateNew,
+            expectedSize,
+            MaxArchiveBytes,
+            () => new CoreException(I18n.Get("cli.download_size_exceeded")),
+            () => new CoreException(I18n.Get("cli.incomplete_download_byte_count_does_not_match_release")),
+            progress,
+            token);
     }
 
-    private static HttpClient CreateHttpClient()
-    {
-        var handler = new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
-        };
-        var client = new HttpClient(handler);
-        var ver = Updates.AppUpdateManager.GetCurrentVersion();
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"WardType/{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}");
-        return client;
-    }
-
-    private static bool IsSafeHttps(Uri uri) =>
-        uri.Scheme == Uri.UriSchemeHttps && !string.IsNullOrEmpty(uri.Host) && string.IsNullOrEmpty(uri.UserInfo);
+    private static HttpClient CreateHttpClient() =>
+        GitHubHttpsClient.CreateClient();
 }
