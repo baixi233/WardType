@@ -164,15 +164,15 @@ public static class CoreManager
         try
         {
             client.MaxResponseContentBufferSize = MaxApiBytes;
-            var results = new List<CoreRelease>(ReleaseListLimit);
-            var versions = new HashSet<Version>();
             CoreException? mirrorError = null;
             string normalizedMirror = NormalizeMirror(mirror);
 
-            async Task FetchPagesAsync(bool mirrored)
+            async Task<List<CoreRelease>> FetchPagesAsync(bool mirrored, bool emitPages)
             {
+                var attemptResults = new List<CoreRelease>(ReleaseListLimit);
+                var attemptVersions = new HashSet<Version>();
                 var seenPages = new HashSet<string>(StringComparer.Ordinal);
-                for (int pageNumber = 1; results.Count < ReleaseListLimit; pageNumber++)
+                for (int pageNumber = 1; attemptResults.Count < ReleaseListLimit; pageNumber++)
                 {
                     var official = new Uri($"{ReleaseApi}?per_page={ReleasePageSize}&page={pageNumber}");
                     Uri url = mirrored ? BuildMirrorUri(normalizedMirror, official) : official;
@@ -183,14 +183,15 @@ public static class CoreManager
                     var added = new List<CoreRelease>();
                     foreach (var release in page)
                     {
-                        if (!versions.Add(release.Version)) continue;
-                        results.Add(release);
+                        if (!attemptVersions.Add(release.Version)) continue;
+                        attemptResults.Add(release);
                         added.Add(release);
-                        if (results.Count == ReleaseListLimit) break;
+                        if (attemptResults.Count == ReleaseListLimit) break;
                     }
-                    if (added.Count > 0) pageCallback?.Invoke(added);
+                    if (emitPages && added.Count > 0) pageCallback?.Invoke(added);
                     if (!hasNext) break;
                 }
+                return attemptResults;
             }
 
             if (!string.IsNullOrEmpty(normalizedMirror))
@@ -198,8 +199,13 @@ public static class CoreManager
                 statusCallback?.Invoke(I18n.Get("cli.querying_cli_releases_via_github_mirror"));
                 try
                 {
-                    await FetchPagesAsync(mirrored: true);
-                    if (results.Count == ReleaseListLimit) return results.OrderByDescending(r => r.Version).ToList();
+                    var mirrorResults = await FetchPagesAsync(mirrored: true, emitPages: false);
+                    if (mirrorResults.Count == ReleaseListLimit)
+                    {
+                        var orderedMirror = mirrorResults.OrderByDescending(r => r.Version).ToList();
+                        if (orderedMirror.Count > 0) pageCallback?.Invoke(orderedMirror);
+                        return orderedMirror;
+                    }
                 }
                 catch (CoreException ex)
                 {
@@ -214,12 +220,12 @@ public static class CoreManager
 
             try
             {
-                await FetchPagesAsync(mirrored: false);
-                if (results.Count == 0)
+                var officialResults = await FetchPagesAsync(mirrored: false, emitPages: true);
+                if (officialResults.Count == 0)
                     throw new CoreException(I18n.Format(
                         "cli.no_stable_bitwarden_cli_oss_v_or_newer",
                         MinimumSupportedVersion));
-                return results.OrderByDescending(r => r.Version).ToList();
+                return officialResults.OrderByDescending(r => r.Version).ToList();
             }
             catch (CoreException ex)
             {

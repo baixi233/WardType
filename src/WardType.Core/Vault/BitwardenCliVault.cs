@@ -974,7 +974,7 @@ public sealed class BitwardenCliVault : IVault
             return;
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        deadline.CancelAfter(TimeSpan.FromSeconds(35));
         try
         {
             await SyncAsync(deadline.Token);

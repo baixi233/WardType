@@ -23,7 +23,17 @@ public static class Program
     private static readonly string MutexName = OperatingSystem.IsWindows()
         ? @"Local\WardType.Desktop"
         : "WardType.Desktop";
-    private const string ActivationPipeName = "WardType.Desktop.Activate.v1";
+    private static readonly string ActivationPipeName = BuildActivationPipeName();
+
+    private static string BuildActivationPipeName()
+    {
+        string dataDir = Path.GetFullPath(Preferences.DataDirectory);
+        string scope = OperatingSystem.IsWindows()
+            ? $"{dataDir}\n{Process.GetCurrentProcess().SessionId}\n{Environment.UserName}"
+            : $"{dataDir}\n{Environment.UserName}";
+        byte[] hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(scope));
+        return "WardType.Desktop.Activate.v1." + Convert.ToHexString(hash.AsSpan(0, 8)).ToLowerInvariant();
+    }
 
     public static event Action? ActivateExistingWindowRequested;
 
@@ -203,8 +213,9 @@ public static class Program
                     await server.WaitForConnectionAsync(token).ConfigureAwait(false);
                     using var readCts = CancellationTokenSource.CreateLinkedTokenSource(token);
                     readCts.CancelAfter(1200);
-                    using var reader = new StreamReader(server, Encoding.UTF8);
-                    string? line = await reader.ReadLineAsync(readCts.Token).ConfigureAwait(false);
+                    byte[] buffer = new byte[64];
+                    int read = await server.ReadAsync(buffer.AsMemory(0, buffer.Length), readCts.Token).ConfigureAwait(false);
+                    string line = Encoding.UTF8.GetString(buffer, 0, read).Trim();
                     if (string.Equals(line, "SHOW", StringComparison.OrdinalIgnoreCase))
                     {
                         ActivateExistingWindowRequested?.Invoke();

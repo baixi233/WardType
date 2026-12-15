@@ -513,14 +513,17 @@ public static class AppUpdateManager
         if (latest is { } release && release.Version > currentVersion &&
             release.Assets.FirstOrDefault(a => string.Equals(a.FileName, ReleaseDateAssetName, StringComparison.Ordinal)) is { } dateAsset)
         {
+            using var dateCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            dateCts.CancelAfter(TimeSpan.FromSeconds(10));
             try
             {
-                string dateText = await fetcher(dateAsset.DownloadUrl, token).ConfigureAwait(false);
+                string dateText = await fetcher(dateAsset.DownloadUrl, dateCts.Token).ConfigureAwait(false);
                 if ((dateAsset.Sha256Digest == null || string.Equals(dateAsset.Sha256Digest,
                         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(dateText))), StringComparison.OrdinalIgnoreCase)) &&
                     DateOnly.TryParseExact(dateText.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
                     releases[0] = latest = release with { LicenseReleaseDate = date };
             }
+            catch (CoreException) { }
             catch (HttpRequestException) { }
             catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
         }

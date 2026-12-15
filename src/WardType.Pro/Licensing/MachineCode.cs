@@ -10,8 +10,23 @@ namespace WardType.Pro.Licensing;
 internal static class MachineCode
 {
     private const string Prefix = "WTM1-";
-    private static readonly Lazy<string?> Current = new(GetCurrent);
-    internal static string? Local => Current.Value;
+    private static readonly object CacheLock = new();
+    private static string? _cachedLocal;
+    internal static string? Local
+    {
+        get
+        {
+            lock (CacheLock)
+            {
+                if (!string.IsNullOrEmpty(_cachedLocal))
+                    return _cachedLocal;
+                string? value = GetCurrent();
+                if (!string.IsNullOrEmpty(value))
+                    _cachedLocal = value;
+                return _cachedLocal;
+            }
+        }
+    }
 
     internal static bool IsValid(string code) =>
         code.Length == Prefix.Length + 32 && code.StartsWith(Prefix, StringComparison.Ordinal) &&
@@ -64,9 +79,16 @@ internal static class MachineCode
         if (process == null) return null;
 
         var output = process.StandardOutput.ReadToEndAsync();
-        if (!process.WaitForExit(1000))
+        if (!process.WaitForExit(3000))
         {
-            process.Kill();
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch
+            {
+                // Process already exited before termination.
+            }
             return null;
         }
         return process.ExitCode == 0
