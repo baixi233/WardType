@@ -386,8 +386,9 @@ public sealed class Win32WindowPlatform : IWindowPlatform
                 if (GetObjectW(bmpHandle, Marshal.SizeOf<BITMAP>(), ref bmp) == 0 || bmp.bmWidth <= 0 || bmp.bmHeight <= 0)
                     return null;
 
+                bool isMonochromeMask = iconInfo.hbmColor == nint.Zero;
                 int w = bmp.bmWidth;
-                int h = bmp.bmHeight;
+                int h = isMonochromeMask && bmp.bmHeight >= 2 ? bmp.bmHeight / 2 : bmp.bmHeight;
                 var bmi = new BITMAPINFOHEADER
                 {
                     biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(),

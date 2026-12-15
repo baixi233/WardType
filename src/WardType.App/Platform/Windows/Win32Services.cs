@@ -142,7 +142,7 @@ public sealed class Win32HotkeyAndSessionService : IGlobalHotkeyPlatform, ISessi
     {
         try
         {
-            if (msg == WM_HOTKEY && wParam.ToInt32() == HotkeyId)
+            if (msg == WM_HOTKEY && wParam.ToInt64() == HotkeyId)
             {
                 HotkeyPressed?.Invoke();
                 return nint.Zero;
@@ -150,14 +150,14 @@ public sealed class Win32HotkeyAndSessionService : IGlobalHotkeyPlatform, ISessi
 
             if (msg == WM_WTSSESSION_CHANGE)
             {
-                int code = wParam.ToInt32();
+                long code = wParam.ToInt64();
                 // 7 = WTS_SESSION_LOCK, 2 = WTS_CONSOLE_DISCONNECT, 4 = WTS_REMOTE_DISCONNECT, 6 = WTS_SESSION_LOGOFF
                 if (code is 7 or 2 or 4 or 6)
                 {
                     SessionLockedOrSuspended?.Invoke();
                 }
             }
-            else if (msg == WM_POWERBROADCAST && wParam.ToInt32() == 4) // PBT_APMSUSPEND
+            else if (msg == WM_POWERBROADCAST && wParam.ToInt64() == 4) // PBT_APMSUSPEND
             {
                 SessionLockedOrSuspended?.Invoke();
             }

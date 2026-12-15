@@ -225,7 +225,7 @@ public static class UiPalette
         return AvatarPalette[hash % (uint)AvatarPalette.Length];
     }
 
-    public static WindowIcon CreateBrandWindowIcon()
+    private static readonly Lazy<WindowIcon> CachedBrandWindowIcon = new(() =>
     {
         using var iconStream = typeof(UiPalette).Assembly.GetManifestResourceStream("WardType.Assets.WardType.ico");
         if (iconStream != null)
@@ -239,7 +239,9 @@ public static class UiPalette
         bmp.Save(ms);
         ms.Position = 0;
         return new WindowIcon(ms);
-    }
+    });
+
+    public static WindowIcon CreateBrandWindowIcon() => CachedBrandWindowIcon.Value;
 
     public static Bitmap? CreateBitmapFromBgra(int width, int height, byte[] bgra)
     {
@@ -478,12 +480,16 @@ public static class UiControls
 
     private const uint IaceDefault = 0x0010;
 
-    private static void SetWindowsImeEnabled(Control control, bool enabled)
+    private static void SetWindowsImeEnabled(Control control, bool enabled, ref IntPtr cachedHwnd)
     {
         if (!OperatingSystem.IsWindows()) return;
         try
         {
-            var hwnd = TopLevel.GetTopLevel(control)?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            var currentHwnd = TopLevel.GetTopLevel(control)?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (currentHwnd != IntPtr.Zero)
+                cachedHwnd = currentHwnd;
+
+            IntPtr hwnd = currentHwnd != IntPtr.Zero ? currentHwnd : cachedHwnd;
             if (hwnd != IntPtr.Zero)
                 ImmAssociateContextEx(hwnd, IntPtr.Zero, enabled ? IaceDefault : 0u);
         }
@@ -501,15 +507,23 @@ public static class UiControls
     public static TextBox DisableImeAndBlockNonAscii(TextBox box, bool alphanumericOnly = false)
     {
         InputMethod.SetIsInputMethodEnabled(box, false);
+        IntPtr cachedHwnd = IntPtr.Zero;
 
-        box.GotFocus += (_, _) => SetWindowsImeEnabled(box, enabled: false);
-        box.LostFocus += (_, _) => SetWindowsImeEnabled(box, enabled: true);
+        box.GotFocus += (_, _) => SetWindowsImeEnabled(box, enabled: false, ref cachedHwnd);
+        box.LostFocus += (_, _) => SetWindowsImeEnabled(box, enabled: true, ref cachedHwnd);
         box.AttachedToVisualTree += (_, _) =>
         {
+            var handle = TopLevel.GetTopLevel(box)?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (handle != IntPtr.Zero)
+                cachedHwnd = handle;
             if (box.IsFocused)
-                SetWindowsImeEnabled(box, enabled: false);
+                SetWindowsImeEnabled(box, enabled: false, ref cachedHwnd);
         };
-        box.DetachedFromVisualTree += (_, _) => SetWindowsImeEnabled(box, enabled: true);
+        box.DetachedFromVisualTree += (_, _) =>
+        {
+            SetWindowsImeEnabled(box, enabled: true, ref cachedHwnd);
+            cachedHwnd = IntPtr.Zero;
+        };
 
         box.AddHandler(InputElement.TextInputEvent, (_, e) =>
         {
