@@ -140,9 +140,30 @@ def run_git(args: list[str]) -> str:
     return result.stdout.strip()
 
 
+def validate_git_ref(ref: str, *, allow_range: bool = False) -> str:
+    """Reject empty refs, whitespace/control chars, or leading '-' that git treats as flags."""
+    cleaned = ref.strip()
+    if not cleaned:
+        raise ValueError("Git ref must not be empty.")
+    if cleaned.startswith("-"):
+        raise ValueError(f"Unsafe git ref starting with '-': {cleaned!r}")
+    if any(ch.isspace() or ord(ch) < 0x20 for ch in cleaned):
+        raise ValueError(f"Unsafe whitespace/control characters in git ref: {cleaned!r}")
+    if ".." in cleaned:
+        if not allow_range:
+            raise ValueError(f"Git ref must not contain '..': {cleaned!r}")
+        parts = cleaned.split("..")
+        if len(parts) != 2 or not parts[0] or not parts[1]:
+            raise ValueError(f"Invalid git revision range: {cleaned!r}")
+        validate_git_ref(parts[0], allow_range=False)
+        validate_git_ref(parts[1], allow_range=False)
+    return cleaned
+
+
 def find_previous_tag(current_tag: str | None, head_ref: str = "HEAD") -> str | None:
     """Return the latest reachable v* tag older than current_tag, if any."""
-    raw = run_git(["tag", "--merged", head_ref, "--list", "v*", "--sort=-v:refname"])
+    safe_head = validate_git_ref(head_ref)
+    raw = run_git(["tag", "--merged", safe_head, "--list", "v*", "--sort=-v:refname"])
     for candidate in raw.splitlines():
         tag = candidate.strip()
         if tag and tag != current_tag:
@@ -157,7 +178,8 @@ def collect_commits(rev_range: str) -> list[tuple[str, str]]:
 
 def collect_commit_details(rev_range: str) -> list[CommitRecord]:
     """Collect non-merge (sha, subject, body) records in rev_range."""
-    raw = run_git(["log", rev_range, "--no-merges", "--format=%H%x1f%s%x1f%b%x1e"])
+    safe_range = validate_git_ref(rev_range, allow_range=True)
+    raw = run_git(["log", safe_range, "--no-merges", "--format=%H%x1f%s%x1f%b%x1e", "--"])
     commits: list[CommitRecord] = []
     for entry in raw.split("\x1e"):
         if not entry.strip() or "\x1f" not in entry:
@@ -365,8 +387,9 @@ def resolve_rev_range(
     head_ref: str = "HEAD",
 ) -> str:
     """Resolve git revision range for release notes."""
-    prev = base_ref.strip() if base_ref else find_previous_tag(current_tag, head_ref=head_ref)
-    return f"{prev}..{head_ref}" if prev else head_ref
+    safe_head = validate_git_ref(head_ref)
+    prev = validate_git_ref(base_ref) if base_ref else find_previous_tag(current_tag, head_ref=safe_head)
+    return f"{prev}..{safe_head}" if prev else safe_head
 
 
 def build_release_notes(

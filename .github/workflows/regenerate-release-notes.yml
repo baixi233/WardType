@@ -65,7 +65,8 @@ jobs:
         shell: bash
         run: |
           if [[ -n "$GEMINI_API_KEY" ]]; then
-            if ! python3 -m pip install --quiet -r .github/scripts/requirements-changelog.txt; then
+            python3 -m venv .venv-changelog
+            if ! .venv-changelog/bin/python -m pip install --quiet -r .github/scripts/requirements-changelog.txt; then
               echo "::warning::Failed to install google-genai."
             fi
           fi
@@ -80,6 +81,10 @@ jobs:
           GEMINI_CHANGELOG_MODELS: ${{ inputs.models || vars.GEMINI_CHANGELOG_MODELS }}
         run: |
           set -euo pipefail
+          PYTHON_BIN="python3"
+          if [[ -x .venv-changelog/bin/python ]]; then
+            PYTHON_BIN=".venv-changelog/bin/python"
+          fi
           args=(
             --tag "$TAG"
             --head-ref "refs/tags/$TAG"
@@ -91,7 +96,7 @@ jobs:
           if [[ "$ALLOW_FALLBACK" != "true" ]]; then
             args+=(--require-ai)
           fi
-          python3 .github/scripts/generate_changelog.py "${args[@]}"
+          "$PYTHON_BIN" .github/scripts/generate_changelog.py "${args[@]}"
           cat release-notes.md
 
       - name: Update GitHub Release body

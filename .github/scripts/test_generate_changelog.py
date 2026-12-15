@@ -220,6 +220,15 @@ class GenerateChangelogTests(unittest.TestCase):
                 content = out_file.read_text(encoding="utf-8")
                 self.assertIn("### ✨ Features", content)
 
+    def test_validate_git_ref_rejects_option_injection(self) -> None:
+        self.assertEqual(gc.validate_git_ref("v1.0.0"), "v1.0.0")
+        self.assertEqual(gc.validate_git_ref("v1.0.0..HEAD", allow_range=True), "v1.0.0..HEAD")
+        for unsafe in ("", "  ", "-x", "--format=%H", "v1.0.0..--exec=evil", "v1.0\nHEAD"):
+            with self.assertRaises(ValueError):
+                gc.validate_git_ref(unsafe, allow_range=True)
+        with self.assertRaises(ValueError):
+            gc.collect_commit_details("--output=/tmp/pwn")
+
 
 if __name__ == "__main__":
     unittest.main()
