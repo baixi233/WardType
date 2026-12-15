@@ -1444,6 +1444,7 @@ public sealed class UiHeadlessRenderTests
         private bool _unlocked;
         private readonly List<LoginDetails> _items = new();
         public Func<Task>? BeforeGetLogin { get; set; }
+        public bool ThrowOnSave { get; set; }
 
         public InMemoryVault(bool englishSample = false)
         {
@@ -1536,10 +1537,136 @@ public sealed class UiHeadlessRenderTests
         }
         public Task<string> GetTotpAsync(string id, CancellationToken token) => Task.FromResult("123456");
         public Task<LoginDetails> SaveAsync(string? id, LoginDetails details, string? expectedRevisionDate, CancellationToken token) =>
-            Task.FromResult(details);
+            ThrowOnSave
+                ? throw new WardType.Core.Models.VaultException("Simulated save failure.")
+                : Task.FromResult(details);
         public Task<LoginDetails> MutateDesktopRulesAsync(string id, IReadOnlyList<DesktopUriRule> rulesToAdd, IReadOnlyList<string> rawUrisToRemove, CancellationToken token) =>
             Task.FromResult(_items.First(x => x.Id == id));
         public Task TrashAsync(string id, CancellationToken token) => Task.CompletedTask;
         public void Dispose() { }
+    }
+
+    [AvaloniaFact]
+    public void MainWindow_CorePage_Syncs_FastMode_Toggle_From_Preferences()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-core-toggle-");
+        try
+        {
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                new InMemoryVault(),
+                new Preferences { UsePrivateCliPipe = true },
+                customDataDirectory: dataDirectory.FullName);
+            var main = new MainWindow(controller);
+            try
+            {
+                main.Show();
+                main.SwitchPage(1);
+                Dispatcher.UIThread.RunJobs();
+                var toggle = Assert.Single(main.GetVisualDescendants().OfType<ToggleSwitch>());
+                Assert.True(toggle.IsChecked);
+            }
+            finally
+            {
+                main.RequestRealExit();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task EntryEditorDialog_TracksNewWebsiteDirty_And_RetainsPendingUriOnFailedSave()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-entry-dirty-");
+        try
+        {
+            var vault = new InMemoryVault { ThrowOnSave = true };
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                vault,
+                new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
+            var details = await controller.LoadLoginDetailsAsync(controller.PrimaryAccount!.Id, "1");
+            Assert.NotNull(details);
+
+            var dialog = new EntryEditorDialog(controller, details);
+            dialog.Show();
+            Dispatcher.UIThread.RunJobs();
+            try
+            {
+                Assert.False(dialog.HasUnsavedEdits);
+
+                var websiteBox = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>(),
+                    box => box.Watermark == "https://example.com/login");
+                websiteBox.Text = "https://pending.example.org";
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(dialog.HasUnsavedEdits);
+
+                var saveBtn = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(),
+                    btn => btn.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("entry.save_item")));
+                saveBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(50);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.True(dialog.IsVisible);
+                Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                    t => t.IsEffectivelyVisible && t.Text == "https://pending.example.org");
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [AvaloniaFact]
+    public void RuleEditorDialog_Allows_Downgrading_Existing_Pro_Rule_Under_Free()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-rule-downgrade-");
+        try
+        {
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                new InMemoryVault(),
+                new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            Assert.False(controller.IsProActive);
+
+            Assert.True(DesktopUriRule.TryParse("wardtype://win/^notepad?field=title&match=regex", out var existing));
+            var dialog = new RuleEditorDialog(controller, existingRule: existing);
+            dialog.Show();
+            Dispatcher.UIThread.RunJobs();
+            try
+            {
+                var saveBtn = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(),
+                    btn => btn.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("rules.save_desktop_rule")));
+                Assert.False(saveBtn.IsEnabled);
+
+                var exactRadio = Assert.Single(dialog.GetVisualDescendants().OfType<RadioButton>(),
+                    r => Equals(r.Content, I18n.Get("rules.exact_match_recommended")) ||
+                         r.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("rules.exact_match_recommended")));
+                exactRadio.IsChecked = true;
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.True(saveBtn.IsEnabled);
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
     }
 }

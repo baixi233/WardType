@@ -64,6 +64,22 @@ public sealed class DiagnosticsLogTests : IDisposable
         Assert.EndsWith(".log", DiagnosticsLog.Default.CurrentFilePath, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void Tail_Reads_Successfully_While_Writer_Holds_File_Open()
+    {
+        var log = new DiagnosticsLog(_directory);
+        log.Info("boot", "first");
+        using var held = new FileStream(log.CurrentFilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
+        using var writer = new StreamWriter(held, new UTF8Encoding(false), leaveOpen: true);
+        held.Seek(0, SeekOrigin.End);
+        writer.WriteLine("2026-12-01 [INFO] runtime: second");
+        writer.Flush();
+
+        string tail = log.Tail(2);
+        Assert.Contains("first", tail, StringComparison.Ordinal);
+        Assert.Contains("runtime: second", tail, StringComparison.Ordinal);
+    }
+
     public void Dispose()
     {
         try
@@ -72,7 +88,5 @@ public sealed class DiagnosticsLogTests : IDisposable
             else if (Directory.Exists(_directory)) Directory.Delete(_directory, recursive: true);
         }
         catch (IOException) { }
-
-        GC.KeepAlive(new StringBuilder());
     }
 }

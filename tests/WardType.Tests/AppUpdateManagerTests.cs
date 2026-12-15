@@ -586,6 +586,39 @@ public sealed class AppUpdateManagerTests
         }
     }
 
+    [Fact]
+    public async Task CheckForUpdates_Ignores_CoreException_When_ReleaseDateAsset_Fails()
+    {
+        string feed = """
+        [
+          {
+            "tag_name": "v9.9.9",
+            "html_url": "https://github.com/test-owner/wardtype-builds/releases/tag/v9.9.9",
+            "body": "## English\n\n- Notes\n\n## 简体中文\n\n- 说明\n",
+            "assets": [
+              {
+                "name": "wardtype-release-date.txt",
+                "browser_download_url": "https://github.com/test-owner/wardtype-builds/releases/download/v9.9.9/wardtype-release-date.txt"
+              }
+            ]
+          }
+        ]
+        """;
+
+        var result = await AppUpdateManager.CheckForUpdatesAsync(
+            new Version(1, 0, 0),
+            onStatus: null,
+            CancellationToken.None,
+            customFeedFetcher: (url, _) => url.EndsWith("wardtype-release-date.txt", StringComparison.Ordinal)
+                ? Task.FromException<string>(new CoreException("date asset failed"))
+                : Task.FromResult(feed),
+            repository: Repository);
+
+        Assert.True(result.HasUpdate);
+        Assert.Equal(new Version(9, 9, 9), result.LatestRelease?.Version);
+        Assert.Null(result.LatestRelease?.LicenseReleaseDate);
+    }
+
     private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

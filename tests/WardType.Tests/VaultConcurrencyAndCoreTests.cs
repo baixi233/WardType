@@ -256,6 +256,51 @@ public sealed class VaultConcurrencyAndCoreTests
     }
 
     [Fact]
+    public async Task CoreManager_Mirror_Partial_Results_Are_Discarded_On_Fallback()
+    {
+        const string validSha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        string osToken = CoreManager.GetPlatformPackageSpec().OsToken;
+        string ReleaseJson(string version) => $$"""
+        [
+          {
+            "tag_name": "cli-v{{version}}",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {
+                "name": "bw-oss-{{osToken}}-{{version}}.zip",
+                "browser_download_url": "https://github.com/bitwarden/clients/releases/download/cli-v{{version}}/bw-oss-{{osToken}}-{{version}}.zip",
+                "digest": "sha256:{{validSha}}",
+                "size": 1024
+              }
+            ]
+          }
+        ]
+        """;
+
+        var delivered = new List<IReadOnlyList<CoreRelease>>();
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            string body = req.RequestUri!.Host == "mirror.example.com"
+                ? ReleaseJson("2099.1.0")
+                : ReleaseJson("2026.11.0");
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            };
+        });
+
+        using var client = new HttpClient(handler);
+        var list = await CoreManager.GetReleasesAsync("https://mirror.example.com/", null, CancellationToken.None, client, delivered.Add);
+
+        var only = Assert.Single(list);
+        Assert.Equal(new Version(2026, 11, 0), only.Version);
+        Assert.False(only.FromMirror);
+        var deliveredVersions = delivered.SelectMany(p => p).Select(r => r.Version).ToList();
+        Assert.Equal(new[] { new Version(2026, 11, 0) }, deliveredVersions);
+    }
+
+    [Fact]
     public async Task CoreManager_Streams_Nonempty_Pages_And_Stops_At_Twenty_Unique_Oss_Releases()
     {
         string os = CoreManager.GetPlatformPackageSpec().OsToken;
@@ -772,6 +817,172 @@ public sealed class VaultConcurrencyAndCoreTests
         await proc.WaitForExitAsync();
         Assert.Equal(0, proc.ExitCode);
         return exePath;
+    }
+
+    [Fact]
+    public async Task BitwardenCliVault_UsePrivatePipe_Serves_List_And_Get_And_FallsBack_On_Failure()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var workDir = Directory.CreateTempSubdirectory("wt-private-pipe-");
+        try
+        {
+            File.WriteAllText(Path.Combine(workDir.FullName, "local_item.json"), """
+                {"id":"pipe-item","type":1,"name":"Pipe Test","revisionDate":"2026-11-01T00:00:00.000Z","login":{"username":"pipe-user","password":"pipe-pass","totp":"","uris":[]}}
+                """, Encoding.UTF8);
+
+            string srcPath = Path.Combine(workDir.FullName, "FakePipeBw.cs");
+            string exePath = Path.Combine(workDir.FullName, "bw.exe");
+            string code = """
+            using System;
+            using System.IO;
+            using System.Runtime.InteropServices;
+            using System.Text;
+            using Microsoft.Win32.SafeHandles;
+
+            class Program
+            {
+                [DllImport("kernel32.dll")]
+                private static extern IntPtr GetStdHandle(int nStdHandle);
+
+                static int Main(string[] args)
+                {
+                    Console.OutputEncoding = Encoding.UTF8;
+                    string dir = Environment.GetEnvironmentVariable("BITWARDENCLI_APPDATA_DIR") ?? ".";
+                    string localFile = Path.Combine(dir, "local_item.json");
+                    if (args.Length == 0) return 1;
+                    string cmd = args[0];
+                    if (cmd == "--version") { Console.WriteLine("2026.10.0"); return 0; }
+                    if (cmd == "unlock") { Console.WriteLine("mock_session_pipe"); return 0; }
+                    if (cmd == "status") { Console.WriteLine("{\"status\":\"unlocked\"}"); return 0; }
+                    if (cmd == "list")
+                    {
+                        string kind = args.Length >= 2 ? args[1] : "";
+                        Console.WriteLine(kind == "folders" ? "[]" : "[" + File.ReadAllText(localFile, Encoding.UTF8) + "]");
+                        return 0;
+                    }
+                    if (cmd == "sync")
+                    {
+                        Console.WriteLine("Syncing complete.");
+                        return 0;
+                    }
+                    if (cmd == "get" && args.Length >= 3 && args[1] == "item")
+                    {
+                        File.AppendAllText(Path.Combine(dir, "get_item_log.txt"), args[2] + "\n");
+                        Console.WriteLine(File.ReadAllText(localFile, Encoding.UTF8));
+                        return 0;
+                    }
+                    if (cmd == "serve")
+                    {
+                        var handle = new SafeFileHandle(GetStdHandle(-10), ownsHandle: false);
+                        using (var pipe = new FileStream(handle, FileAccess.ReadWrite, 4096, isAsync: false))
+                        {
+                            while (true)
+                            {
+                                string reqLine = ReadHttpRequestLine(pipe);
+                                if (reqLine == null) return 0;
+                                if (File.Exists(Path.Combine(dir, "fail-serve"))) return 0;
+                                string[] parts = reqLine.Split(' ');
+                                string target = parts.Length >= 2 ? parts[1] : "/";
+                                string body;
+                                if (target == "/status")
+                                {
+                                    body = "{\"success\":true,\"data\":{\"status\":\"unlocked\"}}";
+                                }
+                                else if (target == "/list/object/folders")
+                                {
+                                    body = "{\"success\":true,\"data\":{\"data\":[]}}";
+                                }
+                                else if (target == "/list/object/items")
+                                {
+                                    File.AppendAllText(Path.Combine(dir, "serve_log.txt"), "list\n");
+                                    body = "{\"success\":true,\"data\":{\"data\":[" + File.ReadAllText(localFile, Encoding.UTF8) + "]}}";
+                                }
+                                else if (target.StartsWith("/object/item/", StringComparison.Ordinal))
+                                {
+                                    File.AppendAllText(Path.Combine(dir, "serve_log.txt"), target + "\n");
+                                    body = "{\"success\":true,\"data\":" + File.ReadAllText(localFile, Encoding.UTF8) + "}";
+                                }
+                                else
+                                {
+                                    body = "{\"success\":false}";
+                                }
+                                byte[] json = Encoding.UTF8.GetBytes(body);
+                                byte[] header = Encoding.ASCII.GetBytes(
+                                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                                    json.Length + "\r\n\r\n");
+                                pipe.Write(header, 0, header.Length);
+                                pipe.Write(json, 0, json.Length);
+                                pipe.Flush();
+                            }
+                        }
+                    }
+                    return 1;
+                }
+
+                static string ReadHttpRequestLine(Stream stream)
+                {
+                    var ms = new MemoryStream();
+                    int match = 0;
+                    while (true)
+                    {
+                        int b = stream.ReadByte();
+                        if (b < 0) return null;
+                        ms.WriteByte((byte)b);
+                        if ((match == 0 && b == '\r') || (match == 1 && b == '\n') ||
+                            (match == 2 && b == '\r') || (match == 3 && b == '\n'))
+                        {
+                            match++;
+                            if (match == 4) break;
+                        }
+                        else
+                        {
+                            match = b == '\r' ? 1 : 0;
+                        }
+                    }
+                    string raw = Encoding.ASCII.GetString(ms.ToArray());
+                    int eol = raw.IndexOf("\r\n", StringComparison.Ordinal);
+                    return eol > 0 ? raw.Substring(0, eol) : raw;
+                }
+            }
+            """;
+            await File.WriteAllTextAsync(srcPath, code, Encoding.UTF8);
+            string csc = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Microsoft.NET\Framework64\v4.0.30319\csc.exe");
+            var psi = new System.Diagnostics.ProcessStartInfo(csc, $"/nologo /out:\"{exePath}\" \"{srcPath}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using (var proc = System.Diagnostics.Process.Start(psi)!)
+            {
+                await proc.WaitForExitAsync();
+                Assert.Equal(0, proc.ExitCode);
+            }
+
+            using var vault = new BitwardenCliVault(exePath, workDir.FullName, usePrivatePipe: true);
+            await vault.UnlockAsync("pw", CancellationToken.None);
+
+            var details = await vault.GetLoginAsync("pipe-item", CancellationToken.None);
+            Assert.Equal("pipe-pass", details.Password);
+            var items = await vault.ListAsync(CancellationToken.None);
+            Assert.Single(items);
+
+            string serveLog = File.ReadAllText(Path.Combine(workDir.FullName, "serve_log.txt"));
+            Assert.Contains("list", serveLog);
+            Assert.Contains("/object/item/pipe-item", serveLog);
+            Assert.False(File.Exists(Path.Combine(workDir.FullName, "get_item_log.txt")));
+
+            // Trigger pipe failure on sync (clearing item cache) and verify fallback to one-shot CLI succeeds.
+            File.WriteAllText(Path.Combine(workDir.FullName, "fail-serve"), "1");
+            await vault.SyncAsync(CancellationToken.None);
+            var fallback = await vault.GetLoginAsync("pipe-item", CancellationToken.None);
+            Assert.Equal("pipe-pass", fallback.Password);
+            Assert.True(File.Exists(Path.Combine(workDir.FullName, "get_item_log.txt")));
+        }
+        finally
+        {
+            try { workDir.Delete(recursive: true); } catch { }
+        }
     }
 
     private sealed class StubSignatureVerifier(Action<string> verify) : ICoreSignatureVerifier

@@ -964,6 +964,71 @@ public sealed class MultiAccountVaultTests
         finally { directory.Delete(recursive: true); }
     }
 
+    [AvaloniaFact]
+    public async Task BackgroundSync_DoesNotBlock_QuickAccess_Or_Dispose_PriorLifetimeToken_And_SettingsStayIsolated()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-bgsync-qa-");
+        try
+        {
+            var syncStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var syncRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var vault = new InMemoryTestVault("synthetic", "session-1", new()
+            {
+                new() { Id = "entry-1", Name = "Sample", Username = "alice" }
+            })
+            {
+                BeforeSync = async token =>
+                {
+                    syncStarted.TrySetResult();
+                    await syncRelease.Task.WaitAsync(token);
+                }
+            };
+
+            var windowPlatform = new DummyWindowPlatform();
+            var hotkeys = new DummyHotkeyService();
+            var platform = new PlatformServices
+            {
+                WindowPlatform = windowPlatform,
+                AutoTypeInjector = new DummyAutoTypeInjector(),
+                HotkeyService = hotkeys,
+                SessionMonitor = new DummySessionMonitor(),
+                SignatureVerifier = null
+            };
+
+            using var controller = new AppController(platform, vault, new Preferences(),
+                (_, _) => vault, customDataDirectory: directory.FullName);
+            controller.SetPrivateCliMode(false);
+            Assert.False(controller.Preferences.UsePrivateCliPipe);
+            Assert.True(File.Exists(Path.Combine(directory.FullName, "settings.json")));
+
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
+            var session = Assert.Single(controller.Accounts);
+            CancellationToken priorToken = session.LifetimeToken;
+            controller.LockAccount(session.Id);
+            // Linking to a token issued before Lock() must not throw ObjectDisposedException.
+            using (CancellationTokenSource.CreateLinkedTokenSource(priorToken)) { }
+
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
+            using var coordinator = new QuickAccessCoordinator(controller, () => nint.Zero, () => false);
+            var bgTask = controller.TrySilentBackgroundSyncAsync();
+            await syncStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.True(controller.IsBusy);
+            Assert.False(controller.IsForegroundBusy);
+
+            // Global hotkey runs through ShowOrActivate and reaches window capture while background sync is running.
+            hotkeys.RaiseHotkey();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(windowPlatform.CapturedForeground);
+            coordinator.CloseActivePanel();
+            Dispatcher.UIThread.RunJobs();
+
+            syncRelease.TrySetResult();
+            await bgTask.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     private static PlatformServices CreateTestPlatform(
         DummyAutoTypeInjector? injector = null,
         DummyWindowPlatform? windowPlatform = null,
@@ -1089,7 +1154,12 @@ public sealed class MultiAccountVaultTests
     {
         public DesktopPlatform Platform => DesktopPlatform.Windows;
         public Task<bool>? PendingFocus { get; set; }
-        public CapturedWindowTarget? CaptureForegroundTarget(ISet<nint>? ignoredWindows = null) => null;
+        public bool CapturedForeground { get; private set; }
+        public CapturedWindowTarget? CaptureForegroundTarget(ISet<nint>? ignoredWindows = null)
+        {
+            CapturedForeground = true;
+            return null;
+        }
         public InspectedWindowInfo? InspectWindowAtCursor(ISet<nint>? ignoredWindows = null) => null;
         public IReadOnlyList<InspectedWindowInfo> ListVisibleWindows(bool readTitles, CancellationToken token) => [];
         public ValueTask<bool> RestoreTargetWindowAsync(CapturedWindowTarget target, nint? pickerWindowHandle, CancellationToken token) =>
@@ -1110,7 +1180,8 @@ public sealed class MultiAccountVaultTests
     private sealed class DummyHotkeyService : IGlobalHotkeyPlatform
     {
         public bool IsRegistered => true;
-        public event Action? HotkeyPressed { add { } remove { } }
+        public event Action? HotkeyPressed;
+        public void RaiseHotkey() => HotkeyPressed?.Invoke();
         public bool TryRegister(HotkeyModifiers modifiers, uint virtualKey) => true;
         public void Unregister() { }
         public void Dispose() { }
