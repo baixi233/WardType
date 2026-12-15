@@ -132,8 +132,6 @@ public sealed class CandidateRankerAndSecurityTests
 
         Assert.Equal(6, steps.Count);
         Assert.Equal(new TextAutoTypeStep("ENT-8899", true), steps[2]);
-        Assert.True(AutoTypeSequence.TemplateUsesToken("{USERNAME}{TAB}{TOTP}", "TOTP"));
-        Assert.False(AutoTypeSequence.TemplateUsesToken("{USERNAME}{TAB}{PASSWORD}", "TOTP"));
 
         string phrase = PasswordGenerator.GeneratePassphrase(new PassphraseOptions(
             WordCount: 4,

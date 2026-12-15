@@ -242,12 +242,6 @@ public static class AutoTypeSequence
         return steps;
     }
 
-    public static bool TemplateUsesToken(string? template, string tokenName)
-    {
-        if (string.IsNullOrWhiteSpace(template)) return false;
-        return template.Contains("{" + tokenName + "}", StringComparison.OrdinalIgnoreCase);
-    }
-
     private static string? ResolveCustomFieldValue(IReadOnlyDictionary<string, string>? fields, string name)
     {
         if (fields == null || string.IsNullOrWhiteSpace(name)) return null;
