@@ -504,38 +504,49 @@ public sealed class Win32WindowPlatform : IWindowPlatform
         return Path.GetFileNameWithoutExtension(exeName);
     }
 
-    private static bool CheckCurrentProcessElevated()
-    {
-        if (!OperatingSystem.IsWindows()) return false;
-        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
-        var principal = new System.Security.Principal.WindowsPrincipal(identity);
-        return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
-    }
+    private static bool CheckCurrentProcessElevated() =>
+        StartupAndElevationService.IsRunningAsAdministrator;
 
-    private static bool IsProcessElevated(uint pid)
+    private static bool IsProcessElevated(uint pid) =>
+        IsProcessElevatedCore(
+            pid,
+            id => OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id),
+            hProc => OpenProcessToken(hProc, TOKEN_QUERY, out nint hToken) ? hToken : nint.Zero,
+            hToken =>
+            {
+                int elevation = 0;
+                return GetTokenInformation(hToken, TokenElevationClass, ref elevation, sizeof(int), out _)
+                    ? elevation != 0
+                    : null;
+            },
+            h => _ = CloseHandle(h));
+
+    internal static bool IsProcessElevatedCore(
+        uint pid,
+        Func<uint, nint> openProcess,
+        Func<nint, nint> openProcessToken,
+        Func<nint, bool?> readElevation,
+        Action<nint> closeHandle)
     {
-        nint hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        nint hProc = openProcess(pid);
         if (hProc == nint.Zero) return true; // If OpenProcess limited info fails, assume higher integrity
         try
         {
-            if (!OpenProcessToken(hProc, TOKEN_QUERY, out nint hToken))
-                return false;
+            nint hToken = openProcessToken(hProc);
+            if (hToken == nint.Zero)
+                return true; // Fail closed: an inaccessible token may belong to a higher-privilege/protected process.
             try
             {
-                int elevation = 0;
-                int returnLen = 0;
-                if (GetTokenInformation(hToken, TokenElevationClass, ref elevation, sizeof(int), out returnLen))
-                    return elevation != 0;
-                return false;
+                return readElevation(hToken) ?? true;
             }
             finally
             {
-                CloseHandle(hToken);
+                closeHandle(hToken);
             }
         }
         finally
         {
-            CloseHandle(hProc);
+            closeHandle(hProc);
         }
     }
 

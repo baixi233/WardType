@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using WardType.App.Services;
 using WardType.Core.Configuration;
 using WardType.Core.Localization;
 using WardType.Core.Models;
@@ -139,24 +140,32 @@ public sealed class Win32HotkeyAndSessionService : IGlobalHotkeyPlatform, ISessi
 
     private nint CustomWndProc(nint hWnd, uint msg, nint wParam, nint lParam)
     {
-        if (msg == WM_HOTKEY && wParam.ToInt32() == HotkeyId)
+        try
         {
-            HotkeyPressed?.Invoke();
-            return nint.Zero;
-        }
+            if (msg == WM_HOTKEY && wParam.ToInt32() == HotkeyId)
+            {
+                HotkeyPressed?.Invoke();
+                return nint.Zero;
+            }
 
-        if (msg == WM_WTSSESSION_CHANGE)
-        {
-            int code = wParam.ToInt32();
-            // 7 = WTS_SESSION_LOCK, 2 = WTS_CONSOLE_DISCONNECT, 4 = WTS_REMOTE_DISCONNECT, 6 = WTS_SESSION_LOGOFF
-            if (code is 7 or 2 or 4 or 6)
+            if (msg == WM_WTSSESSION_CHANGE)
+            {
+                int code = wParam.ToInt32();
+                // 7 = WTS_SESSION_LOCK, 2 = WTS_CONSOLE_DISCONNECT, 4 = WTS_REMOTE_DISCONNECT, 6 = WTS_SESSION_LOGOFF
+                if (code is 7 or 2 or 4 or 6)
+                {
+                    SessionLockedOrSuspended?.Invoke();
+                }
+            }
+            else if (msg == WM_POWERBROADCAST && wParam.ToInt32() == 4) // PBT_APMSUSPEND
             {
                 SessionLockedOrSuspended?.Invoke();
             }
         }
-        else if (msg == WM_POWERBROADCAST && wParam.ToInt32() == 4) // PBT_APMSUSPEND
+        catch (Exception ex)
         {
-            SessionLockedOrSuspended?.Invoke();
+            // Never propagate managed exceptions across a native Win32 callback boundary.
+            DiagnosticsLog.Default.Error("win32-wndproc", ex);
         }
 
         return _originalWndProc != nint.Zero
@@ -176,10 +185,14 @@ public sealed class Win32HotkeyAndSessionService : IGlobalHotkeyPlatform, ISessi
         }
 
         nint host = _hwnd;
+        nint originalWndProc = _originalWndProc;
         _hwnd = nint.Zero;
         _originalWndProc = nint.Zero;
-        _wndProcDelegate = null;
+        if (originalWndProc != nint.Zero)
+            SetWindowLongPtrW(host, GWLP_WNDPROC, originalWndProc);
         DestroyWindow(host);
+        // Clear the delegate reference only after DestroyWindow returns so synchronous teardown messages stay rooted.
+        _wndProcDelegate = null;
     }
 
     public void Dispose()
@@ -223,7 +236,7 @@ try {
 
         string psExe = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
         string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(VerifyScript));
-        var psi = new ProcessStartInfo(psExe, $"-NoLogo -NoProfile -NonInteractive -EncodedCommand {encoded}")
+        var psi = new ProcessStartInfo(psExe, $"-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}")
         {
             UseShellExecute = false,
             CreateNoWindow = true

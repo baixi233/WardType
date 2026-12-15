@@ -527,5 +527,125 @@ public sealed class CandidateRankerAndSecurityTests
             globalDefaultSequence: "{USERNAME}{ENTER}{PASSWORD}");
         Assert.Equal(2, ruleOverride.Count);
         Assert.Equal(new TextAutoTypeStep("s3cr3t", true), ruleOverride[0]);
+
+        // Whitespace inside/around trailing { enter } still suppresses duplicate Enter
+        var wsEnter = await AutoTypeSequence.CompileAsync(
+            FillPreset.SmartSequence,
+            customRuleSequence: "{USERNAME}{ tab }{PASSWORD}{ enter }",
+            autoSubmitByDefault: true,
+            creds,
+            CancellationToken.None);
+        Assert.Equal(4, wsEnter.Count);
+        Assert.Equal(new KeyAutoTypeStep(SpecialKey.Enter), wsEnter[3]);
+
+        var trailingSpaceEnter = await AutoTypeSequence.CompileAsync(
+            FillPreset.FillAndSubmit,
+            customRuleSequence: "{USERNAME}{ tab }{PASSWORD}{ enter } ",
+            autoSubmitByDefault: true,
+            creds,
+            CancellationToken.None);
+        Assert.Equal(5, trailingSpaceEnter.Count);
+        Assert.Equal(new KeyAutoTypeStep(SpecialKey.Enter), Assert.Single(trailingSpaceEnter.OfType<KeyAutoTypeStep>(), k => k.Key == SpecialKey.Enter));
+        Assert.Equal(new TextAutoTypeStep(" ", false), trailingSpaceEnter[4]);
+    }
+
+    [Fact]
+    public void CandidateRanker_Uses_Highest_Tier_Rule_CustomSequence_Under_LocalMemory()
+    {
+        var window = new WindowContext
+        {
+            Platform = DesktopPlatform.Windows,
+            ExecutablePath = @"C:\Apps\ERP\erp.exe",
+            ExecutableName = "erp.exe",
+            WindowTitle = "Portal"
+        };
+
+        DesktopUriRule.TryParse("wardtype://win/Portal?field=title&match=exact&seq=%7BUSERNAME%7D", out var titleRule);
+        DesktopUriRule.TryParse("wardtype://win/erp.exe?field=exe&seq=%7BPASSWORD%7D%7BENTER%7D", out var exeRule);
+        Assert.NotNull(titleRule);
+        Assert.NotNull(exeRule);
+
+        var entry = new LoginSummary
+        {
+            Id = "id-1",
+            Name = "ERP",
+            Username = "u",
+            DesktopRules = new List<DesktopUriRule> { titleRule!, exeRule! }
+        };
+
+        // Even with LocalMemory giving max priority and lower-tier Title listed first, Exe rule's sequence wins
+        var bindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [@"C:\Apps\ERP\erp.exe"] = entry.CompositeKey
+        };
+        var ranked = CandidateRanker.RankAndFilter(new[] { entry }, window, bindings, searchQuery: null);
+        Assert.Single(ranked);
+        Assert.Equal("{PASSWORD}{ENTER}", ranked[0].CustomSequence);
+    }
+
+    [Fact]
+    public void TotpGenerator_Rejects_Unknown_Algorithm_And_Internal_Padding_And_Handles_Negative_Epoch()
+    {
+        Assert.False(TotpGenerator.TryCompute(
+            "otpauth://totp/Acme:alice?secret=JBSWY3DPEHPK3PXP&algorithm=MD5",
+            DateTimeOffset.UnixEpoch,
+            out _));
+        Assert.False(TotpGenerator.TryCompute("JBSW=3DPEHPK3PXP", DateTimeOffset.UnixEpoch, out _));
+
+        Assert.True(TotpGenerator.TryCompute(
+            "JBSWY3DPEHPK3PXP",
+            DateTimeOffset.FromUnixTimeSeconds(-1),
+            out var snap));
+        Assert.NotNull(snap);
+        Assert.Equal(6, snap!.Code.Length);
+        Assert.InRange(snap.RemainingSeconds, 1, 30);
+    }
+
+    [Fact]
+    public void QuickUnlockStore_Validates_Pin_And_Handles_Corrupt_Envelope_And_Count()
+    {
+        var dir = Directory.CreateTempSubdirectory("wt-qu-edge-");
+        try
+        {
+            var store = new QuickUnlockStore(dir.FullName);
+            Assert.Throws<ArgumentException>(() => store.EnrollPin("", "S1"));
+            Assert.Throws<ArgumentException>(() => store.EnrollPin("   ", "S1"));
+
+            store.EnrollPin("1234", "S1");
+            Assert.Equal(1, store.EnrolledAccountCount);
+
+            // Corrupt quick-pin.bin -> EnrolledAccountCount auto-clears and reports 0
+            File.WriteAllText(Path.Combine(dir.FullName, "quick-pin.bin"), "{not-json");
+            Assert.Equal(0, store.EnrolledAccountCount);
+            Assert.False(store.HasPinConfigured);
+        }
+        finally
+        {
+            try { dir.Delete(recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void Preferences_Does_Not_Mutate_Cli_On_Save_And_Preserves_Corrupt_Backup()
+    {
+        var dir = Directory.CreateTempSubdirectory("wt-pref-edge-");
+        try
+        {
+            string settingsPath = Path.Combine(dir.FullName, "settings.json");
+            File.WriteAllText(settingsPath, "{corrupt-json");
+
+            var loaded = WardType.Core.Configuration.Preferences.Load(settingsPath);
+            Assert.NotNull(loaded);
+            Assert.Contains(dir.GetFiles("settings.json.corrupt-*"), _ => true);
+
+            string outsideCli = Path.Combine(dir.FullName, "external", "bw.exe");
+            var prefs = new WardType.Core.Configuration.Preferences { Cli = outsideCli };
+            prefs.Save(settingsPath);
+            Assert.Equal(outsideCli, prefs.Cli);
+        }
+        finally
+        {
+            try { dir.Delete(recursive: true); } catch { }
+        }
     }
 }

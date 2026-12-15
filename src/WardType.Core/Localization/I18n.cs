@@ -114,8 +114,6 @@ public static class I18n
         get { lock (SyncRoot) return _current; }
     }
 
-    public static bool IsEnglish => Current is ResolvedLanguage.EnUs or ResolvedLanguage.Custom;
-
     /// <summary>
     /// Returns all available language options: System Default (<c>auto</c>), built-in common packs, and any external single-language packs loaded from <c>locales/*.json</c>.
     /// </summary>
@@ -218,12 +216,6 @@ public static class I18n
             return DetectCodeFromCultureLocked(culture);
         }
     }
-
-    /// <summary>
-    /// Resolves the language family for a given OS <see cref="CultureInfo"/>.
-    /// </summary>
-    public static ResolvedLanguage DetectFromCulture(CultureInfo? culture) =>
-        MapCodeToFamily(DetectCodeFromCulture(culture));
 
     private static string DetectCodeFromCultureLocked(CultureInfo? culture)
     {

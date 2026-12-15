@@ -67,15 +67,12 @@ public static class PacedAutoTypeRunner
         await io.AfterHotkeyReleaseAsync(target, token);
 
         nint currentExpectedFocus = target.FocusHandle;
-        bool tabOccurred = false;
 
         foreach (var step in steps)
         {
             token.ThrowIfCancellationRequested();
             io.GuardUserInterruption(options.AbortOnUserInput);
-            nint liveFocus = io.VerifyTarget(target, tabOccurred ? nint.Zero : currentExpectedFocus);
-            if (tabOccurred && liveFocus != nint.Zero)
-                currentExpectedFocus = liveFocus;
+            io.VerifyTarget(target, currentExpectedFocus);
 
             switch (step)
             {
@@ -87,11 +84,8 @@ public static class PacedAutoTypeRunner
                     io.SendSpecialKey(target, currentExpectedFocus, keyStep.Key, options.AbortOnUserInput, token);
                     if (keyStep.Key is SpecialKey.Tab or SpecialKey.ShiftTab)
                     {
-                        tabOccurred = true;
                         await DelayWithGuardAsync(target, options.TabDelayMs, options.AbortOnUserInput, io, token);
-                        nint afterTabFocus = io.VerifyTarget(target, expectedControlFocus: nint.Zero);
-                        if (afterTabFocus != nint.Zero)
-                            currentExpectedFocus = afterTabFocus;
+                        currentExpectedFocus = io.VerifyTarget(target, expectedControlFocus: nint.Zero);
                     }
                     break;
 

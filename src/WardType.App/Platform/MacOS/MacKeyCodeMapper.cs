@@ -21,6 +21,7 @@ public static class MacKeyCodeMapper
     public const ushort KeyTab = 0x30;
     public const ushort KeySpace = 0x31;
     public const ushort KeyDelete = 0x33;   // Backspace
+    public const ushort KeyForwardDelete = 0x75;
     public const ushort KeyEscape = 0x35;
 
     /// <summary>

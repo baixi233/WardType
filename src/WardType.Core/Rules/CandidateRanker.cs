@@ -155,10 +155,10 @@ public static class CandidateRanker
         foreach (var word in keywords)
         {
             bool hit =
-                entry.Name.Contains(word, StringComparison.CurrentCultureIgnoreCase) ||
-                entry.Username.Contains(word, StringComparison.CurrentCultureIgnoreCase) ||
-                (!string.IsNullOrEmpty(host) && host.Contains(word, StringComparison.CurrentCultureIgnoreCase)) ||
-                (!string.IsNullOrEmpty(entry.AccountLabel) && entry.AccountLabel.Contains(word, StringComparison.CurrentCultureIgnoreCase));
+                entry.Name.Contains(word, StringComparison.OrdinalIgnoreCase) ||
+                entry.Username.Contains(word, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(host) && host.Contains(word, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(entry.AccountLabel) && entry.AccountLabel.Contains(word, StringComparison.OrdinalIgnoreCase));
             if (!hit) return false;
         }
         return true;
@@ -174,6 +174,7 @@ public static class CandidateRanker
             return (MatchTier.Unmatched, null);
 
         var bestTier = MatchTier.Unmatched;
+        var bestRuleTier = MatchTier.Unmatched;
         DesktopUriRule? bestRule = null;
 
         if (preferredId != null &&
@@ -193,11 +194,13 @@ public static class CandidateRanker
             if (tier < bestTier)
             {
                 bestTier = tier;
+                bestRuleTier = tier;
                 bestRule = rule;
             }
-            else if (bestTier == MatchTier.LocalMemory && tier != MatchTier.Unmatched && bestRule == null)
+            else if (bestTier == MatchTier.LocalMemory && tier != MatchTier.Unmatched && tier < bestRuleTier)
             {
-                // Preserve custom sequence from matched desktop rule even when pinned by local memory.
+                // Preserve custom sequence from the highest-tier matched desktop rule even when pinned by local memory.
+                bestRuleTier = tier;
                 bestRule = rule;
             }
         }

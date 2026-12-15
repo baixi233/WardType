@@ -27,6 +27,7 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
     private const ushort VK_CONTROL = 0x11;
     private const ushort VK_MENU = 0x12; // Alt
     private const ushort VK_ESCAPE = 0x1B;
+    private const ushort VK_DELETE = 0x2E;
     private const ushort VK_LWIN = 0x5B;
     private const ushort VK_RWIN = 0x5C;
     private const int VK_LBUTTON = 0x01;
@@ -60,8 +61,12 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
 
     bool IAutoTypeStepIo.IsConfirmKeyDown() => IsKeyDown(VK_RETURN);
 
-    Task IAutoTypeStepIo.AfterHotkeyReleaseAsync(CapturedWindowTarget target, CancellationToken token) =>
-        Task.CompletedTask;
+    Task IAutoTypeStepIo.AfterHotkeyReleaseAsync(CapturedWindowTarget target, CancellationToken token)
+    {
+        if (IsKeyDown(VK_RETURN))
+            throw new AutoTypeException(I18n.Get("auto_type.aborted_on_keyboard_input"));
+        return Task.CompletedTask;
+    }
 
     async Task IAutoTypeStepIo.TypeTextAsync(
         CapturedWindowTarget target,
@@ -77,10 +82,22 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
             var batch = new INPUT[text.Length * 2];
             try
             {
+                int pos = 0;
                 for (int i = 0; i < text.Length; i++)
                 {
-                    batch[i * 2] = CreateUnicodeInput(text[i], keyUp: false);
-                    batch[i * 2 + 1] = CreateUnicodeInput(text[i], keyUp: true);
+                    if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                    {
+                        batch[pos++] = CreateUnicodeInput(text[i], keyUp: false);
+                        batch[pos++] = CreateUnicodeInput(text[i + 1], keyUp: false);
+                        batch[pos++] = CreateUnicodeInput(text[i], keyUp: true);
+                        batch[pos++] = CreateUnicodeInput(text[i + 1], keyUp: true);
+                        i++;
+                    }
+                    else
+                    {
+                        batch[pos++] = CreateUnicodeInput(text[i], keyUp: false);
+                        batch[pos++] = CreateUnicodeInput(text[i], keyUp: true);
+                    }
                 }
                 DispatchInputs(target, expectedFocus, batch, options.AbortOnUserInput, token);
             }
@@ -93,13 +110,26 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
 
         // Paced per-character injection for maximum compatibility & instant mid-word user-abort response
         var pair = new INPUT[2];
+        var surrogatePair = new INPUT[4];
         try
         {
             for (int i = 0; i < text.Length; i++)
             {
-                pair[0] = CreateUnicodeInput(text[i], keyUp: false);
-                pair[1] = CreateUnicodeInput(text[i], keyUp: true);
-                DispatchInputs(target, expectedFocus, pair, options.AbortOnUserInput, token);
+                if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                {
+                    surrogatePair[0] = CreateUnicodeInput(text[i], keyUp: false);
+                    surrogatePair[1] = CreateUnicodeInput(text[i + 1], keyUp: false);
+                    surrogatePair[2] = CreateUnicodeInput(text[i], keyUp: true);
+                    surrogatePair[3] = CreateUnicodeInput(text[i + 1], keyUp: true);
+                    DispatchInputs(target, expectedFocus, surrogatePair, options.AbortOnUserInput, token);
+                    i++;
+                }
+                else
+                {
+                    pair[0] = CreateUnicodeInput(text[i], keyUp: false);
+                    pair[1] = CreateUnicodeInput(text[i], keyUp: true);
+                    DispatchInputs(target, expectedFocus, pair, options.AbortOnUserInput, token);
+                }
 
                 if (interval > 0 && i + 1 < text.Length)
                 {
@@ -110,6 +140,7 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
         finally
         {
             Array.Clear(pair, 0, pair.Length);
+            Array.Clear(surrogatePair, 0, surrogatePair.Length);
         }
     }
 
@@ -199,7 +230,7 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
             throw new AutoTypeException(I18n.Get("auto_type.mouse_click_detected"));
 
         if (IsKeyDown(VK_CONTROL) || IsKeyDown(VK_MENU) || IsKeyDown(VK_LWIN) || IsKeyDown(VK_RWIN) ||
-            (!allowShift && IsKeyDown(VK_SHIFT)) || IsKeyDown(VK_BACK))
+            (!allowShift && IsKeyDown(VK_SHIFT)) || IsKeyDown(VK_BACK) || IsKeyDown(VK_DELETE))
         {
             throw new AutoTypeException(I18n.Get("auto_type.aborted_on_keyboard_input"));
         }

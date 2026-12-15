@@ -46,8 +46,26 @@ public sealed class PacedAutoTypeRunnerTests
             io,
             CancellationToken.None);
 
-        // hotkey wait, Tab step, post-Tab focus check, then the text step.
-        Assert.Equal([nint.Zero, 11, nint.Zero, 0], io.VerifyExpectations.ToArray());
+        // hotkey wait, Tab step, post-Tab focus check (reads 22), then the text step checks expected 22.
+        Assert.Equal([nint.Zero, 11, nint.Zero, 22], io.VerifyExpectations.ToArray());
+    }
+
+    [Fact]
+    public async Task PostTab_Learned_Focus_Drift_Stops_Execution()
+    {
+        var target = CreateTarget(focusHandle: 11);
+        var io = new RecordingIo { LiveFocusSequence = new Queue<nint>([11, 11, 22, 33]) };
+
+        await Assert.ThrowsAsync<AutoTypeException>(() => PacedAutoTypeRunner.RunAsync(
+            target,
+            new AutoTypeStep[] { new KeyAutoTypeStep(SpecialKey.Tab), new TextAutoTypeStep("pw", IsSensitive: false) },
+            new AutoTypeExecutionOptions(TabDelayMs: 0),
+            io,
+            CancellationToken.None));
+
+        Assert.Contains("key:Tab", io.Log);
+        Assert.DoesNotContain("text:pw", io.Log);
+        Assert.Equal([nint.Zero, 11, nint.Zero, 22], io.VerifyExpectations.ToArray());
     }
 
     [Fact]
@@ -118,6 +136,7 @@ public sealed class PacedAutoTypeRunnerTests
         public List<nint> VerifyExpectations { get; } = new();
         public bool ModifiersDown { get; init; }
         public nint LiveFocus { get; init; }
+        public Queue<nint>? LiveFocusSequence { get; init; }
         public int AbortOnGuardCall { get; init; } = -1;
 
         public int GuardCalls { get; private set; }
@@ -129,6 +148,13 @@ public sealed class PacedAutoTypeRunnerTests
         {
             VerifyCalls++;
             VerifyExpectations.Add(expectedControlFocus);
+            if (LiveFocusSequence != null && LiveFocusSequence.Count > 0)
+            {
+                nint next = LiveFocusSequence.Dequeue();
+                if (expectedControlFocus != nint.Zero && expectedControlFocus != next)
+                    throw new AutoTypeException("focus drifted after tab");
+                return next;
+            }
             return LiveFocus;
         }
 

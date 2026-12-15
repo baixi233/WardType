@@ -65,7 +65,6 @@ public sealed record ResolvedCredentials(
 public static class AutoTypeSequence
 {
     public const string DefaultSequence = "{USERNAME}{TAB}{PASSWORD}";
-    public const string DefaultSubmitSequence = "{USERNAME}{TAB}{PASSWORD}{ENTER}";
 
     public static bool TryValidateTemplate(string? template, out string? error)
     {
@@ -131,11 +130,24 @@ public static class AutoTypeSequence
         string resolvedDefault = !string.IsNullOrWhiteSpace(globalDefaultSequence)
             ? globalDefaultSequence.Trim()
             : DefaultSequence;
-        static string AppendEnterIfMissing(string seq) =>
-            seq.EndsWith("{ENTER}", StringComparison.OrdinalIgnoreCase) ||
-            seq.EndsWith("{RETURN}", StringComparison.OrdinalIgnoreCase)
-                ? seq
-                : seq + "{ENTER}";
+        static string AppendEnterIfMissing(string seq)
+        {
+            string trimmed = seq.TrimEnd();
+            if (trimmed.EndsWith('}'))
+            {
+                int open = trimmed.LastIndexOf('{');
+                if (open >= 0)
+                {
+                    string lastToken = trimmed.Substring(open + 1, trimmed.Length - open - 2).Trim();
+                    if (lastToken.Equals("ENTER", StringComparison.OrdinalIgnoreCase) ||
+                        lastToken.Equals("RETURN", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return seq;
+                    }
+                }
+            }
+            return seq + "{ENTER}";
+        }
 
         string template = preset switch
         {

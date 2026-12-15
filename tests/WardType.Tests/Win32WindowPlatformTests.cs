@@ -256,6 +256,34 @@ public sealed class Win32WindowPlatformTests
         Assert.DoesNotContain(harness.Trace, x => x.StartsWith("SetFocus:", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void IsProcessElevatedCore_FailsClosed_When_Token_Or_Query_Fails()
+    {
+        // Null/zero process token must fail closed (true)
+        Assert.True(Win32WindowPlatform.IsProcessElevatedCore(
+            42,
+            _ => new nint(100),
+            _ => nint.Zero,
+            _ => false,
+            _ => { }));
+
+        // Query failure (null) must also fail closed (true)
+        Assert.True(Win32WindowPlatform.IsProcessElevatedCore(
+            42,
+            _ => new nint(100),
+            _ => new nint(200),
+            _ => null,
+            _ => { }));
+
+        // Only explicit TokenIsElevated == 0 returns false
+        Assert.False(Win32WindowPlatform.IsProcessElevatedCore(
+            42,
+            _ => new nint(100),
+            _ => new nint(200),
+            _ => false,
+            _ => { }));
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]

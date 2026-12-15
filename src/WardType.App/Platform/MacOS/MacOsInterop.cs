@@ -74,6 +74,10 @@ internal static class MacOsInterop
     [return: MarshalAs(UnmanagedType.I1)]
     internal static extern bool SendBool(nint receiver, nint selector, nuint arg1);
 
+    [DllImport(LibObjC, EntryPoint = "objc_msgSend")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal static extern bool SendBool(nint receiver, nint selector, nint arg1);
+
     internal static string ReadNsString(nint nsString)
     {
         if (nsString == nint.Zero) return string.Empty;
@@ -408,11 +412,16 @@ internal static class MacOsInterop
             if (app == nint.Zero) return false;
 
             nint applicationClass = objc_getClass("NSApplication");
-            if (applicationClass == nint.Zero) return false;
-            nint currentApplication = SendIntPtr(applicationClass, sel_registerName("sharedApplication"));
-            if (currentApplication == nint.Zero) return false;
-
-            SendVoid(currentApplication, sel_registerName("yieldActivationToApplication:"), app);
+            if (applicationClass != nint.Zero)
+            {
+                nint currentApplication = SendIntPtr(applicationClass, sel_registerName("sharedApplication"));
+                nint yieldSelector = sel_registerName("yieldActivationToApplication:");
+                if (currentApplication != nint.Zero &&
+                    SendBool(currentApplication, sel_registerName("respondsToSelector:"), yieldSelector))
+                {
+                    SendVoid(currentApplication, yieldSelector, app);
+                }
+            }
             return SendBool(app, sel_registerName("activateWithOptions:"), 0);
         }
         finally

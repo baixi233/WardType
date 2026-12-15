@@ -32,8 +32,11 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
         nint keyCallbacks = MacOsInterop.GetCoreFoundationSymbol("kCFTypeDictionaryKeyCallBacks");
         nint valCallbacks = MacOsInterop.GetCoreFoundationSymbol("kCFTypeDictionaryValueCallBacks");
 
-        if (keyPrompt == nint.Zero || kCFBooleanTruePtr == nint.Zero)
+        if (keyPrompt == nint.Zero || kCFBooleanTruePtr == nint.Zero || keyCallbacks == nint.Zero || valCallbacks == nint.Zero)
+        {
+            if (keyPrompt != nint.Zero) MacOsInterop.CFRelease(keyPrompt);
             return MacOsInterop.AXIsProcessTrusted();
+        }
 
         nint cfTrue = Marshal.ReadIntPtr(kCFBooleanTruePtr);
         nint dict = nint.Zero;
@@ -285,8 +288,7 @@ public sealed class MacOsWindowPlatform : IWindowPlatform
         token.ThrowIfCancellationRequested();
         int targetPid = (int)target.ProcessId;
         int? frontmostPid = MacOsInterop.GetFrontmostApplication()?.Pid;
-        if (frontmostPid != targetPid &&
-            (frontmostPid != Environment.ProcessId || !MacOsInterop.ActivateApplication(targetPid)))
+        if (frontmostPid != targetPid && !MacOsInterop.ActivateApplication(targetPid))
             return false;
 
         // Give AppKit's main run loop time to finish switching the active window.

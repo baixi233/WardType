@@ -517,18 +517,8 @@ public static class StartupAndElevationService
         }
     }
 
-    private static string? ResolveExecutableLaunchPath()
-    {
-        string? processPath = Environment.ProcessPath;
-        if (string.IsNullOrEmpty(processPath)) return null;
-        string name = Path.GetFileNameWithoutExtension(processPath);
-        if (name.Equals("dotnet", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("testhost", StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-        return processPath;
-    }
+    private static string? ResolveExecutableLaunchPath() =>
+        Preferences.IsRunningStandaloneExecutable ? Environment.ProcessPath : null;
 
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     private const uint TOKEN_ASSIGN_PRIMARY = 0x0001;
