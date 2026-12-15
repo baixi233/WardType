@@ -208,8 +208,6 @@ public sealed class Preferences
         return Path.Combine(appDir, DataFolderName);
     }
 
-    public static string CliDataDirectory => Path.Combine(DataDirectory, "vault");
-
     public static string AccountsDirectory => Path.Combine(DataDirectory, "accounts");
 
     public static string GetAccountDirectory(string accountId, string? customDataDirectory = null)
@@ -301,6 +299,8 @@ public sealed class Preferences
 
     public static string SettingsFilePath => Path.Combine(DataDirectory, "settings.json");
 
+    private static readonly object FileGate = new();
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -311,25 +311,38 @@ public sealed class Preferences
     {
         string path = Path.GetFullPath(customPath ?? SettingsFilePath);
         string baseDir = Path.GetDirectoryName(path) ?? DataDirectory;
-        try
+        lock (FileGate)
         {
-            if (File.Exists(path))
+            try
             {
-                var loaded = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(path), JsonOptions);
-                if (loaded != null)
+                if (File.Exists(path))
                 {
-                    loaded.Normalize();
-                    if (!string.IsNullOrWhiteSpace(loaded.Cli) && !Path.IsPathRooted(loaded.Cli))
+                    var loaded = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(path), JsonOptions);
+                    if (loaded != null)
                     {
-                        loaded.Cli = Path.GetFullPath(Path.Combine(baseDir, loaded.Cli));
+                        loaded.Normalize();
+                        if (!string.IsNullOrWhiteSpace(loaded.Cli) && !Path.IsPathRooted(loaded.Cli))
+                        {
+                            loaded.Cli = Path.GetFullPath(Path.Combine(baseDir, loaded.Cli));
+                        }
+                        return loaded;
                     }
-                    return loaded;
                 }
             }
-        }
-        catch
-        {
-            // Fall back to clean defaults if settings file is unreadable.
+            catch (JsonException)
+            {
+                try
+                {
+                    string backup = path + $".corrupt-{DateTime.UtcNow:yyyyMMddHHmmss}";
+                    if (File.Exists(path) && !File.Exists(backup))
+                        File.Move(path, backup);
+                }
+                catch { }
+            }
+            catch
+            {
+                // Fall back to clean defaults if settings file is unreadable.
+            }
         }
 
         var fresh = new Preferences();
@@ -342,29 +355,34 @@ public sealed class Preferences
         Normalize();
         string path = Path.GetFullPath(customPath ?? SettingsFilePath);
         string dir = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(dir);
 
-        // Store managed CLI paths inside the portable directory as relative paths so moving the folder never breaks core config.
-        string? originalCli = Cli;
-        try
+        // Store managed CLI paths inside the portable directory as relative paths without mutating in-memory Cli.
+        string? cliToWrite = Cli;
+        if (!string.IsNullOrWhiteSpace(cliToWrite) && Path.IsPathRooted(cliToWrite))
         {
-            if (!string.IsNullOrWhiteSpace(originalCli) && Path.IsPathRooted(originalCli))
+            string fullCli = Path.GetFullPath(cliToWrite);
+            string dirPrefix = Path.TrimEndingDirectorySeparator(dir) + Path.DirectorySeparatorChar;
+            if (fullCli.StartsWith(dirPrefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             {
-                string fullCli = Path.GetFullPath(originalCli);
-                string dirPrefix = Path.TrimEndingDirectorySeparator(dir) + Path.DirectorySeparatorChar;
-                if (fullCli.StartsWith(dirPrefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-                {
-                    Cli = Path.GetRelativePath(dir, fullCli);
-                }
+                cliToWrite = Path.GetRelativePath(dir, fullCli);
             }
-
-            string tmp = path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(this, JsonOptions), new UTF8Encoding(false));
-            File.Move(tmp, path, overwrite: true);
         }
-        finally
+
+        lock (FileGate)
         {
-            Cli = originalCli;
+            Directory.CreateDirectory(dir);
+            var payloadNode = JsonSerializer.SerializeToNode(this, JsonOptions)!.AsObject();
+            payloadNode[nameof(Cli)] = cliToWrite == null ? null : System.Text.Json.Nodes.JsonValue.Create(cliToWrite);
+            string tmp = Path.Combine(dir, $".{Path.GetFileName(path)}-{Guid.NewGuid():N}.tmp");
+            try
+            {
+                File.WriteAllText(tmp, payloadNode.ToJsonString(JsonOptions), new UTF8Encoding(false));
+                File.Move(tmp, path, overwrite: true);
+            }
+            finally
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
         }
     }
 

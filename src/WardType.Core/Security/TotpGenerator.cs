@@ -104,8 +104,9 @@ public static class TotpGenerator
             return false;
 
         long unixSeconds = now.ToUnixTimeSeconds();
-        long counter = unixSeconds / period;
-        int remaining = period - (int)(unixSeconds % period);
+        long counter = unixSeconds >= 0 ? unixSeconds / period : (unixSeconds - period + 1) / period;
+        int modSec = (int)(((unixSeconds % period) + period) % period);
+        int remaining = period - modSec;
 
         Span<byte> counterBytes = stackalloc byte[8];
         for (int i = 7; i >= 0; i--)
@@ -114,20 +115,22 @@ public static class TotpGenerator
             counter >>= 8;
         }
 
-        byte[] hash;
+        byte[]? hash;
         try
         {
             hash = algorithm switch
             {
+                "SHA1" => HMACSHA1.HashData(keyBytes, counterBytes),
                 "SHA256" => HMACSHA256.HashData(keyBytes, counterBytes),
                 "SHA512" => HMACSHA512.HashData(keyBytes, counterBytes),
-                _ => HMACSHA1.HashData(keyBytes, counterBytes)
+                _ => null
             };
         }
         finally
         {
             CryptographicOperations.ZeroMemory(keyBytes);
         }
+        if (hash == null) return false;
 
         int offset = hash[hash.Length - 1] & 0x0f;
         int binaryCode =
@@ -162,9 +165,20 @@ public static class TotpGenerator
     private static bool TryDecodeBase32(string input, out byte[] bytes)
     {
         var cleaned = new StringBuilder(input.Length);
+        bool sawPadding = false;
         foreach (char ch in input)
         {
-            if (ch == ' ' || ch == '-' || ch == '=') continue;
+            if (ch == ' ' || ch == '-') continue;
+            if (ch == '=')
+            {
+                sawPadding = true;
+                continue;
+            }
+            if (sawPadding)
+            {
+                bytes = Array.Empty<byte>();
+                return false;
+            }
             cleaned.Append(char.ToUpperInvariant(ch));
         }
 

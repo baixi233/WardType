@@ -86,15 +86,16 @@ internal static class OsSecretProtection
 
     public static void WriteRestrictedBytesAtomic(string targetPath, byte[] data)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-        string tmp = targetPath + ".tmp";
-        if (!OperatingSystem.IsWindows())
+        string dir = Path.GetDirectoryName(targetPath)!;
+        Directory.CreateDirectory(dir);
+        string tmp = Path.Combine(dir, $".{Path.GetFileName(targetPath)}-{Guid.NewGuid():N}.tmp");
+        try
         {
-            try
+            if (!OperatingSystem.IsWindows())
             {
                 var options = new FileStreamOptions
                 {
-                    Mode = FileMode.Create,
+                    Mode = FileMode.CreateNew,
                     Access = FileAccess.Write,
                     Share = FileShare.None,
                     UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
@@ -103,18 +104,17 @@ internal static class OsSecretProtection
                 fs.Write(data, 0, data.Length);
                 fs.Flush(flushToDisk: true);
             }
-            catch
+            else
             {
                 File.WriteAllBytes(tmp, data);
-                try { File.SetUnixFileMode(tmp, UnixFileMode.UserRead | UnixFileMode.UserWrite); } catch { }
             }
-        }
-        else
-        {
-            File.WriteAllBytes(tmp, data);
-        }
 
-        File.Move(tmp, targetPath, overwrite: true);
+            File.Move(tmp, targetPath, overwrite: true);
+        }
+        finally
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+        }
     }
 
     private static byte[] DeriveUnixMachineUserKey(byte[] purposeEntropy)
@@ -144,22 +144,29 @@ internal static class OsSecretProtection
             {
                 using var proc = Process.Start(new ProcessStartInfo("/usr/sbin/ioreg")
                 {
-                    Arguments = "-rd1 -c IOPlatformExpertDevice",
+                    ArgumentList = { "-rd1", "-c", "IOPlatformExpertDevice", "-k", "IOPlatformUUID" },
                     UseShellExecute = false,
                     RedirectStandardOutput = true,
                     CreateNoWindow = true
                 });
                 if (proc != null)
                 {
-                    string stdout = proc.StandardOutput.ReadToEnd();
-                    proc.WaitForExit(3000);
-                    foreach (string line in stdout.Split('\n'))
+                    var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+                    if (!proc.WaitForExit(3000))
                     {
-                        if (!line.Contains("IOPlatformUUID", StringComparison.Ordinal)) continue;
-                        int lastQuote = line.LastIndexOf('"');
-                        int prevQuote = lastQuote > 0 ? line.LastIndexOf('"', lastQuote - 1) : -1;
-                        if (prevQuote >= 0 && lastQuote > prevQuote + 1)
-                            return line.Substring(prevQuote + 1, lastQuote - prevQuote - 1);
+                        try { proc.Kill(entireProcessTree: true); } catch { }
+                    }
+                    else if (proc.ExitCode == 0)
+                    {
+                        string stdout = stdoutTask.GetAwaiter().GetResult();
+                        foreach (string line in stdout.Split('\n'))
+                        {
+                            if (!line.Contains("IOPlatformUUID", StringComparison.Ordinal)) continue;
+                            int lastQuote = line.LastIndexOf('"');
+                            int prevQuote = lastQuote > 0 ? line.LastIndexOf('"', lastQuote - 1) : -1;
+                            if (prevQuote >= 0 && lastQuote > prevQuote + 1)
+                                return line.Substring(prevQuote + 1, lastQuote - prevQuote - 1);
+                        }
                     }
                 }
             }

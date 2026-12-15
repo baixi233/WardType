@@ -62,40 +62,14 @@ public sealed class SavedCredentialStore
         if (credentials.Mode == AccountLoginMode.Password && string.IsNullOrWhiteSpace(credentials.Email))
             throw new ArgumentException(I18n.Get("common.email_address_cannot_be_empty"), nameof(credentials));
 
-        byte[] dek = RandomNumberGenerator.GetBytes(32);
-        byte[] nonce = RandomNumberGenerator.GetBytes(12);
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(credentials);
-        byte[] cipher = new byte[plaintext.Length];
-        byte[] tag = new byte[16];
-
         try
         {
-            using var aes = new AesGcm(dek, 16);
-            aes.Encrypt(nonce, plaintext, cipher, tag);
-
-            byte[] wrappedDek = OsSecretProtection.Protect(dek, DpapiEntropy);
-            var envelope = new EncryptedCredentialEnvelope
-            {
-                WrappedKey = Convert.ToBase64String(wrappedDek),
-                Nonce = Convert.ToBase64String(nonce),
-                Cipher = Convert.ToBase64String(cipher),
-                Tag = Convert.ToBase64String(tag)
-            };
-
-            byte[] serialized = JsonSerializer.SerializeToUtf8Bytes(envelope);
-            try
-            {
-                byte[] outerProtected = OsSecretProtection.Protect(serialized, DpapiEntropy);
-                OsSecretProtection.WriteRestrictedBytesAtomic(_filePath, outerProtected);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(serialized);
-            }
+            byte[] protectedBytes = OsSecretProtection.Protect(plaintext, DpapiEntropy);
+            OsSecretProtection.WriteRestrictedBytesAtomic(_filePath, protectedBytes);
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(dek);
             CryptographicOperations.ZeroMemory(plaintext);
         }
     }
@@ -105,39 +79,43 @@ public sealed class SavedCredentialStore
         if (!File.Exists(_filePath))
             return null;
 
-        byte[]? serialized = null;
+        byte[]? unprotected = null;
         byte[]? dek = null;
-        byte[]? plaintext = null;
+        byte[]? legacyPlaintext = null;
         try
         {
-            byte[] outerProtected = File.ReadAllBytes(_filePath);
-            serialized = OsSecretProtection.Unprotect(outerProtected, DpapiEntropy);
-            var envelope = JsonSerializer.Deserialize<EncryptedCredentialEnvelope>(serialized);
-            if (envelope == null) return null;
+            byte[] stored = File.ReadAllBytes(_filePath);
+            unprotected = OsSecretProtection.Unprotect(stored, DpapiEntropy);
+            if (((ReadOnlySpan<byte>)unprotected).TrimStart(" \t\r\n"u8).StartsWith("{\"WrappedKey\":"u8))
+            {
+                var envelope = JsonSerializer.Deserialize<EncryptedCredentialEnvelope>(unprotected);
+                if (envelope == null) return null;
 
-            byte[] wrappedDek = Convert.FromBase64String(envelope.WrappedKey);
-            byte[] nonce = Convert.FromBase64String(envelope.Nonce);
-            byte[] cipher = Convert.FromBase64String(envelope.Cipher);
-            byte[] tag = Convert.FromBase64String(envelope.Tag);
+                byte[] wrappedDek = Convert.FromBase64String(envelope.WrappedKey);
+                byte[] nonce = Convert.FromBase64String(envelope.Nonce);
+                byte[] cipher = Convert.FromBase64String(envelope.Cipher);
+                byte[] tag = Convert.FromBase64String(envelope.Tag);
 
-            dek = OsSecretProtection.Unprotect(wrappedDek, DpapiEntropy);
-            plaintext = new byte[cipher.Length];
+                dek = OsSecretProtection.Unprotect(wrappedDek, DpapiEntropy);
+                legacyPlaintext = new byte[cipher.Length];
 
-            using var aes = new AesGcm(dek, 16);
-            aes.Decrypt(nonce, cipher, tag, plaintext);
+                using var aes = new AesGcm(dek, 16);
+                aes.Decrypt(nonce, cipher, tag, legacyPlaintext);
+                return JsonSerializer.Deserialize<SavedAccountCredentials>(legacyPlaintext);
+            }
 
-            return JsonSerializer.Deserialize<SavedAccountCredentials>(plaintext);
+            return JsonSerializer.Deserialize<SavedAccountCredentials>(unprotected);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException or FormatException)
         {
-            // Decryption fails if moved to a different machine/OS user or tampered with.
+            // Decryption fails if moved to a different machine/OS user, tampered with, or locked.
             return null;
         }
         finally
         {
-            if (serialized != null) CryptographicOperations.ZeroMemory(serialized);
+            if (unprotected != null) CryptographicOperations.ZeroMemory(unprotected);
             if (dek != null) CryptographicOperations.ZeroMemory(dek);
-            if (plaintext != null) CryptographicOperations.ZeroMemory(plaintext);
+            if (legacyPlaintext != null) CryptographicOperations.ZeroMemory(legacyPlaintext);
         }
     }
 

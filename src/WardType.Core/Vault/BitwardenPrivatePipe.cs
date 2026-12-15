@@ -89,7 +89,7 @@ internal sealed class BitwardenPrivatePipe : IDisposable
         if (result?["success"]?.GetValue<bool>() != true)
             return (false, null);
         JsonNode? data = result["data"] is JsonObject wrapper
-            ? wrapper["template"] ?? wrapper["data"] ?? wrapper
+            ? wrapper["data"] ?? wrapper
             : result["data"];
         return (true, data);
     }

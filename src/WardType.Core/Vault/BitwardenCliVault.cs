@@ -27,6 +27,7 @@ public sealed class BitwardenCliVault : IVault
     private readonly Dictionary<string, LoginDetails> _cachedDetails = new(StringComparer.Ordinal);
     private string? _cachedDetailsSession;
     private long _detailsGeneration;
+    private long _sessionGeneration;
     private Version? _knownVersion;
     private BitwardenPrivatePipe? _privatePipe;
     private bool _privatePipeEnabled;
@@ -95,10 +96,7 @@ public sealed class BitwardenCliVault : IVault
             StopPrivatePipe();
             _pipeFailed = false;
         }
-        _cachedFolders = null;
-        _cachedFoldersAt = DateTimeOffset.MinValue;
-        _lastSyncAt = DateTimeOffset.MinValue;
-        ClearDetailsCache();
+        ClearVaultCaches(resetLastSync: true);
     }
 
     public async Task<Version> GetVersionAsync(CancellationToken token)
@@ -141,7 +139,7 @@ public sealed class BitwardenCliVault : IVault
             StopPrivatePipe();
             _pipeFailed = false;
             Volatile.Write(ref _sessionKey, key);
-            ClearDetailsCache();
+            ClearVaultCaches(resetLastSync: true);
         }
     }
 
@@ -279,17 +277,38 @@ public sealed class BitwardenCliVault : IVault
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
-            string cmdArgs = $"/c \"\"{EscapeCmd(_cliPath!)}\" login & echo. & echo {I18n.Get("cli.login_finished_press_key_to_return")} & pause >nul\"";
-            var psi = new ProcessStartInfo("cmd.exe", cmdArgs)
+            string psExe = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+            const string loginScript = """
+                & $env:WARDTYPE_CLI_PATH 'login'
+                Write-Host ''
+                Write-Host $env:WARDTYPE_LOGIN_PROMPT
+                try { $null = $Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown') } catch { try { Read-Host | Out-Null } catch { } }
+                """;
+            string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(loginScript));
+            var psi = new ProcessStartInfo(psExe)
             {
                 UseShellExecute = false,
                 CreateNoWindow = false
             };
+            foreach (string arg in new[] { "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded })
+                psi.ArgumentList.Add(arg);
             ScrubAndConfigureEnv(psi, _profileDirectory);
+            psi.Environment["WARDTYPE_CLI_PATH"] = _cliPath!;
+            psi.Environment["WARDTYPE_LOGIN_PROMPT"] = I18n.Get("cli.login_finished_press_key_to_return");
 
             using var proc = Process.Start(psi)
                 ?? throw new VaultException(I18n.Get("cli.could_not_open_login_terminal"));
-            await proc.WaitForExitAsync(token);
+            WindowsChildProcessJob.Attach(proc);
+            int pid = proc.Id;
+            _activeCliProcesses[pid] = proc;
+            try
+            {
+                await proc.WaitForExitAsync(token);
+            }
+            finally
+            {
+                _activeCliProcesses.TryRemove(pid, out _);
+            }
 
             // Lock immediately after CLI login so WardType manages session lifecycle explicitly.
             try
@@ -469,21 +488,21 @@ public sealed class BitwardenCliVault : IVault
     public async Task SyncAsync(CancellationToken token)
     {
         string key = RequireSession();
-        _cachedFolders = null;
-        _cachedFoldersAt = DateTimeOffset.MinValue;
-        ClearDetailsCache();
+        ClearVaultCaches(resetLastSync: false);
+        long syncGeneration = ReadSessionGeneration();
         if ((await TryPrivateRequestAsync(HttpMethod.Post, "/sync", key, token)).Success)
         {
-            _lastSyncAt = DateTimeOffset.UtcNow;
+            RecordLastSync(key, syncGeneration);
             return;
         }
         await RunCliAsync(new[] { "sync" }, token, sessionKey: key);
-        _lastSyncAt = DateTimeOffset.UtcNow;
+        RecordLastSync(key, syncGeneration);
     }
 
     public async Task<List<VaultFolder>> ListFoldersAsync(CancellationToken token)
     {
         string key = RequireSession();
+        long folderGeneration = ReadSessionGeneration();
         var foldersArray = (await TryPrivateRequestAsync(HttpMethod.Get, "/list/object/folders", key, token)).Data as JsonArray;
         foldersArray ??= JsonNode.Parse(await RunCliAsync(new[] { "list", "folders" }, token, sessionKey: key)) as JsonArray;
 
@@ -499,8 +518,7 @@ public sealed class BitwardenCliVault : IVault
                     folders.Add(new VaultFolder(id, name));
             }
         }
-        _cachedFolders = folders;
-        _cachedFoldersAt = DateTimeOffset.UtcNow;
+        CacheFolders(key, folderGeneration, folders);
         return folders;
     }
 
@@ -510,9 +528,7 @@ public sealed class BitwardenCliVault : IVault
         var folderMap = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
-            var folders = _cachedFolders != null && (DateTimeOffset.UtcNow - _cachedFoldersAt) < TimeSpan.FromSeconds(5)
-                ? _cachedFolders
-                : await ListFoldersAsync(token);
+            var folders = TryGetRecentFolders(key) ?? await ListFoldersAsync(token);
             foreach (var f in folders)
                 folderMap[f.Id] = f.Name;
         }
@@ -659,6 +675,7 @@ public sealed class BitwardenCliVault : IVault
 
         var saved = await PersistItemObjectAsync(id, item, key, token);
         var mapped = MapItemToLoginDetails(saved);
+        mapped.FolderName = ResolveCachedFolderName(mapped.FolderId);
         CacheDetails(key, mapped);
         return CloneDetails(mapped);
     }
@@ -731,20 +748,87 @@ public sealed class BitwardenCliVault : IVault
         RemoveCachedDetails(id);
     }
 
-    private void ClearDetailsCache()
+    private void ClearVaultCaches(bool resetLastSync)
     {
         lock (_detailsCacheLock)
         {
             _detailsGeneration++;
+            if (resetLastSync)
+            {
+                _sessionGeneration++;
+                _lastSyncAt = DateTimeOffset.MinValue;
+            }
             _cachedDetails.Clear();
             _cachedDetailsSession = null;
+            _cachedFolders = null;
+            _cachedFoldersAt = DateTimeOffset.MinValue;
         }
+    }
+
+    private long ReadSessionGeneration()
+    {
+        lock (_detailsCacheLock)
+            return _sessionGeneration;
     }
 
     private long ReadDetailsGeneration()
     {
         lock (_detailsCacheLock)
             return _detailsGeneration;
+    }
+
+    private void RecordLastSync(string key, long expectedSessionGeneration)
+    {
+        lock (_detailsCacheLock)
+        {
+            if (_sessionGeneration == expectedSessionGeneration &&
+                ReferenceEquals(Volatile.Read(ref _sessionKey), key))
+            {
+                _lastSyncAt = DateTimeOffset.UtcNow;
+            }
+        }
+    }
+
+    private void CacheFolders(string key, long expectedSessionGeneration, List<VaultFolder> folders)
+    {
+        lock (_detailsCacheLock)
+        {
+            if (_sessionGeneration == expectedSessionGeneration &&
+                ReferenceEquals(Volatile.Read(ref _sessionKey), key))
+            {
+                _cachedFolders = folders;
+                _cachedFoldersAt = DateTimeOffset.UtcNow;
+            }
+        }
+    }
+
+    private List<VaultFolder>? TryGetRecentFolders(string key)
+    {
+        lock (_detailsCacheLock)
+        {
+            if (ReferenceEquals(Volatile.Read(ref _sessionKey), key) &&
+                _cachedFolders != null &&
+                (DateTimeOffset.UtcNow - _cachedFoldersAt) < TimeSpan.FromSeconds(5))
+            {
+                return _cachedFolders;
+            }
+            return null;
+        }
+    }
+
+    private string ResolveCachedFolderName(string? folderId)
+    {
+        if (string.IsNullOrEmpty(folderId)) return string.Empty;
+        lock (_detailsCacheLock)
+        {
+            if (_cachedFolders == null) return string.Empty;
+            foreach (var f in _cachedFolders)
+            {
+                if (string.Equals(f.Id, folderId, StringComparison.Ordinal))
+                    return f.Name;
+            }
+            return string.Empty;
+        }
     }
 
     private void ReplaceDetailsCache(string key, Dictionary<string, LoginDetails> fresh, long expectedGeneration)
@@ -883,7 +967,10 @@ public sealed class BitwardenCliVault : IVault
     {
         // A full sync of a large vault costs seconds. Skip it when a recent sync already ran and
         // let the item revision check surface a genuine concurrent edit.
-        if (!force && (DateTimeOffset.UtcNow - _lastSyncAt) < TimeSpan.FromSeconds(60))
+        bool recentlySynced;
+        lock (_detailsCacheLock)
+            recentlySynced = !force && (DateTimeOffset.UtcNow - _lastSyncAt) < TimeSpan.FromSeconds(60);
+        if (recentlySynced)
             return;
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -1208,6 +1295,8 @@ public sealed class BitwardenCliVault : IVault
         psi.Environment.Remove("BITWARDENCLI_DEBUG");
         psi.Environment.Remove("WARDTYPE_UNLOCK_PASSWORD");
         psi.Environment.Remove("WARDTYPE_LOGIN_PASSWORD");
+        psi.Environment.Remove("WARDTYPE_CLI_PATH");
+        psi.Environment.Remove("WARDTYPE_LOGIN_PROMPT");
     }
 
     private void EnsureCliAvailable()
@@ -1229,8 +1318,6 @@ public sealed class BitwardenCliVault : IVault
         if (string.IsNullOrWhiteSpace(key) || key.IndexOfAny(new[] { ' ', '\r', '\n', '\t' }) >= 0)
             throw new VaultException(I18n.Get("cli.invalid_unlock_session_key"));
     }
-
-    private static string EscapeCmd(string path) => path.Replace("\"", "");
 
     private static JsonObject ParseObject(string json) =>
         JsonNode.Parse(json) as JsonObject

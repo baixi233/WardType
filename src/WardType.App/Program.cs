@@ -167,7 +167,10 @@ public static class Program
         if (!showWindow) return;
         try
         {
-            using var client = new NamedPipeClientStream(".", ActivationPipeName, PipeDirection.Out);
+            var options = OperatingSystem.IsWindows()
+                ? PipeOptions.CurrentUserOnly
+                : PipeOptions.None;
+            using var client = new NamedPipeClientStream(".", ActivationPipeName, PipeDirection.Out, options);
             client.Connect(1200);
             byte[] payload = Encoding.UTF8.GetBytes("SHOW\n");
             client.Write(payload, 0, payload.Length);
@@ -183,6 +186,9 @@ public static class Program
     {
         Task.Run(async () =>
         {
+            var options = OperatingSystem.IsWindows()
+                ? PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly
+                : PipeOptions.Asynchronous;
             while (!token.IsCancellationRequested)
             {
                 try
@@ -192,19 +198,25 @@ public static class Program
                         PipeDirection.In,
                         maxNumberOfServerInstances: 1,
                         PipeTransmissionMode.Byte,
-                        PipeOptions.Asynchronous);
+                        options);
 
                     await server.WaitForConnectionAsync(token).ConfigureAwait(false);
+                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    readCts.CancelAfter(1200);
                     using var reader = new StreamReader(server, Encoding.UTF8);
-                    string? line = await reader.ReadLineAsync(token).ConfigureAwait(false);
+                    string? line = await reader.ReadLineAsync(readCts.Token).ConfigureAwait(false);
                     if (string.Equals(line, "SHOW", StringComparison.OrdinalIgnoreCase))
                     {
                         ActivateExistingWindowRequested?.Invoke();
                     }
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
                     break;
+                }
+                catch (OperationCanceledException)
+                {
+                    // Timed out reading from a stalled peer; recycle the server pipe immediately.
                 }
                 catch
                 {
