@@ -58,6 +58,7 @@ public sealed class AppController : IDisposable
     private bool _hotkeyAvailable;
     private bool _hotkeyWarningShown;
     private bool _backgroundSyncFailureNotified;
+    private bool _lastAutoTypeStartedTyping;
     private readonly INoticeSink? _notices;
     private long _vaultDataVersion;
     private long _vaultLockGeneration;
@@ -1833,6 +1834,9 @@ public sealed class AppController : IDisposable
         }
     }
 
+    /// <summary>True when the last fill reached its first step, so a failure left partial input behind.</summary>
+    internal bool LastAutoTypeStartedTyping => _lastAutoTypeStartedTyping;
+
     internal async Task<AutoTypeResult> PerformAutoTypeAsync(
         CapturedWindowTarget target,
         RankedCandidate candidate,
@@ -1842,6 +1846,7 @@ public sealed class AppController : IDisposable
         CancellationToken externalCancel,
         IClipboard? clipboard = null)
     {
+        _lastAutoTypeStartedTyping = false;
         if (_disposed || externalCancel.IsCancellationRequested) return AutoTypeResult.Failed;
         var session = ResolveAccountOrPrimary(candidate.Entry.AccountId);
         if (session?.IsUnlocked != true) return AutoTypeResult.Failed;
@@ -1849,6 +1854,7 @@ public sealed class AppController : IDisposable
         using var fillLifetime = CancellationTokenSource.CreateLinkedTokenSource(session.LifetimeToken, externalCancel);
         bool hadBackgroundSync = session.BackgroundSync != null;
         CancelBackgroundSyncSafely(session);
+        bool typingStarted = false;
 
         await RunForAccountAsync(session, async _ =>
         {
@@ -1901,7 +1907,8 @@ public sealed class AppController : IDisposable
                 new AutoTypeExecutionOptions(
                     TabDelayMs: Preferences.Delay,
                     KeyPressIntervalMs: Preferences.KeyPressIntervalMs,
-                    AbortOnUserInput: true),
+                    AbortOnUserInput: true,
+                    OnTypingStarted: () => typingStarted = true),
                 ct);
 
             if (rememberLocalExe && !target.Context.IsBrowser && !string.IsNullOrWhiteSpace(target.Context.ExecutablePath))
@@ -1921,6 +1928,7 @@ public sealed class AppController : IDisposable
 
             ReportStatus(I18n.Format("vault.completed_auto_type_into", target.DisplayApp));
         }, reportBusy: true, waitForBackgroundSync: hadBackgroundSync, cancellationToken: fillLifetime.Token);
+        _lastAutoTypeStartedTyping = typingStarted;
         return result;
     }
 

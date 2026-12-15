@@ -87,6 +87,50 @@ public sealed class MultiAccountVaultTests
         finally { directory.Delete(recursive: true); }
     }
 
+    [AvaloniaFact]
+    public async Task QuickAccessEnterClosesPickerAndReportsFailureWhenTypingAlreadyStarted()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-fill-partial-");
+        try
+        {
+            var injector = new DummyAutoTypeInjector { FailAfterTyping = true };
+            var vault = new InMemoryTestVault("synthetic", "session", new()
+            {
+                new() { Id = "item", Name = "Example", Username = "demo" }
+            });
+            var preferences = new Preferences { DefaultFillPreset = FillPreset.UsernameOnly };
+            using var controller = new AppController(CreateTestPlatform(injector, new DummyWindowPlatform()), vault, preferences,
+                customDataDirectory: directory.FullName);
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
+
+            var picker = new QuickAccessWindow(controller, new CapturedWindowTarget
+            {
+                Context = new WindowContext { Platform = DesktopPlatform.Windows, AppName = "Test Target" }
+            });
+            var failures = new List<string>();
+            picker.FillFailed += (_, message) => failures.Add(message);
+            picker.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var search = Assert.Single(picker.GetVisualDescendants().OfType<TextBox>(), box => box.IsEffectivelyVisible);
+                search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+
+                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                picker.Closed += (_, _) => closed.TrySetResult();
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                Assert.True(controller.LastAutoTypeStartedTyping);
+                Assert.False(picker.IsVisible);
+                Assert.Equal("typed then aborted", Assert.Single(failures));
+            }
+            finally
+            {
+                if (picker.IsVisible) picker.Close();
+            }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1169,10 +1213,16 @@ public sealed class MultiAccountVaultTests
     private sealed class DummyAutoTypeInjector : IAutoTypeInjector
     {
         public IReadOnlyList<AutoTypeStep> Steps { get; private set; } = Array.Empty<AutoTypeStep>();
+        public bool FailAfterTyping { get; set; }
 
         public Task ExecuteAsync(CapturedWindowTarget target, IReadOnlyList<AutoTypeStep> steps, AutoTypeExecutionOptions options, CancellationToken token)
         {
             Steps = steps;
+            if (FailAfterTyping)
+            {
+                options.OnTypingStarted?.Invoke();
+                throw new AutoTypeException("typed then aborted");
+            }
             return Task.CompletedTask;
         }
     }

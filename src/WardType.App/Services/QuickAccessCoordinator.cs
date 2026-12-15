@@ -64,6 +64,7 @@ public sealed class QuickAccessCoordinator : IDisposable
         var panel = new QuickAccessWindow(_controller, target);
         _activePanel = panel;
         panel.FillCompleted += ShowFillToast;
+        panel.FillFailed += ShowFillFailureToast;
         panel.Closed += (_, _) =>
         {
             if (_activePanel == panel)
@@ -84,6 +85,15 @@ public sealed class QuickAccessCoordinator : IDisposable
     {
         if (_disposed) return;
         NoticeCenter.Default.Dismiss();
+    }
+
+    private void ShowFillFailureToast(Screen? screen, string message)
+    {
+        if (IsShuttingDown) return;
+        NoticeCenter.Default.Show(
+            string.IsNullOrWhiteSpace(message) ? I18n.Get("auto_type.aborted_on_focus_loss") : message,
+            NoticeLevel.Error,
+            screen);
     }
 
     private void ShowFillToast(Screen? screen, bool totpCopied)

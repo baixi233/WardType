@@ -67,6 +67,9 @@ public sealed class QuickAccessWindow : Window
 
     internal event Action<Screen?, bool>? FillCompleted;
 
+    /// <summary>Raised when auto-type aborted after typing had already started.</summary>
+    internal event Action<Screen?, string>? FillFailed;
+
     public QuickAccessWindow(AppController controller, CapturedWindowTarget target)
     {
         _controller = controller;
@@ -1018,11 +1021,25 @@ public sealed class QuickAccessWindow : Window
 
             if (_isClosing) return;
 
+            var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
             if (result != AutoTypeResult.Failed)
             {
-                var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
                 Close();
                 FillCompleted?.Invoke(screen, result == AutoTypeResult.TotpCopied);
+                return;
+            }
+
+            // Failure before any keystroke (focus could not be restored) keeps the panel open for a
+            // retry. Once typing has started, restoring the panel would leave the same entry selected
+            // and pressing Enter again would retype the username into whatever field is focused, so
+            // close and report the error instead.
+            if (_controller.LastAutoTypeStartedTyping)
+            {
+                string error = _controller.LastStatusMessage;
+                if (string.IsNullOrWhiteSpace(error))
+                    error = I18n.Get("auto_type.aborted_on_focus_loss");
+                Close();
+                FillFailed?.Invoke(screen, error);
                 return;
             }
 

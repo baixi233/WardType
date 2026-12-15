@@ -59,7 +59,8 @@ public readonly record struct DesktopWindowBounds(double X, double Y, double Wid
 public sealed record AutoTypeExecutionOptions(
     int TabDelayMs = 120,
     int KeyPressIntervalMs = 4,
-    bool AbortOnUserInput = true);
+    bool AbortOnUserInput = true,
+    Action? OnTypingStarted = null);
 
 /// <summary>
 /// OS-specific window inspection, target capture, and foreground focus restoration contract.

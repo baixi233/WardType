@@ -67,12 +67,18 @@ public static class PacedAutoTypeRunner
         await io.AfterHotkeyReleaseAsync(target, token);
 
         nint currentExpectedFocus = target.FocusHandle;
+        bool typingStarted = false;
 
         foreach (var step in steps)
         {
             token.ThrowIfCancellationRequested();
             io.GuardUserInterruption(options.AbortOnUserInput);
             io.VerifyTarget(target, currentExpectedFocus);
+            if (!typingStarted)
+            {
+                typingStarted = true;
+                options.OnTypingStarted?.Invoke();
+            }
 
             switch (step)
             {
