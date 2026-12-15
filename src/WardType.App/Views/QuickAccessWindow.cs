@@ -60,6 +60,7 @@ public sealed class QuickAccessWindow : Window
     private readonly TextBlock _statusText;
 
     private List<RankedCandidate> _ranked = new();
+    private readonly Avalonia.Threading.DispatcherTimer _searchDebounceTimer = new() { Interval = TimeSpan.FromMilliseconds(80) };
     private bool _submittingOrModal;
     private bool _isClosing;
     private DateTime _openedUtc = DateTime.UtcNow;
@@ -496,7 +497,15 @@ public sealed class QuickAccessWindow : Window
             }
         };
 
-        _searchBox.TextChanged += (_, _) => RefreshCandidateList();
+        _searchDebounceTimer.Tick += (_, _) => FlushPendingSearch();
+        _searchBox.TextChanged += (_, _) =>
+        {
+            _searchDebounceTimer.Stop();
+            if (_controller.Entries.Count > 200)
+                _searchDebounceTimer.Start();
+            else
+                RefreshCandidateList();
+        };
         _candidatesList.SelectionChanged += (_, _) => UpdateActionButtonsState();
         _candidatesList.DoubleTapped += async (_, _) =>
         {
@@ -514,6 +523,7 @@ public sealed class QuickAccessWindow : Window
         Closed += (_, _) =>
         {
             _isClosing = true;
+            _searchDebounceTimer.Stop();
             _fillCts.Cancel();
             // Never dispose the token source under a fill that is still unwinding: it would turn a
             // normal cancellation into an ObjectDisposedException. The fill disposes it when it ends.
@@ -545,6 +555,14 @@ public sealed class QuickAccessWindow : Window
             _openedUtc = DateTime.UtcNow;
             FocusAppropriateInput();
         };
+    }
+
+    private void FlushPendingSearch()
+    {
+        if (!_searchDebounceTimer.IsEnabled) return;
+        _searchDebounceTimer.Stop();
+        if (!_isClosing)
+            RefreshCandidateList();
     }
 
     private RankedCandidate? SelectedCandidate => _candidatesList.SelectedItem as RankedCandidate;
@@ -845,6 +863,8 @@ public sealed class QuickAccessWindow : Window
 
         if (!_controller.IsUnlocked || _showingAdditionalUnlock) return;
 
+        FlushPendingSearch();
+
         if (e.Key == Key.Down && _ranked.Count > 0)
         {
             e.Handled = true;
@@ -1033,40 +1053,51 @@ public sealed class QuickAccessWindow : Window
 
     private async Task CopySelectedSecretAsync(bool copyPassword)
     {
+        if (_submittingOrModal || _isClosing) return;
+        FlushPendingSearch();
         var selected = SelectedCandidate;
         if (selected == null) return;
 
         var account = _controller.FindAccount(selected.Entry.AccountId);
         if (account?.IsUnlocked != true) return;
         var token = account.LifetimeToken;
-        var details = await _controller.LoadLoginDetailsAsync(selected.Entry.AccountId, selected.Entry.Id);
-        if (details == null) return;
 
-        string value = copyPassword ? details.Password : details.Username;
-        if (string.IsNullOrEmpty(value))
+        _submittingOrModal = true;
+        try
         {
+            var details = await _controller.LoadLoginDetailsAsync(selected.Entry.AccountId, selected.Entry.Id);
+            if (details == null || _isClosing || !IsVisible) return;
+
+            string value = copyPassword ? details.Password : details.Username;
+            if (string.IsNullOrEmpty(value))
+            {
+                _statusText.Text = copyPassword
+                    ? I18n.Get("quick_access.no_password_saved_on_item")
+                    : I18n.Get("quick_access.no_username_saved_on_item");
+                return;
+            }
+
+            if (Clipboard == null)
+            {
+                _statusText.Text = I18n.Get("quick_access.system_clipboard_is_unavailable");
+                return;
+            }
+
+            if (!await _controller.ClipboardGuard.CopyEphemeralAsync(
+                Clipboard,
+                value,
+                _controller.Preferences.ClipboardClearSeconds,
+                token) || _isClosing || !IsVisible)
+                return;
+
             _statusText.Text = copyPassword
-                ? I18n.Get("quick_access.no_password_saved_on_item")
-                : I18n.Get("quick_access.no_username_saved_on_item");
-            return;
+                ? I18n.Format("vault.password_copied_clipboard_clears_s", _controller.Preferences.ClipboardClearSeconds)
+                : I18n.Format("quick_access.username_copied_auto_clears_s", _controller.Preferences.ClipboardClearSeconds);
         }
-
-        if (Clipboard == null)
+        finally
         {
-            _statusText.Text = I18n.Get("quick_access.system_clipboard_is_unavailable");
-            return;
+            _submittingOrModal = false;
         }
-
-        if (!await _controller.ClipboardGuard.CopyEphemeralAsync(
-            Clipboard,
-            value,
-            _controller.Preferences.ClipboardClearSeconds,
-            token))
-            return;
-
-        _statusText.Text = copyPassword
-            ? I18n.Format("vault.password_copied_clipboard_clears_s", _controller.Preferences.ClipboardClearSeconds)
-            : I18n.Format("quick_access.username_copied_auto_clears_s", _controller.Preferences.ClipboardClearSeconds);
     }
 
     private async Task OpenBindRuleEditorAsync()

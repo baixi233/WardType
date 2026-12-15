@@ -1012,7 +1012,7 @@ public sealed class AppController : IDisposable
                     ? I18n.Format("accounts.quick_pin_unlock_synced", session.DisplayLabel, Entries.Count)
                     : I18n.Format("accounts.connected_and_unlocked_items_total", session.DisplayLabel, session.Entries.Count, Entries.Count))
                 : I18n.Format("vault.account_connected_and_unlocked_logins", Entries.Count));
-        });
+        }, reportBusy: true, waitForBackgroundSync: true);
 
         return ok;
     }
@@ -1065,7 +1065,7 @@ public sealed class AppController : IDisposable
             ReportStatus(session.Status == VaultStatus.SignedIn
                 ? I18n.Get("vault.signed_unlock_vault")
                 : I18n.Get("vault.sign_in_was_not_completed"));
-        });
+        }, reportBusy: true, waitForBackgroundSync: true);
     }
 
     public async Task<bool> UnlockWithMasterPasswordAsync(string masterPassword, string? accountId = null)
@@ -1099,7 +1099,7 @@ public sealed class AppController : IDisposable
                     ? I18n.Format("accounts.unlocked_quick_pin_session_updated_total_logins", session.DisplayLabel, Entries.Count)
                     : I18n.Format("accounts.unlocked_items_total", session.DisplayLabel, session.Entries.Count, Entries.Count))
                 : I18n.Format("vault.vault_unlocked_logins", Entries.Count));
-        });
+        }, reportBusy: true, waitForBackgroundSync: true);
         return ok;
     }
 
@@ -1519,7 +1519,7 @@ public sealed class AppController : IDisposable
             await session.Vault.SyncAsync(token);
             await ReloadAccountEntriesCoreAsync(session, token);
             ReportStatus(I18n.Format("accounts.sync_complete_items_total", session.DisplayLabel, session.Entries.Count, Entries.Count));
-        });
+        }, reportBusy: true, waitForBackgroundSync: true);
     }
 
     private async Task SyncVaultInternalAsync(bool silentStatus)
@@ -1536,7 +1536,7 @@ public sealed class AppController : IDisposable
         await Edition.RunAcrossAccountsAsync(unlocked, acc => RunForAccountAsync(acc, async token =>
         {
             using var background = silentStatus ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
-            acc.BackgroundSync = background;
+            if (silentStatus) acc.BackgroundSync = background;
             var syncToken = background?.Token ?? token;
             try
             {
@@ -1550,12 +1550,12 @@ public sealed class AppController : IDisposable
             }
             finally
             {
-                acc.BackgroundSync = null;
+                if (silentStatus) acc.BackgroundSync = null;
             }
         }, silentStatus: true, onError: _ =>
         {
             lock (failedLabels) failedLabels.Add(acc.DisplayLabel);
-        }, countsAsActivity: !silentStatus));
+        }, countsAsActivity: !silentStatus, reportBusy: !silentStatus, waitForBackgroundSync: !silentStatus));
 
         _syncWatch.Restart();
         if (failedLabels.Count == 0)
@@ -1665,7 +1665,7 @@ public sealed class AppController : IDisposable
             saved.AccountId = session.Id;
             ApplySavedEntry(session, saved);
             ReportStatus(I18n.Get("accounts.item_saved_to_vault"));
-        }, reportBusy: true);
+        }, reportBusy: true, waitForBackgroundSync: true);
         return lifetime.IsCancellationRequested ? null : saved;
     }
 
@@ -1708,14 +1708,15 @@ public sealed class AppController : IDisposable
             updated.AccountId = session.Id;
             ApplySavedEntry(session, updated);
             ReportStatus(I18n.Get("vault.desktop_auto_type_rules_updated_synced"));
-        }, reportBusy: true);
+        }, reportBusy: true, waitForBackgroundSync: true);
         return updated;
     }
 
-    public async Task TrashEntryAsync(LoginSummary entry)
+    public async Task<bool> TrashEntryAsync(LoginSummary entry)
     {
         var session = ResolveAccountOrPrimary(entry.AccountId);
-        if (session == null) return;
+        if (session == null) return false;
+        bool trashed = false;
         await RunForAccountAsync(session, async token =>
         {
             await session.Vault.TrashAsync(entry.Id, token);
@@ -1726,7 +1727,9 @@ public sealed class AppController : IDisposable
             RebuildAggregatedSnapshots(bumpVersion: true);
             VaultDataReloaded?.Invoke();
             ReportStatus(I18n.Format("vault.moved_to_trash", entry.Name));
-        });
+            trashed = true;
+        }, reportBusy: true, waitForBackgroundSync: true);
+        return trashed;
     }
 
     public async Task ActivateCoreAsync(string exePath, Version? expectedVersion)
@@ -1738,40 +1741,64 @@ public sealed class AppController : IDisposable
         var actualVersion = await CoreManager.ValidateExecutableVersionAsync(exePath, expectedVersion,
             PrimaryAccount?.LifetimeToken ?? CancellationToken.None);
 
-        string? previousCli = Preferences.Cli;
-        Preferences.Cli = exePath;
+        if (_disposed) return;
+
+        var acquiredLocks = new List<AccountSession>();
+        Interlocked.Increment(ref _globalBusyCount);
+        RaiseStateChanged();
         try
         {
-            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
-        }
-        catch
-        {
-            Preferences.Cli = previousCli;
-            throw;
-        }
+            foreach (var acc in _accounts.ToArray())
+            {
+                CancelBackgroundSyncSafely(acc);
+                if (!await acc.OperationLock.WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None))
+                    throw new CoreException(I18n.Get("accounts.vault_busy_another_operation_retry_auto_type_shortly"));
+                acquiredLocks.Add(acc);
+            }
 
-        bool wasUnlocked = IsUnlocked;
-        SetActiveCore(exePath, actualVersion);
-        if (wasUnlocked)
-        {
-            _ = ClipboardGuard.ScrubImmediatelyAsync();
-            QuickUnlock.WipeMemoryCache();
+            string? previousCli = Preferences.Cli;
+            Preferences.Cli = exePath;
+            try
+            {
+                Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
+            }
+            catch
+            {
+                Preferences.Cli = previousCli;
+                throw;
+            }
+
+            bool wasUnlocked = IsUnlocked;
+            SetActiveCore(exePath, actualVersion);
+            if (wasUnlocked)
+            {
+                _ = ClipboardGuard.ScrubImmediatelyAsync();
+                QuickUnlock.WipeMemoryCache();
+                RebuildAggregatedSnapshots(bumpVersion: true);
+                foreach (var acc in _accounts) AccountLocked?.Invoke(acc.Id);
+                VaultLocked?.Invoke();
+                RaiseStateChanged();
+            }
+
+            foreach (var acc in _accounts)
+            {
+                try { acc.Status = await acc.Vault.StatusAsync(acc.LifetimeToken); }
+                catch { acc.Status = VaultStatus.Unknown; }
+            }
+
             RebuildAggregatedSnapshots(bumpVersion: true);
-            foreach (var acc in _accounts) AccountLocked?.Invoke(acc.Id);
-            VaultLocked?.Invoke();
-            RaiseStateChanged();
+            ReportStatus(I18n.Format("vault.activated_bitwarden_cli_v", actualVersion));
+            VaultDataReloaded?.Invoke();
         }
-
-        foreach (var acc in _accounts)
+        finally
         {
-            try { acc.Status = await acc.Vault.StatusAsync(acc.LifetimeToken); }
-            catch { acc.Status = VaultStatus.Unknown; }
+            foreach (var acc in acquiredLocks)
+            {
+                try { acc.OperationLock.Release(); } catch (ObjectDisposedException) { }
+            }
+            Interlocked.Decrement(ref _globalBusyCount);
+            if (!_disposed) RaiseStateChanged();
         }
-
-        RebuildAggregatedSnapshots(bumpVersion: true);
-        ReportStatus(I18n.Format("vault.activated_bitwarden_cli_v", actualVersion));
-        VaultDataReloaded?.Invoke();
-        RaiseStateChanged();
     }
 
     private void SetActiveCore(string exePath, Version version)
@@ -1889,6 +1916,14 @@ public sealed class AppController : IDisposable
         return result;
     }
 
+    private static void CancelBackgroundSyncSafely(AccountSession session)
+    {
+        var background = session.BackgroundSync;
+        if (background == null) return;
+        try { background.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
     private async Task RunForAccountAsync(
         AccountSession session,
         Func<CancellationToken, Task> action,
@@ -1902,6 +1937,8 @@ public sealed class AppController : IDisposable
         if (_disposed || cancellationToken.IsCancellationRequested) return;
         try
         {
+            if (waitForBackgroundSync)
+                CancelBackgroundSyncSafely(session);
             var wait = waitForBackgroundSync ? TimeSpan.FromSeconds(2) : TimeSpan.Zero;
             if (!await session.OperationLock.WaitAsync(wait, cancellationToken))
             {
@@ -2072,8 +2109,11 @@ public sealed class AppController : IDisposable
         string folderName = string.Empty;
         if (!string.IsNullOrEmpty(saved.FolderId))
         {
-            folderName = session.Folders.FirstOrDefault(
-                f => string.Equals(f.Id, saved.FolderId, StringComparison.Ordinal))?.Name ?? string.Empty;
+            lock (_snapshotLock)
+            {
+                folderName = session.Folders.FirstOrDefault(
+                    f => string.Equals(f.Id, saved.FolderId, StringComparison.Ordinal))?.Name ?? string.Empty;
+            }
         }
 
         var summary = new LoginSummary

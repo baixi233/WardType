@@ -403,13 +403,17 @@ public sealed class UiHeadlessRenderTests
                 var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 generator.Closed += (_, _) => closed.TrySetResult();
 
+                var fakeNow = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+                generator.SetClockForTest(() => fakeNow);
+
                 // An immediate open-time bounce inside the 180 ms settle window must leave it visible.
+                fakeNow = fakeNow.AddMilliseconds(50);
                 generator.HandleDeactivated();
                 Assert.True(generator.IsVisible);
 
                 // Past the 180 ms open-settle window, deactivating must hide the generator
                 // synchronously (no child-window re-ordering flicker) and then close it.
-                await Task.Delay(220);
+                fakeNow = fakeNow.AddMilliseconds(200);
                 generator.HandleDeactivated();
                 Assert.False(generator.IsVisible);
 
@@ -1256,6 +1260,118 @@ public sealed class UiHeadlessRenderTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task MainWindow_Hiding_Clears_Revealed_Secrets_And_LanguageChange_Updates_Tagline()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-hide-lang-");
+        string previousCode = I18n.ConfiguredCode;
+        MainWindow? mainWin = null;
+        try
+        {
+            I18n.Configure(I18n.EnUsCode, forceNotify: true);
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                new InMemoryVault(englishSample: true),
+                new Preferences { Language = I18n.EnUsCode },
+                customDataDirectory: dataDirectory.FullName);
+            await controller.UnlockWithMasterPasswordAsync("demo");
+
+            mainWin = new MainWindow(controller);
+            mainWin.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            // Select the first entry and wait for its inspector to render
+            var listBox = mainWin.GetVisualDescendants().OfType<ListBox>().First();
+            listBox.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(50);
+            Dispatcher.UIThread.RunJobs();
+
+            // Reveal the item password via the UI toggle button
+            var showBtn = mainWin.GetVisualDescendants().OfType<Button>().First(b =>
+                b.GetVisualDescendants().OfType<TextBlock>().Any(tb => tb.Text == I18n.Get("vault.show")));
+            showBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(mainWin.IsInspectorPasswordVisibleForTest);
+
+            // Simulating user closing to tray hides and clears revealed password
+            mainWin.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(mainWin.IsVisible);
+            Assert.False(mainWin.IsInspectorPasswordVisibleForTest);
+
+            mainWin.ShowFromTray();
+            Dispatcher.UIThread.RunJobs();
+
+            // Switching language updates even the rail tagline text dynamically
+            string oldTagline = I18n.Get("navigation.brand_tagline");
+            I18n.Configure(I18n.ZhCnCode, forceNotify: true);
+            Dispatcher.UIThread.RunJobs();
+            string newTagline = I18n.Get("navigation.brand_tagline");
+            Assert.NotEqual(oldTagline, newTagline);
+            Assert.Contains(mainWin.GetVisualDescendants().OfType<TextBlock>(), tb => tb.Text == newTagline);
+        }
+        finally
+        {
+            mainWin?.RequestRealExit();
+            I18n.Configure(previousCode, forceNotify: true);
+            try { dataDirectory.Delete(recursive: true); } catch { }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task QuickAccessWindow_Closes_Safely_While_CopySelectedSecret_Is_Awaiting_Load()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-qa-copy-");
+        try
+        {
+            var startedLoad = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseLoad = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var vault = new InMemoryVault(englishSample: true)
+            {
+                BeforeGetLogin = async () =>
+                {
+                    startedLoad.TrySetResult();
+                    await releaseLoad.Task;
+                }
+            };
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                vault,
+                new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            await controller.UnlockWithMasterPasswordAsync("demo");
+
+            var qa = new QuickAccessWindow(controller, new CapturedWindowTarget
+            {
+                Context = new WindowContext { Platform = DesktopPlatform.Windows, ExecutableName = "Slack.exe" }
+            });
+            qa.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            // Trigger QuickCopyPassword hotkey inside QuickAccessWindow while vault detail lookup pauses
+            qa.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.C,
+                KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift
+            });
+            await startedLoad.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Close the window mid-await and then release LoadLoginDetailsAsync
+            qa.Close();
+            releaseLoad.SetResult();
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(50);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(qa.IsVisible);
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch { }
+        }
+    }
+
     private static void SaveAboutPreview(MainWindow window, string path)
     {
         Dispatcher.UIThread.RunJobs();
@@ -1327,6 +1443,7 @@ public sealed class UiHeadlessRenderTests
     {
         private bool _unlocked;
         private readonly List<LoginDetails> _items = new();
+        public Func<Task>? BeforeGetLogin { get; set; }
 
         public InMemoryVault(bool englishSample = false)
         {
@@ -1411,8 +1528,12 @@ public sealed class UiHeadlessRenderTests
                 WebsiteUris = x.WebsiteUris,
                 DesktopRules = x.DesktopRules
             }).ToList());
-        public Task<LoginDetails> GetLoginAsync(string id, CancellationToken token) =>
-            Task.FromResult(_items.First(x => x.Id == id));
+        public async Task<LoginDetails> GetLoginAsync(string id, CancellationToken token)
+        {
+            if (BeforeGetLogin != null)
+                await BeforeGetLogin();
+            return _items.First(x => x.Id == id);
+        }
         public Task<string> GetTotpAsync(string id, CancellationToken token) => Task.FromResult("123456");
         public Task<LoginDetails> SaveAsync(string? id, LoginDetails details, string? expectedRevisionDate, CancellationToken token) =>
             Task.FromResult(details);

@@ -303,19 +303,11 @@ public sealed partial class MainWindow
                 return;
             }
             var dlg = new SetPinDialog(_controller.UnlockedAccountCount);
-            _activeSensitiveDialog = dlg;
-            try
+            bool ok = await ShowTrackedDialogAsync<bool>(dlg);
+            if (ok && !string.IsNullOrEmpty(dlg.ConfiguredPin))
             {
-                bool ok = await dlg.ShowDialog<bool>(this);
-                if (ok && !string.IsNullOrEmpty(dlg.ConfiguredPin))
-                {
-                    _controller.EnrollQuickPin(dlg.ConfiguredPin!);
-                    RefreshSettingsControls();
-                }
-            }
-            finally
-            {
-                _activeSensitiveDialog = null;
+                _controller.EnrollQuickPin(dlg.ConfiguredPin!);
+                RefreshSettingsControls();
             }
         };
 
@@ -1153,28 +1145,6 @@ public sealed partial class MainWindow
 
     private async Task ConfirmLogoutAsync(AccountProfile profile)
     {
-        var cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
-        var confirmBtn = UiControls.ActionButton(I18n.Get("settings.sign_out"), danger: true);
-
-        var footer = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Spacing = 8,
-            Children = { cancelBtn, confirmBtn }
-        };
-
-        var dlg = new Window
-        {
-            Title = I18n.Get("settings.confirm_sign_out"),
-            Icon = UiPalette.CreateBrandWindowIcon(),
-            Width = 460,
-            SizeToContent = SizeToContent.Height,
-            CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = UiPalette.CanvasBg
-        };
-
         bool multipleProfiles = _controller.AccountProfiles.Count > 1;
         string desc = multipleProfiles
             ? I18n.Format(
@@ -1182,39 +1152,19 @@ public sealed partial class MainWindow
                 profile.GetDisplayLabel())
             : I18n.Get("settings.signing_out_logs_out_bitwarden_session_clears_local");
 
-        var body = UiControls.Card(new TextBlock
-        {
-            Text = desc,
-            FontSize = 13,
-            Foreground = UiPalette.InkSecondary,
-            TextWrapping = TextWrapping.Wrap
-        });
-
-        dlg.Content = UiControls.WrapImmersiveDialogChrome(
-            dlg,
-            multipleProfiles
+        bool confirmed = await ConfirmActionAsync(
+            windowTitle: I18n.Get("settings.confirm_sign_out"),
+            heading: multipleProfiles
                 ? I18n.Format("accounts.sign_out_of", profile.GetDisplayLabel())
                 : I18n.Get("settings.sign_out_of_bitwarden"),
-            subtitle: null,
-            body: body,
-            footer: footer,
-            onClose: () => dlg.Close(false));
-
-        cancelBtn.Click += (_, _) => dlg.Close(false);
-        confirmBtn.Click += (_, _) => dlg.Close(true);
-        dlg.KeyDown += (_, e) => { if (e.Key == Key.Escape) { dlg.Close(false); e.Handled = true; } };
-
-        bool confirmed;
-        _activeSensitiveDialog = dlg;
-        try
-        {
-            confirmed = await dlg.ShowDialog<bool>(this);
-        }
-        finally
-        {
-            if (ReferenceEquals(_activeSensitiveDialog, dlg))
-                _activeSensitiveDialog = null;
-        }
+            body: UiControls.Card(new TextBlock
+            {
+                Text = desc,
+                FontSize = 13,
+                Foreground = UiPalette.InkSecondary,
+                TextWrapping = TextWrapping.Wrap
+            }),
+            confirmText: I18n.Get("settings.sign_out"));
 
         if (confirmed)
         {
@@ -1225,62 +1175,20 @@ public sealed partial class MainWindow
 
     private async Task ConfirmRemoveAccountAsync(AccountProfile profile)
     {
-        var cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
-        var confirmBtn = UiControls.ActionButton(I18n.Get("accounts.confirm_remove_vault"), danger: true);
-
-        var footer = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Spacing = 8,
-            Children = { cancelBtn, confirmBtn }
-        };
-
-        var dlg = new Window
-        {
-            Title = I18n.Get("accounts.remove_vault"),
-            Icon = UiPalette.CreateBrandWindowIcon(),
-            Width = 460,
-            SizeToContent = SizeToContent.Height,
-            CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = UiPalette.CanvasBg
-        };
-
-        var body = UiControls.Card(new TextBlock
-        {
-            Text = I18n.Format(
-                "accounts.remove_vault_signs_out_account_deletes_its_isolated",
-                profile.GetDisplayLabel(),
-                profile.Server),
-            FontSize = 13,
-            Foreground = UiPalette.InkSecondary,
-            TextWrapping = TextWrapping.Wrap
-        });
-
-        dlg.Content = UiControls.WrapImmersiveDialogChrome(
-            dlg,
-            I18n.Format("accounts.remove", profile.GetDisplayLabel()),
-            subtitle: null,
-            body: body,
-            footer: footer,
-            onClose: () => dlg.Close(false));
-
-        cancelBtn.Click += (_, _) => dlg.Close(false);
-        confirmBtn.Click += (_, _) => dlg.Close(true);
-        dlg.KeyDown += (_, e) => { if (e.Key == Key.Escape) { dlg.Close(false); e.Handled = true; } };
-
-        bool confirmed;
-        _activeSensitiveDialog = dlg;
-        try
-        {
-            confirmed = await dlg.ShowDialog<bool>(this);
-        }
-        finally
-        {
-            if (ReferenceEquals(_activeSensitiveDialog, dlg))
-                _activeSensitiveDialog = null;
-        }
+        bool confirmed = await ConfirmActionAsync(
+            windowTitle: I18n.Get("accounts.remove_vault"),
+            heading: I18n.Format("accounts.remove", profile.GetDisplayLabel()),
+            body: UiControls.Card(new TextBlock
+            {
+                Text = I18n.Format(
+                    "accounts.remove_vault_signs_out_account_deletes_its_isolated",
+                    profile.GetDisplayLabel(),
+                    profile.Server),
+                FontSize = 13,
+                Foreground = UiPalette.InkSecondary,
+                TextWrapping = TextWrapping.Wrap
+            }),
+            confirmText: I18n.Get("accounts.confirm_remove_vault"));
 
         if (confirmed)
         {
@@ -1298,67 +1206,26 @@ public sealed partial class MainWindow
             FontSize = 12.5
         };
 
-        var cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
-        var confirmBtn = UiControls.ActionButton(I18n.Get("settings.reset_app"), danger: true);
-
-        var footer = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Spacing = 8,
-            Children = { cancelBtn, confirmBtn }
-        };
-
-        var dlg = new Window
-        {
-            Title = I18n.Get("settings.confirm_app_reset"),
-            Icon = UiPalette.CreateBrandWindowIcon(),
-            Width = 480,
-            SizeToContent = SizeToContent.Height,
-            CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = UiPalette.CanvasBg
-        };
-
-        var body = UiControls.Card(new StackPanel
-        {
-            Spacing = 12,
-            Children =
+        bool confirmed = await ConfirmActionAsync(
+            windowTitle: I18n.Get("settings.confirm_app_reset"),
+            heading: I18n.Get("settings.reset_wardtype_to_defaults"),
+            body: UiControls.Card(new StackPanel
             {
-                new TextBlock
+                Spacing = 12,
+                Children =
                 {
-                    Text = I18n.Get("settings.resetting_app_signs_out_bitwarden_account_wipes_local"),
-                    FontSize = 13,
-                    Foreground = UiPalette.InkSecondary,
-                    TextWrapping = TextWrapping.Wrap
-                },
-                deleteCoreCheck
-            }
-        });
-
-        dlg.Content = UiControls.WrapImmersiveDialogChrome(
-            dlg,
-            I18n.Get("settings.reset_wardtype_to_defaults"),
-            subtitle: null,
-            body: body,
-            footer: footer,
-            onClose: () => dlg.Close(false));
-
-        cancelBtn.Click += (_, _) => dlg.Close(false);
-        confirmBtn.Click += (_, _) => dlg.Close(true);
-        dlg.KeyDown += (_, e) => { if (e.Key == Key.Escape) { dlg.Close(false); e.Handled = true; } };
-
-        bool confirmed;
-        _activeSensitiveDialog = dlg;
-        try
-        {
-            confirmed = await dlg.ShowDialog<bool>(this);
-        }
-        finally
-        {
-            if (ReferenceEquals(_activeSensitiveDialog, dlg))
-                _activeSensitiveDialog = null;
-        }
+                    new TextBlock
+                    {
+                        Text = I18n.Get("settings.resetting_app_signs_out_bitwarden_account_wipes_local"),
+                        FontSize = 13,
+                        Foreground = UiPalette.InkSecondary,
+                        TextWrapping = TextWrapping.Wrap
+                    },
+                    deleteCoreCheck
+                }
+            }),
+            confirmText: I18n.Get("settings.reset_app"),
+            width: 480);
 
         if (confirmed)
         {

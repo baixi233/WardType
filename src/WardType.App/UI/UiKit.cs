@@ -27,8 +27,6 @@ public static class UiPalette
 {
     public static bool IsDarkMode { get; private set; }
 
-    public static event Action<bool>? ThemeChanged;
-
     // Sidebar (Theme-adaptive Semi Design navigation rail: airy cool-light in Light mode, obsidian in Dark mode)
     public static readonly SolidColorBrush RailBg = new(Color.Parse("#F3F5F8"));
     public static readonly SolidColorBrush RailCardBg = new(Color.Parse("#FFFFFF"));
@@ -205,8 +203,6 @@ public static class UiPalette
             DangerBg.Color = Resolve("SemiColorDangerLight", "#FEF2ED");
             DangerBorder.Color = Resolve("SemiRed2", "#FDB7A5");
         }
-
-        ThemeChanged?.Invoke(dark);
     }
 
     private static readonly IBrush[] AvatarPalette =

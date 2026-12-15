@@ -179,8 +179,15 @@ internal sealed partial class ProEdition
         {
             if (machineCode == null || TopLevel.GetTopLevel(copy)?.Clipboard is not { } clipboard)
                 return;
-            await clipboard.SetTextAsync(machineCode);
-            message.Text = I18n.Get("pro.copied_to_clipboard");
+            try
+            {
+                await clipboard.SetTextAsync(machineCode);
+                message.Text = I18n.Get("pro.copied_to_clipboard");
+            }
+            catch (Exception ex)
+            {
+                message.Text = ex.Message;
+            }
             message.IsVisible = true;
         };
         row.Children.Add(copy);
@@ -204,8 +211,15 @@ internal sealed partial class ProEdition
             ToolTip.SetTip(open, requestUrl.AbsoluteUri);
             open.Click += async (_, _) =>
             {
-                if (TopLevel.GetTopLevel(open) is { } topLevel && await topLevel.Launcher.LaunchUriAsync(requestUrl))
-                    return;
+                try
+                {
+                    if (TopLevel.GetTopLevel(open) is { } topLevel && await topLevel.Launcher.LaunchUriAsync(requestUrl))
+                        return;
+                }
+                catch
+                {
+                    // Fall through to manual URL hint below.
+                }
 
                 message.Text = I18n.Format("pro.could_not_open_browser_visit_manually", requestUrl.AbsoluteUri);
                 message.IsVisible = true;

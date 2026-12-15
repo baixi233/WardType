@@ -29,6 +29,7 @@ namespace WardType.App.Views;
 public sealed partial class MainWindow
 {
     private Border BuildLeftRail(
+        out TextBlock brandTagline,
         out Border stateDot,
         out TextBlock vaultTitle,
         out TextBlock vaultSub,
@@ -80,7 +81,7 @@ public sealed partial class MainWindow
                         Children =
                         {
                             new TextBlock { Text = "WardType", FontSize = 16.5, FontWeight = FontWeight.Bold, Foreground = UiPalette.RailTextPrimary },
-                            new TextBlock { Text = I18n.Get("navigation.brand_tagline"), FontSize = 11, Foreground = UiPalette.RailTextMuted }
+                            (brandTagline = new TextBlock { Text = I18n.Get("navigation.brand_tagline"), FontSize = 11, Foreground = UiPalette.RailTextMuted })
                         }
                     }
                 }
@@ -357,8 +358,14 @@ public sealed partial class MainWindow
         if (!show)
         {
             _selectedAccountFilter = null;
+            _accountFilterSignature = null;
             return;
         }
+
+        string sig = $"{I18n.ActiveCode}|" + string.Join("|", _controller.UnlockedAccounts.Select(a => $"{a.Id}:{a.DisplayLabel}"));
+        if (string.Equals(_accountFilterSignature, sig, StringComparison.Ordinal))
+            return;
+        _accountFilterSignature = sig;
 
         _suppressAccountFilterEvent = true;
         try
@@ -393,6 +400,19 @@ public sealed partial class MainWindow
 
     private void RefreshFolderFilterItems()
     {
+        var sourceFolders = _selectedAccountFilter != null
+            ? _controller.GetFoldersForAccount(_selectedAccountFilter)
+            : _controller.Folders;
+        bool prefixAccount = _selectedAccountFilter == null && _controller.UnlockedAccountCount > 1;
+        var ordered = sourceFolders.OrderBy(x => x.AccountLabel, StringComparer.CurrentCultureIgnoreCase)
+                                   .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
+                                   .ToList();
+        string sig = $"{I18n.ActiveCode}|{_selectedAccountFilter}|{prefixAccount}|" +
+                     string.Join("|", ordered.Select(f => $"{f.AccountId}:{f.Id}:{f.AccountLabel}:{f.Name}"));
+        if (string.Equals(_folderFilterSignature, sig, StringComparison.Ordinal))
+            return;
+        _folderFilterSignature = sig;
+
         _suppressFolderFilterEvent = true;
         try
         {
@@ -401,12 +421,7 @@ public sealed partial class MainWindow
                 new(null, I18n.Get("vault.all_folders")),
                 new(string.Empty, I18n.Get("vault.no_folder"))
             };
-            var sourceFolders = _selectedAccountFilter != null
-                ? _controller.GetFoldersForAccount(_selectedAccountFilter)
-                : _controller.Folders;
-            bool prefixAccount = _selectedAccountFilter == null && _controller.UnlockedAccountCount > 1;
-            foreach (var f in sourceFolders.OrderBy(x => x.AccountLabel, StringComparer.CurrentCultureIgnoreCase)
-                                           .ThenBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
+            foreach (var f in ordered)
             {
                 string key = $"{f.AccountId}:{f.Id}";
                 string label = prefixAccount && !string.IsNullOrEmpty(f.AccountLabel)
@@ -436,10 +451,25 @@ public sealed partial class MainWindow
 
     private void RefreshRailAccountsList()
     {
-        _railAccountsList.Children.Clear();
         bool show = _controller.AccountProfiles.Count > 1 && !_controller.IsInitializing;
         _railAccountsList.IsVisible = show;
-        if (!show) return;
+        if (!show)
+        {
+            _railAccountsList.Children.Clear();
+            _railAccountsSignature = null;
+            return;
+        }
+
+        string sig = $"{I18n.ActiveCode}|{_controller.IsProActive}|" + string.Join("|", _controller.AccountProfiles.Select(p =>
+        {
+            var s = _controller.FindAccount(p.Id);
+            return $"{p.Id}:{p.GetDisplayLabel()}:{(s == null ? -1 : (int)s.Status)}:{s?.IsUnlocked == true}:{s?.IsBusy == true}";
+        }));
+        if (string.Equals(_railAccountsSignature, sig, StringComparison.Ordinal))
+            return;
+        _railAccountsSignature = sig;
+
+        _railAccountsList.Children.Clear();
 
         foreach (var profile in _controller.AccountProfiles)
         {

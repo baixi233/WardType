@@ -138,6 +138,11 @@ public sealed partial class MainWindow
 
     private void PopulateCoreManagerPage(ScrollViewer viewer)
     {
+        bool transferInProgress = _coreTransferCts != null;
+        bool prevIndeterminate = _coreProgressBar?.IsIndeterminate == true;
+        double prevProgressValue = _coreProgressBar?.Value ?? 0;
+        CoreRelease? prevSelectedRelease = _remoteReleasesCombo?.SelectedItem as CoreRelease;
+
         _coreActiveLabel = new TextBlock { FontSize = 15, FontWeight = FontWeight.Bold, Foreground = UiPalette.InkPrimary };
         _corePathLabel = new TextBlock { FontSize = 12, Foreground = UiPalette.InkMuted, TextTrimming = TextTrimming.CharacterEllipsis };
         _coreSelectionError = new TextBlock { Foreground = UiPalette.DangerText, TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -224,9 +229,17 @@ public sealed partial class MainWindow
             I18n.Get("cli.find_available_versions"),
             UiIcons.Download, primary: true);
         _installReleaseBtn = UiControls.ActionButton(I18n.Get("cli.download_and_activate"), UiIcons.Bolt, primary: true);
-        _coreProgressBar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 8, IsVisible = false };
+        _coreProgressBar = new ProgressBar
+        {
+            Minimum = 0,
+            Maximum = 100,
+            Height = 8,
+            IsIndeterminate = transferInProgress && prevIndeterminate,
+            Value = transferInProgress ? prevProgressValue : 0,
+            IsVisible = transferInProgress
+        };
         _cancelCoreTransferBtn = UiControls.ActionButton(I18n.Get("cli.cancel"), danger: true, padding: new Thickness(12, 5));
-        _cancelCoreTransferBtn.IsVisible = false;
+        _cancelCoreTransferBtn.IsVisible = transferInProgress;
         _cancelCoreTransferBtn.Click += (_, _) => _coreTransferCts?.Cancel();
 
         _fetchReleasesBtn.Click += async (_, _) => await FetchRemoteReleasesAsync();
@@ -243,6 +256,15 @@ public sealed partial class MainWindow
             IsVisible = false,
             Children = { UiControls.SectionLabel(I18n.Get("cli.available_official_oss_releases")), releaseRow }
         };
+        if (_cachedRemoteReleases is { Count: > 0 } cachedReleases)
+        {
+            _remoteReleasesCombo.ItemsSource = cachedReleases;
+            int idx = prevSelectedRelease != null
+                ? cachedReleases.ToList().FindIndex(r => r.Version == prevSelectedRelease.Version)
+                : 0;
+            _remoteReleasesCombo.SelectedIndex = idx >= 0 ? idx : 0;
+            _coreReleasePicker.IsVisible = true;
+        }
         _remoteReleasesCombo.SelectionChanged += (_, _) => RefreshCoreDownloadControls();
 
         _fetchReleasesBtn.Margin = new Thickness(0, 0, 8, 4);
@@ -350,7 +372,7 @@ public sealed partial class MainWindow
             try
             {
                 var visibleReleases = new ObservableCollection<CoreRelease>();
-                var list = await CoreManager.GetReleasesAsync(mirror, msg => _footerStatusText.Text = msg, cts.Token,
+                var list = await CoreManager.GetReleasesAsync(mirror, msg => SetFooterStatusDirect(msg), cts.Token,
                     pageCallback: page =>
                     {
                         foreach (var release in page)
@@ -365,10 +387,12 @@ public sealed partial class MainWindow
                             _remoteReleasesCombo.ItemsSource = visibleReleases;
                             _remoteReleasesCombo.SelectedIndex = 0;
                         }
-                        _footerStatusText.Text = I18n.Format(
+                        _cachedRemoteReleases = visibleReleases;
+                        SetFooterStatusDirect(I18n.Format(
                             "cli.found_oss_releases",
-                            visibleReleases.Count, CoreManager.ReleaseListLimit);
+                            visibleReleases.Count, CoreManager.ReleaseListLimit));
                     });
+                _cachedRemoteReleases = list;
                 _controller.ReportStatus(list.Count == CoreManager.ReleaseListLimit
                     ? I18n.Format("cli.loaded_oss_releases", list.Count)
                     : I18n.Format("cli.reached_end_release_list_found_eligible_oss_releases", list.Count));
@@ -401,9 +425,9 @@ public sealed partial class MainWindow
             var progress = new Progress<int>(pct =>
             {
                 _coreProgressBar.Value = pct;
-                _footerStatusText.Text = pct >= 100
+                SetFooterStatusDirect(pct >= 100
                     ? I18n.Get("cli.download_complete_verifying_sha_256_publisher_signature")
-                    : I18n.Format("cli.downloading_bitwarden_cli_v", release.Version, pct);
+                    : I18n.Format("cli.downloading_bitwarden_cli_v", release.Version, pct));
             });
 
             try

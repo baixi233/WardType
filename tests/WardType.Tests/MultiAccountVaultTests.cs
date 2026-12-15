@@ -195,7 +195,7 @@ public sealed class MultiAccountVaultTests
                 customPreferences: prefs, customVaultFactory: (profile, _) =>
                 {
                     credentialTempPath = Path.Combine(Preferences.GetAccountDirectory(profile.Id, directory.FullName),
-                        "credentials.bin.tmp");
+                        "credentials.bin");
                     return vault;
                 }, customDataDirectory: directory.FullName);
             var dialog = new AccountLoginDialog(controller, createNewAccount: true);
@@ -273,19 +273,33 @@ public sealed class MultiAccountVaultTests
             using var controller = new AppController(CreateTestPlatform(), customPreferences: prefs,
                 customVaultFactory: (_, _) => new InMemoryTestVault("synthetic", "SESSION_TEST", new()),
                 customDataDirectory: directory.FullName);
-            string temporarySettingsPath = Path.Combine(directory.FullName, "settings.json.tmp");
-            Directory.CreateDirectory(temporarySettingsPath);
+            string settingsPath = Path.Combine(directory.FullName, "settings.json");
+            Directory.CreateDirectory(settingsPath);
 
             var error = Assert.Throws<VaultException>(() => controller.AddAccountProfile("Test", "https://example.invalid"));
             Assert.StartsWith("Could not save the account settings.", error.Message);
             Assert.Empty(controller.AccountProfiles);
             Assert.Empty(controller.Accounts);
 
-            Directory.Delete(temporarySettingsPath);
+            Directory.Delete(settingsPath);
             var account = controller.AddAccountProfile("Test", "https://example.invalid", "Blue");
-            Directory.CreateDirectory(temporarySettingsPath);
+            var originalDirMode = !OperatingSystem.IsWindows() ? File.GetUnixFileMode(directory.FullName) : default;
+            if (OperatingSystem.IsWindows())
+                File.SetAttributes(settingsPath, FileAttributes.ReadOnly);
+            else
+                File.SetUnixFileMode(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 
-            Assert.Throws<VaultException>(() => controller.UpdateAccountProfile(account.Id, "Other", "Green", "https://other.invalid"));
+            try
+            {
+                Assert.Throws<VaultException>(() => controller.UpdateAccountProfile(account.Id, "Other", "Green", "https://other.invalid"));
+            }
+            finally
+            {
+                if (OperatingSystem.IsWindows())
+                    File.SetAttributes(settingsPath, FileAttributes.Normal);
+                else
+                    File.SetUnixFileMode(directory.FullName, originalDirMode);
+            }
             Assert.Equal("Test", account.Profile.Label);
             Assert.Equal("Blue", account.Profile.BadgeColor);
             Assert.Equal("https://example.invalid", account.Profile.Server);
@@ -894,6 +908,62 @@ public sealed class MultiAccountVaultTests
         finally { directory.Delete(recursive: true); }
     }
 
+    [Fact]
+    public async Task TrashEntryAsync_ReturnsFalse_WhenVaultFails_And_ForegroundWritePreemptsBackgroundSync()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-trash-bg-");
+        try
+        {
+            var entry = new LoginSummary { Id = "item-1", Name = "GitHub", Username = "alice" };
+            var vault = new InMemoryTestVault("pw", "SESSION", new List<LoginSummary> { entry })
+            {
+                ThrowOnTrash = true
+            };
+
+            var prefs = new Preferences();
+            prefs.Accounts.Add(new AccountProfile { Id = AccountProfile.DefaultAccountId, Label = "alice@example.com" });
+
+            using var controller = new AppController(
+                CreateTestPlatform(),
+                vault,
+                prefs,
+                customVaultFactory: (_, _) => vault,
+                edition: new ParallelTestEdition(),
+                customDataDirectory: directory.FullName);
+
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("pw"));
+            Assert.False(await controller.TrashEntryAsync(entry));
+            Assert.Single(controller.Entries);
+
+            // Now verify foreground mutation cancels a stuck background sync instead of deadlocking
+            var syncStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var syncCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            vault.BeforeSync = async token =>
+            {
+                syncStarted.TrySetResult();
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, token);
+                }
+                catch (OperationCanceledException)
+                {
+                    syncCanceled.TrySetResult();
+                    throw;
+                }
+            };
+
+            var bgTask = controller.TrySilentBackgroundSyncAsync();
+            await syncStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            vault.ThrowOnTrash = false;
+            Assert.True(await controller.TrashEntryAsync(entry));
+            await syncCanceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await bgTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Empty(controller.Entries);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     private static PlatformServices CreateTestPlatform(
         DummyAutoTypeInjector? injector = null,
         DummyWindowPlatform? windowPlatform = null,
@@ -923,6 +993,7 @@ public sealed class MultiAccountVaultTests
         private string? _activeSession;
 
         public bool ThrowOnSync { get; set; }
+        public bool ThrowOnTrash { get; set; }
         public bool SignedIn { get; set; } = true;
         public Func<CancellationToken, Task>? BeforeUnlock { get; init; }
         public Func<CancellationToken, Task>? BeforeSync { get; set; }
@@ -1006,6 +1077,7 @@ public sealed class MultiAccountVaultTests
 
         public Task TrashAsync(string id, CancellationToken token)
         {
+            if (ThrowOnTrash) throw new InvalidOperationException("Simulated trash failure.");
             _items.RemoveAll(i => i.Id == id);
             return Task.CompletedTask;
         }

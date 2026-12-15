@@ -44,6 +44,7 @@ public sealed partial class MainWindow
     private CancellationTokenSource? _appUpdateCts;
     private string? _updateCheckError;
     private Expander? _aboutLicenseExpander;
+    private Expander? _thirdPartyLicensesExpander;
 
     private ScrollViewer BuildAboutPage()
     {
@@ -57,6 +58,12 @@ public sealed partial class MainWindow
 
     private void PopulateAboutPage(ScrollViewer viewer)
     {
+        bool updateInProgress = _appUpdateCts != null;
+        bool prevIndeterminate = _aboutUpdateProgressBar?.IsIndeterminate == true;
+        double prevProgress = _aboutUpdateProgressBar?.Value ?? 0;
+        bool licenseExpanded = _aboutLicenseExpander?.IsExpanded == true;
+        bool thirdPartyExpanded = _thirdPartyLicensesExpander?.IsExpanded == true;
+
         var currentVer = AppUpdateManager.GetCurrentVersion();
         string rid = AppUpdateManager.GetCurrentRuntimeIdentifier();
         string distLabel = OperatingSystem.IsWindows()
@@ -192,7 +199,7 @@ public sealed partial class MainWindow
         };
 
         _cancelUpdateBtn = UiControls.ActionButton(I18n.Get("cli.cancel"), danger: true, padding: new Thickness(12, 5));
-        _cancelUpdateBtn.IsVisible = false;
+        _cancelUpdateBtn.IsVisible = updateInProgress;
         _cancelUpdateBtn.Click += (_, _) => _appUpdateCts?.Cancel();
 
         _aboutUpdateProgressBar = new ProgressBar
@@ -200,7 +207,9 @@ public sealed partial class MainWindow
             Minimum = 0,
             Maximum = 100,
             Height = 7,
-            IsVisible = false,
+            IsIndeterminate = updateInProgress && prevIndeterminate,
+            Value = updateInProgress ? prevProgress : 0,
+            IsVisible = updateInProgress,
             VerticalAlignment = VerticalAlignment.Center
         };
         _aboutUpdateProgressBar.Classes.Add("Primary");
@@ -340,7 +349,12 @@ public sealed partial class MainWindow
 
         _aboutLicenseExpander = _controller.Edition.BuildLicenseCard(_controller);
         if (_aboutLicenseExpander != null)
+        {
+            _aboutLicenseExpander.IsExpanded = licenseExpanded;
             content.Children.Insert(2, UiControls.Card(_aboutLicenseExpander, padding: new Thickness(12)));
+        }
+        if (_thirdPartyLicensesExpander != null)
+            _thirdPartyLicensesExpander.IsExpanded = thirdPartyExpanded;
         viewer.Content = content;
         RefreshAboutPage();
     }
@@ -374,9 +388,9 @@ public sealed partial class MainWindow
             I18n.Get("about.third_party_view_notices"), UiIcons.Info);
         viewNoticesBtn.HorizontalAlignment = HorizontalAlignment.Left;
         viewNoticesBtn.Margin = new Thickness(0, 2, 0, 0);
-        viewNoticesBtn.Click += (_, _) => _ = new ThirdPartyNoticesDialog().ShowDialog(this);
+        viewNoticesBtn.Click += async (_, _) => await ShowTrackedDialogAsync<object?>(new ThirdPartyNoticesDialog());
 
-        return new Expander
+        _thirdPartyLicensesExpander = new Expander
         {
             Header = I18n.Get("pro.third_party_licenses"),
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -387,6 +401,7 @@ public sealed partial class MainWindow
                 Children = { links, viewNoticesBtn }
             }
         };
+        return _thirdPartyLicensesExpander;
     }
 
     private void RefreshAboutPage()
@@ -405,6 +420,7 @@ public sealed partial class MainWindow
 
         RefreshGitHubMirrorDisplays();
         _checkUpdateBtn.IsEnabled = AppUpdateManager.RepositoryUrl != null && _appUpdateCts == null;
+        _downloadUpdateBtn.IsEnabled = _appUpdateCts == null;
 
         var check = _controller.LatestUpdateCheck;
         var currentVer = AppUpdateManager.GetCurrentVersion();
@@ -713,9 +729,9 @@ public sealed partial class MainWindow
         var progress = new Progress<int>(pct =>
         {
             _aboutUpdateProgressBar.Value = pct;
-            _footerStatusText.Text = pct >= 100
+            SetFooterStatusDirect(pct >= 100
                 ? I18n.Get("about.download_complete_verifying_sha_256_checksum")
-                : I18n.Format("about.downloading_wardtype_v", check.LatestRelease.Version, pct);
+                : I18n.Format("about.downloading_wardtype_v", check.LatestRelease.Version, pct));
         });
 
         try
@@ -726,7 +742,7 @@ public sealed partial class MainWindow
                 _controller.Preferences.GitHubMirror,
                 Preferences.UpdatesDirectory,
                 progress,
-                msg => Dispatcher.UIThread.Post(() => _footerStatusText.Text = msg),
+                msg => Dispatcher.UIThread.Post(() => SetFooterStatusDirect(msg)),
                 cts.Token);
 
             if (OperatingSystem.IsWindows() &&
@@ -743,7 +759,7 @@ public sealed partial class MainWindow
                     Environment.ProcessId,
                     Preferences.UpdatesDirectory);
 
-                _footerStatusText.Text = I18n.Get("about.verified_applying_update_restarting_wardtype");
+                SetFooterStatusDirect(I18n.Get("about.verified_applying_update_restarting_wardtype"));
                 using var updater = AppUpdateManager.LaunchWindowsUpdaterScript(scriptPath);
                 await _controller.PrepareForExitAsync();
                 RequestRealExit();
@@ -756,21 +772,21 @@ public sealed partial class MainWindow
             if (OperatingSystem.IsMacOS())
             {
                 ShellLauncher.OpenPath(verifiedArchive);
-                _footerStatusText.Text = I18n.Get("about.verified_opened_update_package_drag_wardtype_app_into");
+                ShowTransientFooterNotice(I18n.Get("about.verified_opened_update_package_drag_wardtype_app_into"));
             }
             else
             {
                 OpenLocalFolder(Preferences.UpdatesDirectory);
-                _footerStatusText.Text = I18n.Format("about.update_downloaded_and_verified", verifiedArchive);
+                ShowTransientFooterNotice(I18n.Format("about.update_downloaded_and_verified", verifiedArchive));
             }
         }
         catch (OperationCanceledException)
         {
-            _footerStatusText.Text = I18n.Get("about.software_update_download_canceled");
+            ShowTransientFooterNotice(I18n.Get("about.software_update_download_canceled"));
         }
         catch (Exception ex)
         {
-            _footerStatusText.Text = I18n.Format("about.update_failed", ex.Message);
+            ShowTransientFooterNotice(I18n.Format("about.update_failed", ex.Message), isError: true);
         }
         finally
         {
@@ -807,7 +823,7 @@ public sealed partial class MainWindow
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
-            _footerStatusText.Text = I18n.Get("about.blocked_opening_invalid_or_non_http_s_link");
+            ShowTransientFooterNotice(I18n.Get("about.blocked_opening_invalid_or_non_http_s_link"), isError: true);
             return;
         }
 
@@ -817,7 +833,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            _footerStatusText.Text = ex.Message;
+            ShowTransientFooterNotice(ex.Message, isError: true);
         }
     }
 
@@ -830,7 +846,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            _footerStatusText.Text = ex.Message;
+            ShowTransientFooterNotice(ex.Message, isError: true);
         }
     }
 }

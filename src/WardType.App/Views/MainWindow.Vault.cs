@@ -261,11 +261,22 @@ public sealed partial class MainWindow
         _inspectorPasswordVisible = false;
         long targetVersion = _controller.VaultDataVersion;
         var details = await _controller.LoadLoginDetailsAsync(summary.AccountId, summary.Id, countsAsActivity);
-        if (details != null && (_entriesListBox.SelectedItem as LoginSummary)?.CompositeKey == summary.CompositeKey)
+        if ((_entriesListBox.SelectedItem as LoginSummary)?.CompositeKey != summary.CompositeKey)
+            return;
+
+        if (details != null)
         {
             _inspectedDetails = details;
             _inspectedDataVersion = targetVersion;
             RenderInspectorPane();
+        }
+        else
+        {
+            _inspectedDetails = null;
+            _inspectedDataVersion = -1;
+            RenderInspectorPane();
+            if (!string.IsNullOrWhiteSpace(_controller.LastStatusMessage))
+                ShowTransientFooterNotice(_controller.LastStatusMessage, isError: true);
         }
     }
 
@@ -347,7 +358,7 @@ public sealed partial class MainWindow
         {
             if (summary == null) return;
             if (!await ConfirmTrashEntryAsync(summary)) return;
-            await _controller.TrashEntryAsync(summary);
+            if (!await _controller.TrashEntryAsync(summary)) return;
             _inspectedDetails = null;
             RefreshVaultMasterList();
             RenderInspectorPane();
@@ -811,7 +822,7 @@ public sealed partial class MainWindow
             _quickRuleOutline.Clear();
             _quickRuleProbe = (e.Pointer, dragBtn);
             e.Pointer.Capture(dragBtn);
-            _footerStatusText.Text = I18n.Get("vault.capturing_window_drag_onto_target_desktop_window_release");
+            SetFooterStatusDirect(I18n.Get("vault.capturing_window_drag_onto_target_desktop_window_release"));
             e.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
@@ -827,14 +838,14 @@ public sealed partial class MainWindow
                 string appIdentity = !string.IsNullOrEmpty(hit.Context.BundleId)
                     ? hit.Context.BundleId
                     : (!string.IsNullOrEmpty(hit.Context.ExecutableName) ? hit.Context.ExecutableName : hit.Context.AppName);
-                _footerStatusText.Text = I18n.Format(
+                SetFooterStatusDirect(I18n.Format(
                     "vault.target_release_to_preview_rule",
                     string.IsNullOrEmpty(appIdentity) ? I18n.Get("vault.unknown_app") : appIdentity,
-                    string.IsNullOrEmpty(hit.Context.WindowTitle) ? I18n.Get("common.untitled") : hit.Context.WindowTitle);
+                    string.IsNullOrEmpty(hit.Context.WindowTitle) ? I18n.Get("common.untitled") : hit.Context.WindowTitle));
             }
             else
             {
-                _footerStatusText.Text = I18n.Get("vault.capturing_window_drag_onto_target_desktop_window_release");
+                SetFooterStatusDirect(I18n.Get("vault.capturing_window_drag_onto_target_desktop_window_release"));
             }
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
@@ -863,7 +874,7 @@ public sealed partial class MainWindow
         if (probe.Pointer.Captured == probe.Source)
             probe.Pointer.Capture(null);
         _quickRuleOutline.ConfirmCapture(capturedWindow);
-        _footerStatusText.Text = _steadyFooterStatus;
+        SetFooterStatusDirect(_steadyFooterStatus);
     }
 
     private async Task OpenRuleEditorForEntryAsync(string accountId, string entryId, WindowContext? initialWindow, DesktopUriRule? existingRule = null)
@@ -875,10 +886,9 @@ public sealed partial class MainWindow
         {
             TargetOutline = _quickRuleOutline
         };
-        _activeSensitiveDialog = dlg;
         try
         {
-            var savedRule = await dlg.ShowDialog<DesktopUriRule?>(this);
+            var savedRule = await ShowTrackedDialogAsync<DesktopUriRule?>(dlg);
             if (savedRule != null)
             {
                 if (existingRule != null &&
@@ -903,9 +913,9 @@ public sealed partial class MainWindow
                 }
             }
         }
-        finally
+        catch (Exception ex)
         {
-            _activeSensitiveDialog = null;
+            ShowTransientFooterNotice(ex.Message, isError: true);
         }
     }
 
@@ -1221,41 +1231,13 @@ public sealed partial class MainWindow
             e.Handled = true;
             dialog.Close(false);
         };
-        return await dialog.ShowDialog<bool>(this);
+        return await ShowTrackedDialogAsync<bool>(dialog);
     }
 
-    private async Task<bool> ConfirmTrashEntryAsync(LoginSummary summary)
-    {
-        var dlg = new Window
-        {
-            Title = I18n.Get("vault.confirm_move_to_trash"),
-            Icon = UiPalette.CreateBrandWindowIcon(),
-            Width = 420,
-            SizeToContent = SizeToContent.Height,
-            CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = UiPalette.CanvasBg
-        };
-
-        var cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
-        cancelBtn.Click += (_, _) => dlg.Close(false);
-
-        var confirmBtn = UiControls.ActionButton(
-            I18n.Get("vault.move_to_trash"), UiIcons.Trash, primary: true, danger: true);
-        confirmBtn.Click += (_, _) => dlg.Close(true);
-
-        var footer = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Spacing = 8,
-            Children = { cancelBtn, confirmBtn }
-        };
-
-        dlg.Content = UiControls.WrapImmersiveDialogChrome(
-            dlg,
-            dlg.Title,
-            subtitle: null,
+    private async Task<bool> ConfirmTrashEntryAsync(LoginSummary summary) =>
+        await ConfirmActionAsync(
+            windowTitle: I18n.Get("vault.confirm_move_to_trash"),
+            heading: I18n.Get("vault.confirm_move_to_trash"),
             body: new TextBlock
             {
                 Text = I18n.Format("vault.are_sure_want_move_bitwarden_trash", summary.Name),
@@ -1263,20 +1245,10 @@ public sealed partial class MainWindow
                 Foreground = UiPalette.InkSecondary,
                 TextWrapping = TextWrapping.Wrap
             },
-            footer: footer,
-            onClose: () => dlg.Close(false));
-        dlg.KeyDown += (_, e) => { if (e.Key == Key.Escape) dlg.Close(false); };
-
-        _activeSensitiveDialog = dlg;
-        try
-        {
-            return await dlg.ShowDialog<bool>(this);
-        }
-        finally
-        {
-            _activeSensitiveDialog = null;
-        }
-    }
+            confirmText: I18n.Get("vault.move_to_trash"),
+            danger: true,
+            confirmIcon: UiIcons.Trash,
+            width: 420);
 
     private static RadioButton CreateFilterRadio(string label, bool isChecked)
     {
@@ -1529,11 +1501,11 @@ public sealed partial class MainWindow
                     }
                 }
                 return words.All(w =>
-                    e.Name.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
-                    e.Username.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
-                    e.PrimaryWebsiteHost.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
-                    e.FolderName.Contains(w, StringComparison.CurrentCultureIgnoreCase) ||
-                    e.AccountLabel.Contains(w, StringComparison.CurrentCultureIgnoreCase));
+                    e.Name.Contains(w, StringComparison.OrdinalIgnoreCase) ||
+                    e.Username.Contains(w, StringComparison.OrdinalIgnoreCase) ||
+                    e.PrimaryWebsiteHost.Contains(w, StringComparison.OrdinalIgnoreCase) ||
+                    e.FolderName.Contains(w, StringComparison.OrdinalIgnoreCase) ||
+                    e.AccountLabel.Contains(w, StringComparison.OrdinalIgnoreCase));
             })
             .ToList();
 

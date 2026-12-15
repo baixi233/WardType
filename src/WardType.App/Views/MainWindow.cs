@@ -40,6 +40,7 @@ public sealed partial class MainWindow : Window
     private bool _allowRealClose;
 
     // Navigation & Rail
+    private readonly TextBlock _railBrandTagline;
     private readonly Border _vaultStateDot;
     private readonly TextBlock _railVaultTitle;
     private readonly TextBlock _railVaultSub;
@@ -101,6 +102,9 @@ public sealed partial class MainWindow : Window
     private bool _suppressAccountFilterEvent;
     private string? _selectedFolderFilter; // null=All folders, ""=No folder, "accId:folderId"=specific folder
     private bool _suppressFolderFilterEvent;
+    private string? _accountFilterSignature;
+    private string? _folderFilterSignature;
+    private string? _railAccountsSignature;
     private Button _newEntryBtn;
     private Button _syncVaultBtn;
     private StackPanel _vaultToolbarBtns = null!;
@@ -140,6 +144,7 @@ public sealed partial class MainWindow : Window
     private ProgressBar _coreProgressBar = null!;
     private Button _cancelCoreTransferBtn = null!;
     private CancellationTokenSource? _coreTransferCts;
+    private IReadOnlyList<CoreRelease>? _cachedRemoteReleases;
 
     // Shortcuts Page Controls
     private readonly Dictionary<string, Button> _shortcutRecordButtons = new(StringComparer.OrdinalIgnoreCase);
@@ -206,6 +211,7 @@ public sealed partial class MainWindow : Window
 
         // Build Left Dark-Slate Rail
         var rail = BuildLeftRail(
+            out _railBrandTagline,
             out _vaultStateDot,
             out _railVaultTitle,
             out _railVaultSub,
@@ -539,6 +545,8 @@ public sealed partial class MainWindow : Window
             if (!_allowRealClose && e.CloseReason is not (WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown))
             {
                 e.Cancel = true;
+                _inspectorPasswordVisible = false;
+                RenderInspectorPane();
                 Hide();
                 SyncTotpTimer();
             }
@@ -554,11 +562,16 @@ public sealed partial class MainWindow : Window
     private void OnControllerStatusMessage(string msg)
     {
         _steadyFooterStatus = msg;
-        _footerToastTimer.Stop();
-        _footerStatusDot.Background = UiPalette.Accent;
-        _footerStatusText.Text = msg;
+        SetFooterStatusDirect(msg);
         if (_loadingStatusSubtitle != null)
             _loadingStatusSubtitle.Text = msg;
+    }
+
+    private void SetFooterStatusDirect(string message)
+    {
+        _footerToastTimer.Stop();
+        _footerStatusDot.Background = UiPalette.Accent;
+        _footerStatusText.Text = message;
     }
 
     /// <summary>Shows feedback that originated outside the vault page (tray action, refused hotkey).</summary>
@@ -571,6 +584,12 @@ public sealed partial class MainWindow : Window
         _footerStatusText.Text = message;
         _footerToastTimer.Start();
     }
+
+    /// <summary>Exposes the active footer text for automated UI checks.</summary>
+    internal string FooterStatusTextForTest => _footerStatusText.Text ?? string.Empty;
+
+    /// <summary>Exposes whether inspector password reveal is active for automated UI checks.</summary>
+    internal bool IsInspectorPasswordVisibleForTest => _inspectorPasswordVisible;
 
     private string BuildSteadyFooterStatus()
     {
@@ -642,6 +661,66 @@ public sealed partial class MainWindow : Window
     /// <summary>True while a sensitive dialog owns the screen, so the global hotkey stays inert.</summary>
     internal bool HasVisibleSensitiveDialog => _activeSensitiveDialog is { IsVisible: true };
 
+    internal async Task<T> ShowTrackedDialogAsync<T>(Window dialog)
+    {
+        _activeSensitiveDialog = dialog;
+        try
+        {
+            return await dialog.ShowDialog<T>(this);
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeSensitiveDialog, dialog))
+                _activeSensitiveDialog = null;
+        }
+    }
+
+    private async Task<bool> ConfirmActionAsync(
+        string windowTitle,
+        string heading,
+        Control body,
+        string confirmText,
+        bool danger = true,
+        string? confirmIcon = null,
+        double width = 460)
+    {
+        var dlg = new Window
+        {
+            Title = windowTitle,
+            Icon = UiPalette.CreateBrandWindowIcon(),
+            Width = width,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = UiPalette.CanvasBg
+        };
+
+        var cancelBtn = UiControls.ActionButton(I18n.Get("cli.cancel"));
+        cancelBtn.Click += (_, _) => dlg.Close(false);
+
+        var confirmBtn = UiControls.ActionButton(confirmText, confirmIcon, primary: true, danger: danger);
+        confirmBtn.Click += (_, _) => dlg.Close(true);
+
+        var footer = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Children = { cancelBtn, confirmBtn }
+        };
+
+        dlg.Content = UiControls.WrapImmersiveDialogChrome(
+            dlg, heading, subtitle: null, body: body, footer: footer, onClose: () => dlg.Close(false));
+        dlg.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            dlg.Close(false);
+        };
+
+        return await ShowTrackedDialogAsync<bool>(dlg);
+    }
+
 
     private void RefreshGitHubMirrorDisplays()
     {
@@ -663,6 +742,7 @@ public sealed partial class MainWindow : Window
         UpdateWindowTitle();
 
         // 1. Update Navigation Rail & Quick Theme Switcher ToolTips
+        _railBrandTagline.Text = I18n.Get("navigation.brand_tagline");
         ToolTip.SetTip(_themeLightRadio, I18n.Get("settings.light_theme"));
         ToolTip.SetTip(_themeDarkRadio, I18n.Get("settings.dark_theme"));
         ToolTip.SetTip(_themeSystemRadio, I18n.Get("settings.follow_system"));
@@ -674,6 +754,9 @@ public sealed partial class MainWindow : Window
         _navGeneratorLabel.Text = I18n.Get("generator.password_generator");
         _railBottomTitle.Text = I18n.Get("navigation.global_auto_type");
         _railChangeHotkeyLabel.Text = I18n.Get("navigation.change_shortcut");
+        _accountFilterSignature = null;
+        _folderFilterSignature = null;
+        _railAccountsSignature = null;
 
         // 2. Update Top Bar Breadcrumb & Vault Master Toolbar & Filter Bar
         _topBarBreadcrumb.Text = _activePageIndex switch

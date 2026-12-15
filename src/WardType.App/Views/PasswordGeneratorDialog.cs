@@ -40,12 +40,21 @@ public sealed class PasswordGeneratorDialog : Window
 
     private readonly TextBlock _statusLabel;
     private bool _closeOnDeactivate;
-    private DateTime _openedUtc = DateTime.UtcNow;
+    private DateTime _openedUtc;
     private bool _isClosing;
+
+    internal Func<DateTime> UtcNow { private get; set; } = () => DateTime.UtcNow;
+
+    internal void SetClockForTest(Func<DateTime> utcNow)
+    {
+        UtcNow = utcNow;
+        _openedUtc = utcNow();
+    }
 
     public PasswordGeneratorDialog(AppController controller)
     {
         _controller = controller;
+        _openedUtc = UtcNow();
 
         Title = I18n.Get("generator.password_generator");
         Icon = UiPalette.CreateBrandWindowIcon();
@@ -246,7 +255,7 @@ public sealed class PasswordGeneratorDialog : Window
         // without an owner (and the headless render tests) keeps the explicit close behaviour.
         Opened += (_, _) =>
         {
-            _openedUtc = DateTime.UtcNow;
+            _openedUtc = UtcNow();
             _closeOnDeactivate = Owner != null;
             // macOS can leave an owned window behind the shell unless it is re-activated once the
             // window has been mapped, so the first Escape (or any key) reaches this window.
@@ -265,7 +274,7 @@ public sealed class PasswordGeneratorDialog : Window
         if (!_closeOnDeactivate || _isClosing) return;
         // macOS reports a deactivation while the window is still settling into place; ignoring
         // the first moments avoids closing on the activation that opened it.
-        if ((DateTime.UtcNow - _openedUtc).TotalMilliseconds < 180) return;
+        if ((UtcNow() - _openedUtc).TotalMilliseconds < 180) return;
 
         // Hide synchronously so macOS AppKit / child-window z-order callbacks cannot flash the
         // owned window back to the front while Close() runs on the next dispatcher turn.
