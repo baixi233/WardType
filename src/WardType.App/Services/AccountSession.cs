@@ -16,15 +16,17 @@ public sealed class AccountSession : IDisposable
     public SavedCredentialStore SavedCredentials { get; }
     public SemaphoreSlim OperationLock { get; } = new(1, 1);
 
+    private readonly object _snapshotLock;
     private IVault _vault;
     private CancellationTokenSource _lifetimeCts = new();
     private bool _disposed;
 
-    public AccountSession(AccountProfile profile, IVault vault, SavedCredentialStore savedCredentials)
+    public AccountSession(AccountProfile profile, IVault vault, SavedCredentialStore savedCredentials, object? snapshotLock = null)
     {
         Profile = profile;
         _vault = vault;
         SavedCredentials = savedCredentials;
+        _snapshotLock = snapshotLock ?? new object();
     }
 
     public string Id => Profile.Id;
@@ -36,6 +38,7 @@ public sealed class AccountSession : IDisposable
     public VaultStatus Status { get; set; } = VaultStatus.Unknown;
     public bool IsUnlocked => _vault.Unlocked;
     public bool IsBusy { get; set; }
+    internal bool IsForegroundBusy { get; set; }
     internal CancellationTokenSource? BackgroundSync { get; set; }
     public string? LastError { get; set; }
     public List<LoginSummary> Entries { get; } = new();
@@ -47,12 +50,15 @@ public sealed class AccountSession : IDisposable
     {
         var prior = _lifetimeCts;
         _lifetimeCts = new CancellationTokenSource();
+        // Cancel only (never dispose prior here): in-flight callers reading LifetimeToken may still create linked tokens.
         try { prior.Cancel(); } catch { }
-        try { prior.Dispose(); } catch { }
 
         _vault.Lock();
-        Entries.Clear();
-        Folders.Clear();
+        lock (_snapshotLock)
+        {
+            Entries.Clear();
+            Folders.Clear();
+        }
     }
 
     public void ReplaceVault(IVault nextVault)
@@ -60,12 +66,14 @@ public sealed class AccountSession : IDisposable
         var prior = _lifetimeCts;
         _lifetimeCts = new CancellationTokenSource();
         try { prior.Cancel(); } catch { }
-        try { prior.Dispose(); } catch { }
 
         var old = _vault;
         _vault = nextVault;
-        Entries.Clear();
-        Folders.Clear();
+        lock (_snapshotLock)
+        {
+            Entries.Clear();
+            Folders.Clear();
+        }
         old.Dispose();
     }
 
@@ -74,16 +82,19 @@ public sealed class AccountSession : IDisposable
         string label = DisplayLabel;
         string color = BadgeColor;
 
-        Folders.Clear();
-        foreach (var f in rawFolders)
+        lock (_snapshotLock)
         {
-            Folders.Add(new VaultFolder(f.Id, f.Name, Id, label));
-        }
+            Folders.Clear();
+            foreach (var f in rawFolders)
+            {
+                Folders.Add(new VaultFolder(f.Id, f.Name, Id, label));
+            }
 
-        Entries.Clear();
-        foreach (var e in rawEntries)
-        {
-            Entries.Add(e.WithAccount(Id, label, color));
+            Entries.Clear();
+            foreach (var e in rawEntries)
+            {
+                Entries.Add(e.WithAccount(Id, label, color));
+            }
         }
     }
 
@@ -92,15 +103,18 @@ public sealed class AccountSession : IDisposable
         string label = DisplayLabel;
         string color = BadgeColor;
 
-        for (int i = 0; i < Folders.Count; i++)
+        lock (_snapshotLock)
         {
-            var f = Folders[i];
-            Folders[i] = new VaultFolder(f.Id, f.Name, Id, label);
-        }
+            for (int i = 0; i < Folders.Count; i++)
+            {
+                var f = Folders[i];
+                Folders[i] = new VaultFolder(f.Id, f.Name, Id, label);
+            }
 
-        for (int i = 0; i < Entries.Count; i++)
-        {
-            Entries[i] = Entries[i].WithAccount(Id, label, color);
+            for (int i = 0; i < Entries.Count; i++)
+            {
+                Entries[i] = Entries[i].WithAccount(Id, label, color);
+            }
         }
     }
 

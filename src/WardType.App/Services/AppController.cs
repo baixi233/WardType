@@ -102,7 +102,7 @@ public sealed class AppController : IDisposable
             Preferences.MigrateLegacySingleAccountIfNeeded(_dataDirectory);
         }
 
-        Preferences = customPreferences ?? Preferences.Load();
+        Preferences = customPreferences ?? Preferences.Load(SettingsFilePath);
         Preferences.Normalize();
 
         // Preserve existing single-account profiles after legacy upgrade or when injecting a single customVault in tests.
@@ -196,6 +196,10 @@ public sealed class AppController : IDisposable
             Preferences.UsePrivateCliPipe);
     }
 
+    internal string SettingsFilePath => Path.Combine(_dataDirectory, "settings.json");
+
+    public void SavePreferences() => Preferences.Save(SettingsFilePath);
+
     public void SetPrivateCliMode(bool enabled)
     {
         if (Preferences.UsePrivateCliPipe == enabled) return;
@@ -205,12 +209,13 @@ public sealed class AppController : IDisposable
             if (account.Vault is BitwardenCliVault vault)
                 vault.SetPrivatePipeEnabled(enabled);
         }
-        Preferences.Save();
+        SavePreferences();
     }
 
     private AccountSession CreateSession(AccountProfile profile, IVault? vault = null) =>
         new(profile, vault ?? CreateVaultForProfile(profile),
-            new SavedCredentialStore(Preferences.GetAccountDirectory(profile.Id, _dataDirectory)))
+            new SavedCredentialStore(Preferences.GetAccountDirectory(profile.Id, _dataDirectory)),
+            _snapshotLock)
         {
             Status = string.IsNullOrEmpty(_cliPath) ? VaultStatus.Unknown : VaultStatus.SignedOut
         };
@@ -307,6 +312,7 @@ public sealed class AppController : IDisposable
     }
 
     public bool IsBusy => Volatile.Read(ref _globalBusyCount) > 0 || _accounts.Any(a => a.IsBusy);
+    public bool IsForegroundBusy => Volatile.Read(ref _globalBusyCount) > 0 || _accounts.Any(a => a.IsForegroundBusy);
     public bool IsInitializing => _initializing;
     public bool IsUnlocked => _accounts.Any(a => a.IsUnlocked);
     public long VaultDataVersion => _vaultDataVersion;
@@ -546,7 +552,7 @@ public sealed class AppController : IDisposable
         }
 
         Preferences.SetGlobalHotkey(modifiers, virtualKey);
-        Preferences.Save();
+        SavePreferences();
         _hotkeyAvailable = true;
         _hotkeyWarningShown = false;
         ReportStatus(I18n.Format("vault.global_shortcut_updated_to", Preferences.HotkeyLabel));
@@ -595,7 +601,7 @@ public sealed class AppController : IDisposable
         }
 
         Preferences.SetAppShortcut(actionId, modifiers, virtualKey);
-        Preferences.Save();
+        SavePreferences();
         ReportStatus(I18n.Format("vault.updated_shortcut_to", def.DisplayTitle, label));
         RaiseStateChanged();
         return true;
@@ -618,7 +624,7 @@ public sealed class AppController : IDisposable
 
         var globalDefault = ShortcutCatalog.GlobalQuickAccess.DefaultBinding;
         bool globalOk = TryChangeGlobalHotkey(globalDefault.Modifiers, globalDefault.VirtualKey);
-        Preferences.Save();
+        SavePreferences();
 
         if (!globalOk)
         {
@@ -638,7 +644,7 @@ public sealed class AppController : IDisposable
     public void ChangeLanguage(string languageCode)
     {
         Preferences.Language = I18n.NormalizeCode(languageCode);
-        Preferences.Save();
+        SavePreferences();
         I18n.Configure(Preferences.Language, forceNotify: true);
         RaiseStateChanged();
     }
@@ -646,7 +652,7 @@ public sealed class AppController : IDisposable
     public void ChangeTheme(string themeMode)
     {
         Preferences.ThemeMode = themeMode;
-        Preferences.Save();
+        SavePreferences();
         UiPalette.ApplyTheme(Preferences.ThemeMode);
         RaiseStateChanged();
     }
@@ -663,7 +669,7 @@ public sealed class AppController : IDisposable
 
             _latestUpdateCheck = result;
             Preferences.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
-            try { Preferences.Save(); } catch { }
+            try { SavePreferences(); } catch { }
 
             if (silent && result.HasUpdate && result.LatestRelease != null)
             {
@@ -1160,6 +1166,7 @@ public sealed class AppController : IDisposable
                 var acc = pair.Session;
                 await acc.OperationLock.WaitAsync();
                 acc.IsBusy = true;
+                acc.IsForegroundBusy = true;
                 try
                 {
                     var token = pair.Token;
@@ -1188,6 +1195,7 @@ public sealed class AppController : IDisposable
                 finally
                 {
                     acc.IsBusy = false;
+                    acc.IsForegroundBusy = false;
                     acc.OperationLock.Release();
                 }
             });
@@ -1555,7 +1563,7 @@ public sealed class AppController : IDisposable
         }, silentStatus: true, onError: _ =>
         {
             lock (failedLabels) failedLabels.Add(acc.DisplayLabel);
-        }, countsAsActivity: !silentStatus, reportBusy: !silentStatus, waitForBackgroundSync: !silentStatus));
+        }, countsAsActivity: !silentStatus, reportBusy: !silentStatus, waitForBackgroundSync: !silentStatus, isBackgroundSync: silentStatus));
 
         _syncWatch.Restart();
         if (failedLabels.Count == 0)
@@ -1839,8 +1847,8 @@ public sealed class AppController : IDisposable
         if (session?.IsUnlocked != true) return AutoTypeResult.Failed;
         var result = AutoTypeResult.Failed;
         using var fillLifetime = CancellationTokenSource.CreateLinkedTokenSource(session.LifetimeToken, externalCancel);
-        var background = session.BackgroundSync;
-        background?.Cancel();
+        bool hadBackgroundSync = session.BackgroundSync != null;
+        CancelBackgroundSyncSafely(session);
 
         await RunForAccountAsync(session, async _ =>
         {
@@ -1899,7 +1907,7 @@ public sealed class AppController : IDisposable
             if (rememberLocalExe && !target.Context.IsBrowser && !string.IsNullOrWhiteSpace(target.Context.ExecutablePath))
             {
                 Preferences.Bindings[target.Context.ExecutablePath] = candidate.Entry.CompositeKey;
-                try { Preferences.Save(); } catch { }
+                try { SavePreferences(); } catch { }
             }
 
             result = AutoTypeResult.Completed;
@@ -1912,7 +1920,7 @@ public sealed class AppController : IDisposable
             if (ct.IsCancellationRequested) return;
 
             ReportStatus(I18n.Format("vault.completed_auto_type_into", target.DisplayApp));
-        }, reportBusy: true, waitForBackgroundSync: background != null, cancellationToken: fillLifetime.Token);
+        }, reportBusy: true, waitForBackgroundSync: hadBackgroundSync, cancellationToken: fillLifetime.Token);
         return result;
     }
 
@@ -1932,6 +1940,7 @@ public sealed class AppController : IDisposable
         bool countsAsActivity = true,
         bool reportBusy = false,
         bool waitForBackgroundSync = false,
+        bool isBackgroundSync = false,
         CancellationToken cancellationToken = default)
     {
         if (_disposed || cancellationToken.IsCancellationRequested) return;
@@ -1953,6 +1962,7 @@ public sealed class AppController : IDisposable
         }
 
         session.IsBusy = true;
+        session.IsForegroundBusy = !isBackgroundSync;
         if (countsAsActivity)
             TouchActivity();
         if (!silentStatus) ReportStatus(I18n.Get("navigation.working"));
@@ -1964,69 +1974,14 @@ public sealed class AppController : IDisposable
             await action(token);
             session.LastError = null;
         }
-        catch (OperationCanceledException ex)
-        {
-            onError?.Invoke(ex);
-            if (!token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-            {
-                session.LastError = I18n.Get("accounts.operation_canceled_or_timed_out");
-                ReportStatus(session.LastError);
-            }
-        }
-        catch (ConcurrencyConflictException conflict)
-        {
-            onError?.Invoke(conflict);
-            session.LastError = conflict.Message;
-            ReportStatus(conflict.Message);
-        }
-        catch (VaultException vex)
-        {
-            onError?.Invoke(vex);
-            if (!token.IsCancellationRequested)
-            {
-                session.LastError = vex.Message;
-                ReportStatus(vex.Message);
-            }
-        }
-        catch (AutoTypeException aex)
-        {
-            onError?.Invoke(aex);
-            if (!token.IsCancellationRequested)
-            {
-                session.LastError = aex.Message;
-                ReportStatus(aex.Message);
-            }
-        }
-        catch (CoreException cex)
-        {
-            onError?.Invoke(cex);
-            if (!token.IsCancellationRequested)
-            {
-                session.LastError = cex.Message;
-                ReportStatus(cex.Message);
-            }
-        }
-        catch (HttpRequestException hex)
-        {
-            onError?.Invoke(hex);
-            if (!token.IsCancellationRequested)
-            {
-                session.LastError = I18n.Get("accounts.network_error_check_connection_or_mirror_url");
-                ReportStatus(session.LastError);
-            }
-        }
         catch (Exception ex)
         {
-            onError?.Invoke(ex);
-            if (!token.IsCancellationRequested)
-            {
-                session.LastError = I18n.Format("accounts.operation_failed", ex.Message);
-                ReportStatus(session.LastError);
-            }
+            HandleExecutionException(ex, session, onError, token, cancellationToken);
         }
         finally
         {
             session.IsBusy = false;
+            session.IsForegroundBusy = false;
             session.OperationLock.Release();
             if (!_disposed) RaiseStateChanged();
         }
@@ -2045,45 +2000,50 @@ public sealed class AppController : IDisposable
         {
             await action(token);
         }
-        catch (OperationCanceledException)
-        {
-            if (!token.IsCancellationRequested)
-                ReportStatus(I18n.Get("accounts.operation_canceled_or_timed_out"));
-        }
-        catch (ConcurrencyConflictException conflict)
-        {
-            ReportStatus(conflict.Message);
-        }
-        catch (VaultException vex)
-        {
-            if (!token.IsCancellationRequested)
-                ReportStatus(vex.Message);
-        }
-        catch (AutoTypeException aex)
-        {
-            if (!token.IsCancellationRequested)
-                ReportStatus(aex.Message);
-        }
-        catch (CoreException cex)
-        {
-            if (!token.IsCancellationRequested)
-                ReportStatus(cex.Message);
-        }
-        catch (HttpRequestException)
-        {
-            if (!token.IsCancellationRequested)
-                ReportStatus(I18n.Get("accounts.network_error_check_connection_or_mirror_url"));
-        }
         catch (Exception ex)
         {
-            if (!token.IsCancellationRequested)
-                ReportStatus(I18n.Format("accounts.operation_failed", ex.Message));
+            HandleExecutionException(ex, lifetimeToken: token);
         }
         finally
         {
             Interlocked.Decrement(ref _globalBusyCount);
             if (!_disposed) RaiseStateChanged();
         }
+    }
+
+    private void HandleExecutionException(
+        Exception ex,
+        AccountSession? session = null,
+        Action<Exception>? onError = null,
+        CancellationToken lifetimeToken = default,
+        CancellationToken callerToken = default)
+    {
+        onError?.Invoke(ex);
+
+        void ApplyError(string message)
+        {
+            if (session != null) session.LastError = message;
+            ReportStatus(message);
+        }
+
+        if (ex is ConcurrencyConflictException conflict)
+        {
+            ApplyError(conflict.Message);
+            return;
+        }
+
+        if (lifetimeToken.IsCancellationRequested ||
+            (ex is OperationCanceledException && callerToken.IsCancellationRequested))
+            return;
+
+        string message = ex switch
+        {
+            OperationCanceledException => I18n.Get("accounts.operation_canceled_or_timed_out"),
+            VaultException or AutoTypeException or CoreException => ex.Message,
+            HttpRequestException => I18n.Get("accounts.network_error_check_connection_or_mirror_url"),
+            _ => I18n.Format("accounts.operation_failed", ex.Message)
+        };
+        ApplyError(message);
     }
 
     public void ReportStatus(string message)

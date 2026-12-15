@@ -103,6 +103,7 @@ public sealed class DiagnosticsLog
     /// <summary>Last <paramref name="lines"/> lines of the most recent log file, used by the diagnostic report.</summary>
     public string Tail(int lines = 40)
     {
+        if (lines <= 0) return string.Empty;
         try
         {
             string? newest = System.IO.Directory.Exists(_directory)
@@ -113,7 +114,9 @@ public sealed class DiagnosticsLog
             if (newest == null) return string.Empty;
 
             var kept = new Queue<string>(lines);
-            foreach (string line in File.ReadAllLines(newest))
+            using var stream = new FileStream(newest, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true);
+            while (reader.ReadLine() is { } line)
             {
                 if (kept.Count == lines) kept.Dequeue();
                 kept.Enqueue(line);

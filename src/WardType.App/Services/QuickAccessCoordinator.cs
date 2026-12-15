@@ -40,7 +40,7 @@ public sealed class QuickAccessCoordinator : IDisposable
 
     public void ShowOrActivate()
     {
-        if (_controller.IsBusy) return;
+        if (_controller.IsForegroundBusy) return;
         if (_isSensitiveDialogOpen()) return;
 
         if (_activePanel != null)
