@@ -1354,7 +1354,7 @@ public sealed class UiHeadlessRenderTests
             {
                 RoutedEvent = InputElement.KeyDownEvent,
                 Key = Key.C,
-                KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift
+                KeyModifiers = (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control) | KeyModifiers.Shift
             });
             await startedLoad.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
