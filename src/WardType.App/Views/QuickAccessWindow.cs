@@ -518,6 +518,7 @@ public sealed class QuickAccessWindow : Window
         };
 
         AddHandler(KeyDownEvent, OnPreviewKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        UiControls.TrackActivity(this, _controller.TouchActivity);
 
         _controller.StatusMessageChanged += OnControllerStatus;
         _controller.StateChanged += SyncFullViewState;
@@ -955,6 +956,9 @@ public sealed class QuickAccessWindow : Window
         _submittingOrModal = true;
         _unlockSecretBox.IsEnabled = false;
         _unlockSubmitBtn.IsEnabled = false;
+        string? failureMessage = null;
+        void CaptureStatus(string message) => failureMessage = message;
+        _controller.StatusMessageChanged += CaptureStatus;
         try
         {
             string? selectedAccountId = (_unlockAccountCombo.SelectedItem as UnlockAccountChoice)?.Id;
@@ -972,11 +976,18 @@ public sealed class QuickAccessWindow : Window
             else
             {
                 SyncInlineUnlockLabels();
+                // StateChanged resets _statusText to the generic locked hint; put the real failure back.
+                string error = string.IsNullOrWhiteSpace(failureMessage)
+                    ? _controller.LastStatusMessage
+                    : failureMessage!;
+                if (!string.IsNullOrWhiteSpace(error))
+                    _statusText.Text = error;
                 _unlockSecretBox.Focus();
             }
         }
         finally
         {
+            _controller.StatusMessageChanged -= CaptureStatus;
             _unlockSecretBox.IsEnabled = true;
             _unlockSubmitBtn.IsEnabled = true;
             _submittingOrModal = false;

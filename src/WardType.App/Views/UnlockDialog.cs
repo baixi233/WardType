@@ -38,6 +38,7 @@ public sealed class UnlockDialog : Window
     public UnlockDialog(AppController controller, string? targetAccountId = null)
     {
         _controller = controller;
+        UiControls.TrackActivity(this, controller.TouchActivity);
         _fixedAccountId = string.IsNullOrWhiteSpace(targetAccountId) ? null : targetAccountId;
         // When user explicitly clicked Unlock on a specific locked vault, default to that vault's Master Password;
         // otherwise default to unified Quick PIN if configured.
@@ -309,8 +310,10 @@ public sealed class SetPinDialog : Window
 {
     public string? ConfiguredPin { get; private set; }
 
-    public SetPinDialog(int unlockedVaultCount = 1)
+    public SetPinDialog(int unlockedVaultCount = 1, Action? onActivity = null)
     {
+        if (onActivity != null)
+            UiControls.TrackActivity(this, onActivity);
         Title = I18n.Get("security.set_local_quick_pin");
         Icon = UiPalette.CreateBrandWindowIcon();
         Width = 420;

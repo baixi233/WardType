@@ -58,6 +58,7 @@ public sealed class AccountLoginDialog : Window
     public AccountLoginDialog(AppController controller, string? targetAccountId = null, bool createNewAccount = false)
     {
         _controller = controller;
+        UiControls.TrackActivity(this, controller.TouchActivity);
 
         AccountSession? existingSession = createNewAccount
             ? null
@@ -254,9 +255,11 @@ public sealed class AccountLoginDialog : Window
         ToolTip.SetTip(_terminalFallbackBtn, I18n.Get("accounts.login.interactive_fallback"));
         _terminalFallbackBtn.Click += async (_, _) =>
         {
-            string server = (_serverBox.Text ?? string.Empty).Trim().TrimEnd('/');
-            if (!Uri.TryCreate(server, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
-                server = "https://vault.bitwarden.com";
+            if (!TryValidateServerUrl(_serverBox.Text, out string server))
+            {
+                ShowError(I18n.Get("settings.auto_type.enter_valid_https_server_url_e_g_https"));
+                return;
+            }
 
             string chosenColor = (_colorCombo.SelectedItem as ColorChoice)?.Code ?? "Blue";
             string chosenLabel = (_labelBox.Text ?? string.Empty).Trim();
@@ -457,12 +460,7 @@ public sealed class AccountLoginDialog : Window
     private async Task SubmitConnectAsync()
     {
         if (_isSubmitting) return;
-        string server = (_serverBox.Text ?? string.Empty).Trim().TrimEnd('/');
-        if (!Uri.TryCreate(server, UriKind.Absolute, out var serverUri) ||
-            serverUri.Scheme != Uri.UriSchemeHttps ||
-            !string.IsNullOrEmpty(serverUri.UserInfo) ||
-            !string.IsNullOrEmpty(serverUri.Query) ||
-            !string.IsNullOrEmpty(serverUri.Fragment))
+        if (!TryValidateServerUrl(_serverBox.Text, out string server))
         {
             ShowError(I18n.Get("settings.auto_type.enter_valid_https_server_url_e_g_https"));
             return;
@@ -564,6 +562,16 @@ public sealed class AccountLoginDialog : Window
         return target;
     }
 
+    internal static bool TryValidateServerUrl(string? raw, out string server)
+    {
+        server = (raw ?? string.Empty).Trim().TrimEnd('/');
+        return Uri.TryCreate(server, UriKind.Absolute, out var uri) &&
+            uri.Scheme == Uri.UriSchemeHttps &&
+            string.IsNullOrEmpty(uri.UserInfo) &&
+            string.IsNullOrEmpty(uri.Query) &&
+            string.IsNullOrEmpty(uri.Fragment);
+    }
+
     private void ShowError(string message)
     {
         _errorText.Text = message;
@@ -602,6 +610,7 @@ public sealed class AccountProfileEditDialog : Window
 
     public AccountProfileEditDialog(AppController controller, AccountSession session)
     {
+        UiControls.TrackActivity(this, controller.TouchActivity);
         Title = I18n.Get("accounts.edit_vault_profile");
         Icon = UiPalette.CreateBrandWindowIcon();
         Width = 460;
@@ -665,11 +674,7 @@ public sealed class AccountProfileEditDialog : Window
             if (!signedIn)
             {
                 string cand = (serverBox.Text ?? string.Empty).Trim().TrimEnd('/');
-                if (!Uri.TryCreate(cand, UriKind.Absolute, out var uri) ||
-                    uri.Scheme != Uri.UriSchemeHttps ||
-                    !string.IsNullOrEmpty(uri.UserInfo) ||
-                    !string.IsNullOrEmpty(uri.Query) ||
-                    !string.IsNullOrEmpty(uri.Fragment))
+                if (!AccountLoginDialog.TryValidateServerUrl(cand, out cand))
                 {
                     errorText.Text = I18n.Get("settings.auto_type.enter_valid_https_server_url_e_g_https");
                     errorText.IsVisible = true;

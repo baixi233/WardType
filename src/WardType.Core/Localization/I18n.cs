@@ -1564,6 +1564,7 @@ public static class I18n
         Seed("settings.auto_type.default_fill_mode_saved", "已保存默认填充模式。", "Default fill mode saved.", "既定の入力モードを保存しました。", "已儲存預設填寫模式。");
         Seed("settings.auto_type.default_fill_mode_save_failed", "无法保存默认填充模式，请检查数据目录的写入权限。", "Could not save the default fill mode. Check that the data folder is writable.", "既定の入力モードを保存できませんでした。データフォルダーへの書き込み権限を確認してください。", "無法儲存預設填寫模式，請檢查資料目錄的寫入權限。");
         Seed("settings.could_not_save_auto_lock_policy", "无法保存自动锁定设置，请检查数据目录的写入权限。", "Could not save the auto-lock setting. Check that the data folder is writable.", "自動ロック設定を保存できませんでした。データフォルダーへの書き込み権限を確認してください。", "無法儲存自動鎖定設定，請檢查資料目錄的寫入權限。");
+        Seed("settings.could_not_save", "无法保存设置，请检查数据目录的写入权限。", "Could not save settings. Check that the data folder is writable.", "設定を保存できませんでした。データフォルダーへの書き込み権限を確認してください。", "無法儲存設定，請檢查資料目錄的寫入權限。");
         Seed("settings.typing_timing_and_default_sequence", "输入节奏与默认序列", "Typing Timing & Default Sequence", "入力間隔と既定のキーシーケンス", "輸入節奏與預設序列");
         Seed("settings.auto_type", "自动填充", "Auto-Type", "自動入力", "自動填寫");
         Seed("settings.auto_type.default_fill_mode", "默认填充模式", "Default Fill Mode", "既定の入力モード", "預設填寫模式");

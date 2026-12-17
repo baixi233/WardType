@@ -550,6 +550,7 @@ public sealed class EntryEditorDialog : Window
         _newFieldValueBox.TextChanged += (_, _) => MarkDirty();
         // Reset any initial template/selection events raised while the dialog finishes loading.
         Loaded += (_, _) => _hasLocalEdits = false;
+        UiControls.TrackActivity(this, _controller.TouchActivity);
         Opened += (_, _) => _controller.AccountLocked += OnAccountLocked;
         Closed += (_, _) => _controller.AccountLocked -= OnAccountLocked;
 

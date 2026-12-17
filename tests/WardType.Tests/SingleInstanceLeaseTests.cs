@@ -13,19 +13,13 @@ public sealed class SingleInstanceLeaseTests : IDisposable
 {
     private readonly string _directory = Directory.CreateTempSubdirectory("wt-instance-").FullName;
 
-    private string MutexName { get; } = "WardType.Tests.Instance." + Guid.NewGuid().ToString("N");
-
     [Fact]
     public async Task Second_Acquisition_Fails_While_The_First_Is_Held()
     {
-        using var first = SingleInstanceLease.TryAcquire(MutexName, _directory, waitForExit: false);
+        using var first = SingleInstanceLease.TryAcquire(_directory, waitForExit: false);
         Assert.NotNull(first);
 
-        // A mutex is re-entrant for the owning thread, so the competing launch must come from another one.
-        SingleInstanceLease? competing = null;
-        var thread = new Thread(() => competing = SingleInstanceLease.TryAcquire(MutexName, _directory, waitForExit: false));
-        thread.Start();
-        thread.Join();
+        using var competing = SingleInstanceLease.TryAcquire(_directory, waitForExit: false);
 
         Assert.Null(competing);
         await Task.CompletedTask;
@@ -34,21 +28,21 @@ public sealed class SingleInstanceLeaseTests : IDisposable
     [Fact]
     public void Lease_Is_Available_Again_After_The_First_Process_Exits()
     {
-        var first = SingleInstanceLease.TryAcquire(MutexName, _directory, waitForExit: false);
+        var first = SingleInstanceLease.TryAcquire(_directory, waitForExit: false);
         Assert.NotNull(first);
         first!.Dispose();
 
-        using var second = SingleInstanceLease.TryAcquire(MutexName, _directory, waitForExit: false);
+        using var second = SingleInstanceLease.TryAcquire(_directory, waitForExit: false);
         Assert.NotNull(second);
     }
 
     [Fact]
     public async Task Waiting_Launch_Takes_Over_Once_The_First_Lease_Is_Released()
     {
-        var first = SingleInstanceLease.TryAcquire(MutexName, _directory, waitForExit: false);
+        var first = SingleInstanceLease.TryAcquire(_directory, waitForExit: false);
         Assert.NotNull(first);
 
-        var waiter = Task.Run(() => SingleInstanceLease.TryAcquire(MutexName, _directory, waitForExit: true));
+        var waiter = Task.Run(() => SingleInstanceLease.TryAcquire(_directory, waitForExit: true));
         await Task.Delay(300);
         first!.Dispose();
 

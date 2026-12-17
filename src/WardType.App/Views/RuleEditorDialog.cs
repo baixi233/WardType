@@ -61,6 +61,7 @@ public sealed class RuleEditorDialog : Window
         DesktopUriRule? existingRule = null)
     {
         _controller = controller;
+        UiControls.TrackActivity(this, controller.TouchActivity);
         _existingRule = existingRule;
         _platform = existingRule?.Platform ?? controller.Platform.WindowPlatform.Platform;
         _ignoredWindowHandles = parentWindowHandles != null

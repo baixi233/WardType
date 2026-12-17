@@ -12,17 +12,14 @@ using WardType.Core.Updates;
 namespace WardType.App;
 
 /// <summary>
-/// Application entry point enforcing single-instance execution per user session (named mutex on Windows,
-/// an exclusive lock file elsewhere, because macOS happily starts the bundle executable twice),
+/// Application entry point enforcing single-instance execution per user data directory (exclusive lock file,
+/// which spans Windows sessions and also works on macOS/Linux),
 /// waking an already-running instance via Named Pipe when re-launched,
 /// supporting optional persistent Windows elevation ("--no-elevate" overrides for standard-user restart),
 /// and supporting silent tray startup ("--tray") as well as headless language pack export ("--export-locales").
 /// </summary>
 public static class Program
 {
-    private static readonly string MutexName = OperatingSystem.IsWindows()
-        ? @"Local\WardType.Desktop"
-        : "WardType.Desktop";
     private static readonly string ActivationPipeName = BuildActivationPipeName();
 
     private static string BuildActivationPipeName()
@@ -94,7 +91,7 @@ public static class Program
         bool noElevate = args.Any(a => string.Equals(a, "--no-elevate", StringComparison.OrdinalIgnoreCase));
         bool trayMode = args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
 
-        var lease = SingleInstanceLease.TryAcquire(MutexName, Preferences.DataDirectory, waitForExit: isRestarting);
+        var lease = SingleInstanceLease.TryAcquire(Preferences.DataDirectory, waitForExit: isRestarting);
         if (lease == null)
         {
             // A second --tray launch (e.g. Run key plus a scheduled task) must not surface the
@@ -121,7 +118,7 @@ public static class Program
                 }
 
                 // UAC prompt was canceled or unavailable: gracefully fall back to running as standard user.
-                if (SingleInstanceLease.TryAcquire(MutexName, Preferences.DataDirectory, waitForExit: true) is not { } regained)
+                if (SingleInstanceLease.TryAcquire(Preferences.DataDirectory, waitForExit: true) is not { } regained)
                 {
                     return 0;
                 }

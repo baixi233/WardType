@@ -74,7 +74,8 @@ public static class PacedAutoTypeRunner
             token.ThrowIfCancellationRequested();
             io.GuardUserInterruption(options.AbortOnUserInput);
             io.VerifyTarget(target, currentExpectedFocus);
-            if (!typingStarted)
+            // A leading {DELAY ...} is not typed input yet; only report typing once a real input step starts.
+            if (step is not DelayAutoTypeStep && !typingStarted)
             {
                 typingStarted = true;
                 options.OnTypingStarted?.Invoke();

@@ -302,7 +302,7 @@ public sealed partial class MainWindow
                 ShowTransientFooterNotice(I18n.Get("security.unlock_vault_before_setting_quick_pin"), isError: true);
                 return;
             }
-            var dlg = new SetPinDialog(_controller.UnlockedAccountCount);
+            var dlg = new SetPinDialog(_controller.UnlockedAccountCount, _controller.TouchActivity);
             bool ok = await ShowTrackedDialogAsync<bool>(dlg);
             if (ok && !string.IsNullOrEmpty(dlg.ConfiguredPin))
             {
@@ -314,8 +314,10 @@ public sealed partial class MainWindow
         _clearPinBtn = UiControls.ActionButton(I18n.Get("security.clear_pin"), danger: true);
         _clearPinBtn.Click += (_, _) =>
         {
-            _controller.ClearQuickPin();
-            ShowTransientFooterNotice(I18n.Get("security.cleared_local_quick_pin"));
+            if (_controller.ClearQuickPin())
+                ShowTransientFooterNotice(I18n.Get("security.cleared_local_quick_pin"));
+            else
+                ShowTransientFooterNotice(_controller.LastStatusMessage, isError: true);
             RefreshSettingsControls();
         };
 
@@ -373,8 +375,14 @@ public sealed partial class MainWindow
                 _ => 60
             };
             if (minutes == _controller.Preferences.AutoSyncMinutes) return;
+            int previous = _controller.Preferences.AutoSyncMinutes;
             _controller.Preferences.AutoSyncMinutes = minutes;
-            _controller.SavePreferences();
+            if (!_controller.SavePreferences())
+            {
+                _controller.Preferences.AutoSyncMinutes = previous;
+                RefreshSettingsControls();
+                return;
+            }
             string label = _autoSyncCombo.SelectedItem?.ToString() ?? string.Empty;
             ShowTransientFooterNotice(I18n.Format("settings.applied_background_auto_sync_set", label));
         };
@@ -387,8 +395,14 @@ public sealed partial class MainWindow
             if (_suppressThemeSelectionEvent || !e.NewValue.HasValue) return;
             int val = Math.Clamp((int)Math.Round(e.NewValue.Value), 5, 300);
             if (val == _controller.Preferences.ClipboardClearSeconds) return;
+            int previous = _controller.Preferences.ClipboardClearSeconds;
             _controller.Preferences.ClipboardClearSeconds = val;
-            _controller.SavePreferences();
+            if (!_controller.SavePreferences())
+            {
+                _controller.Preferences.ClipboardClearSeconds = previous;
+                RefreshSettingsControls();
+                return;
+            }
             ShowTransientFooterNotice(I18n.Format("settings.applied_clipboard_auto_clear_set_s", val));
         };
         _clipboardTtlInput.LostFocus += (_, _) =>
@@ -494,8 +508,14 @@ public sealed partial class MainWindow
             if (_suppressThemeSelectionEvent || !e.NewValue.HasValue) return;
             int val = Math.Clamp((int)Math.Round(e.NewValue.Value), 50, 3000);
             if (val == _controller.Preferences.Delay) return;
+            int previous = _controller.Preferences.Delay;
             _controller.Preferences.Delay = val;
-            _controller.SavePreferences();
+            if (!_controller.SavePreferences())
+            {
+                _controller.Preferences.Delay = previous;
+                RefreshSettingsControls();
+                return;
+            }
             ShowTransientFooterNotice(I18n.Format("settings.applied_delay_after_tab_set_ms", val));
         };
         _tabDelayInput.LostFocus += (_, _) =>
@@ -516,8 +536,14 @@ public sealed partial class MainWindow
             if (_suppressThemeSelectionEvent || !e.NewValue.HasValue) return;
             int val = Math.Clamp((int)Math.Round(e.NewValue.Value), 0, 50);
             if (val == _controller.Preferences.KeyPressIntervalMs) return;
+            int previous = _controller.Preferences.KeyPressIntervalMs;
             _controller.Preferences.KeyPressIntervalMs = val;
-            _controller.SavePreferences();
+            if (!_controller.SavePreferences())
+            {
+                _controller.Preferences.KeyPressIntervalMs = previous;
+                RefreshSettingsControls();
+                return;
+            }
             ShowTransientFooterNotice(I18n.Format("settings.applied_per_character_interval_set_ms", val));
         };
         _charIntervalInput.LostFocus += (_, _) =>
@@ -542,9 +568,16 @@ public sealed partial class MainWindow
         _hideQuickAccessOnBlurCheck.IsCheckedChanged += (_, _) =>
         {
             if (_suppressThemeSelectionEvent) return;
-            _controller.Preferences.HideQuickAccessOnBlur = _hideQuickAccessOnBlurCheck.IsChecked == true;
-            _controller.SavePreferences();
-            ShowTransientFooterNotice(_controller.Preferences.HideQuickAccessOnBlur
+            bool desired = _hideQuickAccessOnBlurCheck.IsChecked == true;
+            bool previous = _controller.Preferences.HideQuickAccessOnBlur;
+            _controller.Preferences.HideQuickAccessOnBlur = desired;
+            if (!_controller.SavePreferences())
+            {
+                _controller.Preferences.HideQuickAccessOnBlur = previous;
+                RefreshSettingsControls();
+                return;
+            }
+            ShowTransientFooterNotice(desired
                 ? I18n.Get("settings.enabled_quick_access_auto_hides_when_unfocused")
                 : I18n.Get("settings.auto_type.hide_on_blur_disabled"));
         };
@@ -574,9 +607,16 @@ public sealed partial class MainWindow
         {
             if (_suppressThemeSelectionEvent) return;
             if (!_controller.IsProActive) return;
-            _controller.Preferences.CopyTotpAfterAutofill = _copyTotpAfterFillCheck.IsChecked == true;
-            _controller.SavePreferences();
-            ShowTransientFooterNotice(_controller.Preferences.CopyTotpAfterAutofill
+            bool desired = _copyTotpAfterFillCheck.IsChecked == true;
+            bool previous = _controller.Preferences.CopyTotpAfterAutofill;
+            _controller.Preferences.CopyTotpAfterAutofill = desired;
+            if (!_controller.SavePreferences())
+            {
+                _controller.Preferences.CopyTotpAfterAutofill = previous;
+                RefreshSettingsControls();
+                return;
+            }
+            ShowTransientFooterNotice(desired
                 ? I18n.Get("settings.auto_type.copy_totp_enabled")
                 : I18n.Get("settings.disabled_do_not_copy_2fa_totp_code_after"));
         };
@@ -678,7 +718,13 @@ public sealed partial class MainWindow
             }
 
             _controller.Preferences.GitHubMirror = norm;
-            _controller.SavePreferences();
+            if (!_controller.SavePreferences())
+            {
+                _controller.Preferences.GitHubMirror = current;
+                _mirrorUrlBox.Text = current;
+                RefreshGitHubMirrorDisplays();
+                return;
+            }
             RefreshGitHubMirrorDisplays();
             ShowTransientFooterNotice(string.IsNullOrEmpty(norm)
                 ? I18n.Get("cli.configured_for_direct_github_connection")
@@ -719,7 +765,12 @@ public sealed partial class MainWindow
                 return;
             }
             _controller.Preferences.DefaultAutoTypeSequence = candidate;
-            _controller.SavePreferences();
+            if (!_controller.SavePreferences())
+            {
+                _controller.Preferences.DefaultAutoTypeSequence = current;
+                _defaultSequenceBox.Text = current;
+                return;
+            }
             _defaultSequenceBox.Text = candidate;
             ShowTransientFooterNotice(I18n.Format("settings.applied_global_default_sequence_updated", candidate));
         }

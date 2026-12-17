@@ -1,4 +1,7 @@
+using Avalonia;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using WardType.App.Platform;
 using WardType.App.Services;
@@ -81,6 +84,44 @@ public sealed class AutoLockPolicyTests
             monitor.Trigger();
             Dispatcher.UIThread.RunJobs();
             Assert.False(controller.IsUnlocked);
+        }
+        finally
+        {
+            try { dataDir.Delete(recursive: true); } catch { }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task PointerActivityResetsInactivityWatch()
+    {
+        var dataDir = Directory.CreateTempSubdirectory("wt-activity-");
+        try
+        {
+            var prefs = Preferences.Load(Path.Combine(dataDir.FullName, "settings.json"));
+            prefs.Language = "en-US";
+            using var controller = new AppController(
+                CreatePlatform(new FakeSessionMonitor()), new FakeVault(), prefs,
+                customDataDirectory: dataDir.FullName);
+            var window = new WardType.App.Views.MainWindow(controller);
+            window.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(80);
+                var before = controller.InactivityElapsed;
+                Assert.True(before >= TimeSpan.FromMilliseconds(50), $"Expected elapsed inactivity, got {before}.");
+
+                window.MouseDown(new Point(220, 220), MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+
+                var after = controller.InactivityElapsed;
+                Assert.True(after < before, $"Pointer input should reset inactivity (before={before}, after={after}).");
+            }
+            finally
+            {
+                window.RequestRealExit();
+                Dispatcher.UIThread.RunJobs();
+            }
         }
         finally
         {

@@ -121,6 +121,44 @@ public sealed class PacedAutoTypeRunnerTests
         Assert.Empty(io.Log);
     }
 
+    [Fact]
+    public async Task Leading_Delay_Does_Not_Report_Typing_Started_Before_Input_Begins()
+    {
+        var io = new RecordingIo();
+        int started = 0;
+        await PacedAutoTypeRunner.RunAsync(
+            CreateTarget(),
+            new AutoTypeStep[]
+            {
+                new DelayAutoTypeStep(30),
+                new TextAutoTypeStep("user", IsSensitive: false)
+            },
+            new AutoTypeExecutionOptions(OnTypingStarted: () => started++),
+            io,
+            CancellationToken.None);
+
+        Assert.Equal(1, started);
+    }
+
+    [Fact]
+    public async Task Interrupt_During_Leading_Delay_Does_Not_Report_Typing_Started()
+    {
+        var io = new RecordingIo { AbortOnGuardCall = 2 };
+        int started = 0;
+        await Assert.ThrowsAsync<AutoTypeException>(() => PacedAutoTypeRunner.RunAsync(
+            CreateTarget(),
+            new AutoTypeStep[]
+            {
+                new DelayAutoTypeStep(80),
+                new TextAutoTypeStep("user", IsSensitive: false)
+            },
+            new AutoTypeExecutionOptions(AbortOnUserInput: true, OnTypingStarted: () => started++),
+            io,
+            CancellationToken.None));
+
+        Assert.Equal(0, started);
+    }
+
     private static CapturedWindowTarget CreateTarget(nint focusHandle = 0) => new()
     {
         WindowHandle = 0x1234,

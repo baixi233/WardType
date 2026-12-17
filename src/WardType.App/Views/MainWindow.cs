@@ -509,6 +509,7 @@ public sealed partial class MainWindow : Window
         _totpTimer.Tick += (_, _) => UpdateLiveTotpDisplay();
 
         AddHandler(KeyDownEvent, OnWindowPreviewKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        UiControls.TrackActivity(this, _controller.TouchActivity);
 
         if (_controller.Platform.CheckAccessibilityTrust != null)
         {
@@ -534,7 +535,6 @@ public sealed partial class MainWindow : Window
             await _controller.EnsureStartupInitializedAsync();
             if (_controller.LanguagePackWarning is { } warning)
                 ShowTransientFooterNotice(warning, isError: true);
-            _ = _controller.TrySilentStartupUpdateCheckAsync();
             Dispatcher.UIThread.Post(WarmLazyPages, DispatcherPriority.ApplicationIdle);
         }
 
@@ -810,8 +810,6 @@ public sealed partial class MainWindow : Window
     // =========================================================================
     private async void OnWindowPreviewKeyDown(object? sender, KeyEventArgs e)
     {
-        _controller.TouchActivity();
-
         if (e.Key == Key.Escape && _quickRuleProbe != null)
         {
             e.Handled = true;

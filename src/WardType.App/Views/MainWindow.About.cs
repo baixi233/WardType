@@ -156,9 +156,16 @@ public sealed partial class MainWindow
         _autoCheckUpdatesToggle.IsCheckedChanged += (_, _) =>
         {
             if (_suppressAutoCheckToggleEvent) return;
-            _controller.Preferences.AutoCheckUpdates = _autoCheckUpdatesToggle.IsChecked == true;
-            _controller.SavePreferences();
-            ShowTransientFooterNotice(_controller.Preferences.AutoCheckUpdates
+            bool desired = _autoCheckUpdatesToggle.IsChecked == true;
+            bool previous = _controller.Preferences.AutoCheckUpdates;
+            _controller.Preferences.AutoCheckUpdates = desired;
+            if (!_controller.SavePreferences())
+            {
+                _controller.Preferences.AutoCheckUpdates = previous;
+                RefreshAboutPage();
+                return;
+            }
+            ShowTransientFooterNotice(desired
                 ? I18n.Get("updates.enabled_silent_startup_update_checks_at_most_once")
                 : I18n.Get("updates.disabled_automatic_update_checks_manual_check_only"));
         };
@@ -388,7 +395,7 @@ public sealed partial class MainWindow
             I18n.Get("about.third_party_view_notices"), UiIcons.Info);
         viewNoticesBtn.HorizontalAlignment = HorizontalAlignment.Left;
         viewNoticesBtn.Margin = new Thickness(0, 2, 0, 0);
-        viewNoticesBtn.Click += async (_, _) => await ShowTrackedDialogAsync<object?>(new ThirdPartyNoticesDialog());
+        viewNoticesBtn.Click += async (_, _) => await ShowTrackedDialogAsync<object?>(new ThirdPartyNoticesDialog(_controller.TouchActivity));
 
         _thirdPartyLicensesExpander = new Expander
         {

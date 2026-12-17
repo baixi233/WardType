@@ -131,6 +131,128 @@ public sealed class MultiAccountVaultTests
         finally { directory.Delete(recursive: true); }
     }
 
+    [AvaloniaFact]
+    public async Task QuickAccessInlineUnlockFailureKeepsRealErrorMessageVisible()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-quick-unlock-error-");
+        try
+        {
+            var vault = new InMemoryTestVault("synthetic", "session", new());
+            using var controller = new AppController(CreateTestPlatform(), vault,
+                new Preferences { Language = "en-US" }, customDataDirectory: directory.FullName);
+            await controller.InitializeStatusAsync();
+
+            var picker = new QuickAccessWindow(controller, new CapturedWindowTarget
+            {
+                Context = new WindowContext { Platform = DesktopPlatform.Windows, AppName = "Test Target" }
+            });
+            picker.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var unlockBox = Assert.Single(picker.GetVisualDescendants().OfType<TextBox>(),
+                    box => box.IsEffectivelyVisible && box.PasswordChar == '●');
+                unlockBox.Text = "wrong password";
+                unlockBox.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                for (int i = 0; i < 100 && !string.IsNullOrEmpty(unlockBox.Text); i++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(20);
+                }
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(string.Empty, unlockBox.Text);
+                Assert.Contains(picker.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.IsEffectivelyVisible && text.Text == "Invalid master password.");
+            }
+            finally
+            {
+                if (picker.IsVisible) picker.Close();
+            }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public async Task ClearQuickPinReturnsFalseAndReportsErrorWhenFileCannotBeDeleted()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-clear-pin-");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(directory.FullName, "quick-pin.bin"));
+            using var controller = new AppController(CreateTestPlatform(),
+                new InMemoryTestVault("synthetic", "session", new()),
+                new Preferences { Language = "en-US" }, customDataDirectory: directory.FullName);
+
+            Assert.False(controller.ClearQuickPin());
+            Assert.Equal(I18n.Get("vault.could_not_clear_local_quick_pin_file_check"), controller.LastStatusMessage);
+        }
+        finally { directory.Delete(recursive: true); }
+        await Task.CompletedTask;
+    }
+
+    [AvaloniaFact]
+    public async Task ResetApplicationIsRefusedWhileAccountOperationIsInFlight()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-reset-busy-");
+        try
+        {
+            var vault = new InMemoryTestVault("synthetic", "session", new());
+            using var controller = new AppController(CreateTestPlatform(), vault,
+                new Preferences { Language = "en-US" }, customDataDirectory: directory.FullName);
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
+
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            vault.BeforeSync = async ct => await release.Task.WaitAsync(ct);
+            var syncTask = controller.SyncVaultAsync();
+            Assert.True(controller.IsBusy);
+
+            await controller.ResetApplicationAsync(deleteDownloadedCores: false);
+
+            Assert.Equal(I18n.Get("accounts.vault_busy_another_operation_retry_auto_type_shortly"),
+                controller.LastStatusMessage);
+            Assert.Single(controller.Accounts);
+            Assert.True(controller.IsUnlocked);
+            release.SetResult();
+            await syncTask;
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public async Task SavePreferencesReportsErrorWhenSettingsCannotBeWritten()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-save-prefs-");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(directory.FullName, "settings.json"));
+            using var controller = new AppController(CreateTestPlatform(),
+                new InMemoryTestVault("synthetic", "session", new()),
+                new Preferences { Language = "en-US" }, customDataDirectory: directory.FullName);
+
+            Assert.False(controller.SavePreferences());
+            Assert.Equal(I18n.Get("settings.could_not_save"), controller.LastStatusMessage);
+        }
+        finally { directory.Delete(recursive: true); }
+        await Task.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData("https://vault.bitwarden.com", true, "https://vault.bitwarden.com")]
+    [InlineData("  https://vault.bitwarden.com/  ", true, "https://vault.bitwarden.com")]
+    [InlineData("https://vault.example.com/prefix", true, "https://vault.example.com/prefix")]
+    [InlineData("http://vault.bitwarden.com", false, "")]
+    [InlineData("https://user:pass@vault.bitwarden.com", false, "")]
+    [InlineData("https://vault.bitwarden.com/?next=1", false, "")]
+    [InlineData("https://vault.bitwarden.com/#section", false, "")]
+    [InlineData("", false, "")]
+    public void AccountLoginServerUrlValidationRejectsUnsafeComponents(string input, bool expectedValid, string expectedServer)
+    {
+        Assert.Equal(expectedValid, AccountLoginDialog.TryValidateServerUrl(input, out string server));
+        if (expectedValid)
+            Assert.Equal(expectedServer, server);
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]

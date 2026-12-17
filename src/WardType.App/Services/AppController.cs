@@ -199,18 +199,40 @@ public sealed class AppController : IDisposable
 
     internal string SettingsFilePath => Path.Combine(_dataDirectory, "settings.json");
 
-    public void SavePreferences() => Preferences.Save(SettingsFilePath);
+    public bool SavePreferences()
+    {
+        try
+        {
+            Preferences.Save(SettingsFilePath);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ReportStatus(I18n.Get("settings.could_not_save"));
+            return false;
+        }
+    }
 
     public void SetPrivateCliMode(bool enabled)
     {
-        if (Preferences.UsePrivateCliPipe == enabled) return;
+        bool previous = Preferences.UsePrivateCliPipe;
+        if (previous == enabled) return;
         Preferences.UsePrivateCliPipe = enabled;
         foreach (var account in _accounts)
         {
             if (account.Vault is BitwardenCliVault vault)
                 vault.SetPrivatePipeEnabled(enabled);
         }
-        SavePreferences();
+        if (!SavePreferences())
+        {
+            Preferences.UsePrivateCliPipe = previous;
+            foreach (var account in _accounts)
+            {
+                if (account.Vault is BitwardenCliVault vault)
+                    vault.SetPrivatePipeEnabled(previous);
+            }
+            RaiseStateChanged();
+        }
     }
 
     private AccountSession CreateSession(AccountProfile profile, IVault? vault = null) =>
@@ -317,6 +339,7 @@ public sealed class AppController : IDisposable
     public bool IsInitializing => _initializing;
     public bool IsUnlocked => _accounts.Any(a => a.IsUnlocked);
     public long VaultDataVersion => _vaultDataVersion;
+    internal TimeSpan InactivityElapsed => _activityWatch.Elapsed;
     public string LastStatusMessage => _lastStatusMessage;
     public AppUpdateCheckResult? LatestUpdateCheck => _latestUpdateCheck;
     public bool HasAvailableUpdate => _latestUpdateCheck?.HasUpdate == true;
@@ -552,8 +575,17 @@ public sealed class AppController : IDisposable
             return false;
         }
 
+        var previousModifiers = Preferences.Modifiers;
+        uint previousVirtualKey = Preferences.HotkeyVirtualKey;
         Preferences.SetGlobalHotkey(modifiers, virtualKey);
-        SavePreferences();
+        if (!SavePreferences())
+        {
+            Preferences.SetGlobalHotkey(previousModifiers, previousVirtualKey);
+            Platform.HotkeyService.TryRegister(previousModifiers, previousVirtualKey);
+            _hotkeyAvailable = Platform.HotkeyService.IsRegistered;
+            RaiseStateChanged();
+            return false;
+        }
         _hotkeyAvailable = true;
         _hotkeyWarningShown = false;
         ReportStatus(I18n.Format("vault.global_shortcut_updated_to", Preferences.HotkeyLabel));
@@ -584,10 +616,12 @@ public sealed class AppController : IDisposable
             if (TryChangeGlobalHotkey(modifiers, virtualKey))
                 return true;
 
-            errorMessage = I18n.Format(
-                "shortcuts.global.previous_shortcut_retained",
-                label,
-                Preferences.HotkeyLabel);
+            errorMessage = string.Equals(_lastStatusMessage, I18n.Get("settings.could_not_save"), StringComparison.Ordinal)
+                ? _lastStatusMessage
+                : I18n.Format(
+                    "shortcuts.global.previous_shortcut_retained",
+                    label,
+                    Preferences.HotkeyLabel);
             return false;
         }
 
@@ -601,8 +635,15 @@ public sealed class AppController : IDisposable
             return false;
         }
 
+        var previousBinding = Preferences.GetShortcut(actionId);
         Preferences.SetAppShortcut(actionId, modifiers, virtualKey);
-        SavePreferences();
+        if (!SavePreferences())
+        {
+            Preferences.SetAppShortcut(actionId, previousBinding.Modifiers, previousBinding.VirtualKey);
+            errorMessage = _lastStatusMessage;
+            RaiseStateChanged();
+            return false;
+        }
         ReportStatus(I18n.Format("vault.updated_shortcut_to", def.DisplayTitle, label));
         RaiseStateChanged();
         return true;
@@ -625,14 +666,16 @@ public sealed class AppController : IDisposable
 
         var globalDefault = ShortcutCatalog.GlobalQuickAccess.DefaultBinding;
         bool globalOk = TryChangeGlobalHotkey(globalDefault.Modifiers, globalDefault.VirtualKey);
-        SavePreferences();
-
         if (!globalOk)
         {
-            warningMessage = I18n.Format(
-                "shortcuts.reset_global_conflict",
-                globalDefault.FormatLabel());
-            ReportStatus(warningMessage);
+            bool clearedShortcutsSaved = SavePreferences();
+            warningMessage = clearedShortcutsSaved
+                ? I18n.Format(
+                    "shortcuts.reset_global_conflict",
+                    globalDefault.FormatLabel())
+                : _lastStatusMessage;
+            if (clearedShortcutsSaved)
+                ReportStatus(warningMessage);
             RaiseStateChanged();
             return false;
         }
@@ -1261,11 +1304,13 @@ public sealed class AppController : IDisposable
         RaiseStateChanged();
     }
 
-    public void ClearQuickPin()
+    public bool ClearQuickPin()
     {
-        if (!QuickUnlock.TryClearPin())
+        bool cleared = QuickUnlock.TryClearPin();
+        if (!cleared)
             ReportStatus(PinCleanupError);
         RaiseStateChanged();
+        return cleared;
     }
 
     private static string PinCleanupError =>
@@ -1402,6 +1447,13 @@ public sealed class AppController : IDisposable
 
     public async Task ResetApplicationAsync(bool deleteDownloadedCores)
     {
+        if (_disposed) return;
+        if (IsBusy)
+        {
+            ReportStatus(I18n.Get("accounts.vault_busy_another_operation_retry_auto_type_shortly"));
+            return;
+        }
+
         LockVault(I18n.Get("settings.resetting_application"));
         Interlocked.Increment(ref _globalBusyCount);
         RaiseStateChanged();

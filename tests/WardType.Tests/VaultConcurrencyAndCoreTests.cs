@@ -301,6 +301,29 @@ public sealed class VaultConcurrencyAndCoreTests
     }
 
     [Fact]
+    public async Task CoreManager_PagingStopsAtMaxReleasePages()
+    {
+        I18n.Configure(I18n.ZhCnCode);
+        int requested = 0;
+        using var client = new HttpClient(new StubHttpMessageHandler(request =>
+        {
+            int page = ++requested;
+            var body = $$"""[{"tag_name":"unstable-{{page}}"}]""";
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            };
+            response.Headers.TryAddWithoutValidation("Link",
+                $"<https://api.github.com/repos/bitwarden/clients/releases?per_page=40&page={page + 1}>; rel=\"next\"");
+            return response;
+        }));
+
+        await Assert.ThrowsAsync<CoreException>(() =>
+            CoreManager.GetReleasesAsync(null, null, CancellationToken.None, client));
+        Assert.Equal(CoreManager.MaxReleasePages, requested);
+    }
+
+    [Fact]
     public async Task CoreManager_Streams_Nonempty_Pages_And_Stops_At_Twenty_Unique_Oss_Releases()
     {
         string os = CoreManager.GetPlatformPackageSpec().OsToken;

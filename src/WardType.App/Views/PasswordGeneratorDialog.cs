@@ -54,6 +54,7 @@ public sealed class PasswordGeneratorDialog : Window
     public PasswordGeneratorDialog(AppController controller)
     {
         _controller = controller;
+        UiControls.TrackActivity(this, controller.TouchActivity);
         _openedUtc = UtcNow();
 
         Title = I18n.Get("generator.password_generator");

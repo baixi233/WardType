@@ -445,6 +445,18 @@ public static class UiControls
     };
 
     /// <summary>
+    /// Counts any pointer, wheel or keyboard interaction with <paramref name="window"/> as user activity
+    /// so the idle auto-lock timer is not driven by keyboard events alone.
+    /// </summary>
+    public static void TrackActivity(Window window, Action touch)
+    {
+        window.AddHandler(InputElement.PointerPressedEvent, (_, _) => touch(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        window.AddHandler(InputElement.PointerMovedEvent, (_, _) => touch(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        window.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => touch(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        window.AddHandler(InputElement.KeyDownEvent, (_, _) => touch(), RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    /// <summary>
     /// Gives a control an accessible name. Screen readers otherwise announce a TextBox, ComboBox or ListBox
     /// only by type, which leaves a password manager's fields unnamed.
     /// </summary>

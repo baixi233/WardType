@@ -55,6 +55,8 @@ public static class CoreManager
     private const int MaxExecutableBytes = 384 * 1024 * 1024;
     private const int ReleasePageSize = 40;
     public const int ReleaseListLimit = 20;
+    // Bound pagination so a broken or malicious mirror cannot keep returning unique invalid pages forever.
+    internal const int MaxReleasePages = 10;
 
     private static readonly Regex StableTag = new(@"\Acli-v([0-9]+\.[0-9]+\.[0-9]+)\z", RegexOptions.CultureInvariant);
     private static readonly Regex AssetDigest = new(@"\Asha256:([0-9a-fA-F]{64})\z", RegexOptions.CultureInvariant);
@@ -172,7 +174,7 @@ public static class CoreManager
                 var attemptResults = new List<CoreRelease>(ReleaseListLimit);
                 var attemptVersions = new HashSet<Version>();
                 var seenPages = new HashSet<string>(StringComparer.Ordinal);
-                for (int pageNumber = 1; attemptResults.Count < ReleaseListLimit; pageNumber++)
+                for (int pageNumber = 1; pageNumber <= MaxReleasePages && attemptResults.Count < ReleaseListLimit; pageNumber++)
                 {
                     var official = new Uri($"{ReleaseApi}?per_page={ReleasePageSize}&page={pageNumber}");
                     Uri url = mirrored ? BuildMirrorUri(normalizedMirror, official) : official;

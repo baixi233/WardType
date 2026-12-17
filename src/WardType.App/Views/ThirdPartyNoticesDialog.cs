@@ -16,8 +16,10 @@ public sealed class ThirdPartyNoticesDialog : Window
 {
     internal const string NoticesResourceName = "WardType.Assets.ThirdPartyNotices.txt";
 
-    public ThirdPartyNoticesDialog()
+    public ThirdPartyNoticesDialog(Action? onActivity = null)
     {
+        if (onActivity != null)
+            UiControls.TrackActivity(this, onActivity);
         Title = I18n.Get("pro.third_party_licenses");
         Icon = UiPalette.CreateBrandWindowIcon();
         Width = 760;
