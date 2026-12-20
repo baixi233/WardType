@@ -389,7 +389,12 @@ public sealed partial class MainWindow : Window
         void OnQuickThemeChecked(string mode)
         {
             if (_suppressQuickThemeEvent) return;
-            _controller.ChangeTheme(mode);
+            if (!_controller.ChangeTheme(mode))
+            {
+                SyncQuickThemeRadios();
+                RefreshSettingsThemeCombo();
+                return;
+            }
             RefreshSettingsThemeCombo();
             string modeLabel = mode switch
             {

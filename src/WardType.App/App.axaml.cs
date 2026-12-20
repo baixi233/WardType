@@ -307,7 +307,13 @@ public partial class App : Application
 
         bool previous = _controller.Preferences.AlwaysRunAsAdmin;
         _controller.Preferences.AlwaysRunAsAdmin = enable;
-        _controller.SavePreferences();
+        if (!_controller.SavePreferences())
+        {
+            _controller.Preferences.AlwaysRunAsAdmin = previous;
+            _switchingPrivileges = false;
+            notify?.Invoke(_controller.LastStatusMessage, true);
+            return;
+        }
 
         string? error = null;
         bool cancelled = false;

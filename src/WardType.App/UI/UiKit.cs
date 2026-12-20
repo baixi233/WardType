@@ -450,8 +450,15 @@ public static class UiControls
     /// </summary>
     public static void TrackActivity(Window window, Action touch)
     {
+        long lastMoveTicks = 0;
         window.AddHandler(InputElement.PointerPressedEvent, (_, _) => touch(), RoutingStrategies.Tunnel, handledEventsToo: true);
-        window.AddHandler(InputElement.PointerMovedEvent, (_, _) => touch(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        window.AddHandler(InputElement.PointerMovedEvent, (_, _) =>
+        {
+            long now = Environment.TickCount64;
+            if (now - Volatile.Read(ref lastMoveTicks) < 1000) return;
+            Volatile.Write(ref lastMoveTicks, now);
+            touch();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
         window.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => touch(), RoutingStrategies.Tunnel, handledEventsToo: true);
         window.AddHandler(InputElement.KeyDownEvent, (_, _) => touch(), RoutingStrategies.Tunnel, handledEventsToo: true);
     }

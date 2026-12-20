@@ -481,7 +481,7 @@ public sealed class AppController : IDisposable
 
     private void SaveAccountProfileSettings()
     {
-        try { Preferences.Save(Path.Combine(_dataDirectory, "settings.json")); }
+        try { Preferences.Save(SettingsFilePath); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new VaultException(I18n.Get("pro.could_not_save_account_settings_close_any_app"), ex);
@@ -502,7 +502,7 @@ public sealed class AppController : IDisposable
         {
             if (session != null) DeleteAccountData(profile.Id);
             Preferences.Accounts.RemoveAt(index);
-            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
+            Preferences.Save(SettingsFilePath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -685,20 +685,34 @@ public sealed class AppController : IDisposable
         return true;
     }
 
-    public void ChangeLanguage(string languageCode)
+    public bool ChangeLanguage(string languageCode)
     {
+        string previous = Preferences.Language;
         Preferences.Language = I18n.NormalizeCode(languageCode);
-        SavePreferences();
+        if (!SavePreferences())
+        {
+            Preferences.Language = previous;
+            RaiseStateChanged();
+            return false;
+        }
         I18n.Configure(Preferences.Language, forceNotify: true);
         RaiseStateChanged();
+        return true;
     }
 
-    public void ChangeTheme(string themeMode)
+    public bool ChangeTheme(string themeMode)
     {
+        string previous = Preferences.ThemeMode;
         Preferences.ThemeMode = themeMode;
-        SavePreferences();
+        if (!SavePreferences())
+        {
+            Preferences.ThemeMode = previous;
+            RaiseStateChanged();
+            return false;
+        }
         UiPalette.ApplyTheme(Preferences.ThemeMode);
         RaiseStateChanged();
+        return true;
     }
 
     public async Task<AppUpdateCheckResult?> CheckForAppUpdatesAsync(bool silent = false, CancellationToken externalToken = default)
@@ -780,7 +794,7 @@ public sealed class AppController : IDisposable
         Preferences.DefaultFillPreset = preset;
         try
         {
-            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
+            Preferences.Save(SettingsFilePath);
         }
         catch
         {
@@ -802,7 +816,7 @@ public sealed class AppController : IDisposable
         Preferences.AutoLockMinutes = normalized;
         try
         {
-            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
+            Preferences.Save(SettingsFilePath);
         }
         catch
         {
@@ -950,7 +964,8 @@ public sealed class AppController : IDisposable
                     if (_disposed || !ReferenceEquals(candidates, _pendingCliCandidates)) break;
                     try
                     {
-                        var version = await CoreManager.ValidateExecutableVersionAsync(candidate.FilePath, candidate.ExpectedVersion, token);
+                        var version = await CoreManager.ValidateExecutableVersionAsync(
+                            candidate.FilePath, candidate.ExpectedVersion, token, Platform.SignatureVerifier);
                         if (!_disposed && ReferenceEquals(candidates, _pendingCliCandidates))
                             SetActiveCore(candidate.FilePath, version);
                         break;
@@ -965,7 +980,7 @@ public sealed class AppController : IDisposable
                 if (ReferenceEquals(candidates, _pendingCliCandidates))
                 {
                     _pendingCliCandidates = [];
-                    if (firstError != null) ReportStatus(firstError.Message);
+                    if (_cliPath == null && firstError != null) ReportStatus(firstError.Message);
                 }
                 if (_disposed || _cliPath == null) return;
             }
@@ -1031,7 +1046,7 @@ public sealed class AppController : IDisposable
             session.Profile.Server = credentials.Server.Trim().TrimEnd('/');
             if (ReferenceEquals(session, PrimaryAccount))
                 Preferences.Server = session.Profile.Server;
-            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
+            Preferences.Save(SettingsFilePath);
 
             await SignInAndUnlockFromFormAsync(session, credentials, totpCode, token);
 
@@ -1414,7 +1429,7 @@ public sealed class AppController : IDisposable
                 .Select(kv => kv.Key)
                 .ToList();
             foreach (var key in keysToRemove) Preferences.Bindings.Remove(key);
-            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
+            Preferences.Save(SettingsFilePath);
 
             string message = !isOnlyProfile
                 ? I18n.Format("accounts.signed_out_cleared_its_saved_credentials", profile.GetDisplayLabel())
@@ -1448,14 +1463,14 @@ public sealed class AppController : IDisposable
     public async Task ResetApplicationAsync(bool deleteDownloadedCores)
     {
         if (_disposed) return;
-        if (IsBusy)
+        // Atomically reserve the global busy slot so no concurrent foreground/background op races into Dispose().
+        if (Interlocked.Increment(ref _globalBusyCount) != 1 || _accounts.Any(a => a.IsBusy))
         {
+            Interlocked.Decrement(ref _globalBusyCount);
             ReportStatus(I18n.Get("accounts.vault_busy_another_operation_retry_auto_type_shortly"));
             return;
         }
 
-        LockVault(I18n.Get("settings.resetting_application"));
-        Interlocked.Increment(ref _globalBusyCount);
         RaiseStateChanged();
 
         try
@@ -1465,6 +1480,14 @@ public sealed class AppController : IDisposable
                 ReportStatus(PinCleanupError);
                 return;
             }
+            // Include the legacy root credential if an earlier migration left it behind.
+            if (!new SavedCredentialStore(_dataDirectory).TryClear())
+            {
+                ReportStatus(CredentialCleanupError);
+                return;
+            }
+
+            LockVault(I18n.Get("settings.resetting_application"));
             foreach (var acc in _accounts)
             {
                 if (acc.Status == VaultStatus.SignedIn && !string.IsNullOrEmpty(_cliPath))
@@ -1475,12 +1498,6 @@ public sealed class AppController : IDisposable
                 acc.LastError = null;
             }
 
-            // Include the legacy root credential if an earlier migration left it behind.
-            if (!new SavedCredentialStore(_dataDirectory).TryClear())
-            {
-                ReportStatus(CredentialCleanupError);
-                return;
-            }
             DeleteDirectoryIfPresent(Path.Combine(_dataDirectory, "accounts"));
             DeleteDirectoryIfPresent(Path.Combine(_dataDirectory, "vault"));
             DeleteDirectoryIfPresent(Path.Combine(_dataDirectory, "updates"));
@@ -1504,7 +1521,7 @@ public sealed class AppController : IDisposable
             }
 
             Preferences.ResetToDefaults(clearCliPath: deleteDownloadedCores);
-            Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
+            Preferences.Save(SettingsFilePath);
 
             RebuildAggregatedSnapshots(bumpVersion: true);
 
@@ -1799,8 +1816,11 @@ public sealed class AppController : IDisposable
         if (!File.Exists(exePath) || !string.Equals(Path.GetFileName(exePath), expectedName, StringComparison.OrdinalIgnoreCase))
             throw new CoreException(I18n.Format("vault.please_select_a_valid_file", expectedName));
 
-        var actualVersion = await CoreManager.ValidateExecutableVersionAsync(exePath, expectedVersion,
-            PrimaryAccount?.LifetimeToken ?? CancellationToken.None);
+        var actualVersion = await CoreManager.ValidateExecutableVersionAsync(
+            exePath,
+            expectedVersion,
+            PrimaryAccount?.LifetimeToken ?? CancellationToken.None,
+            Platform.SignatureVerifier);
 
         if (_disposed) return;
 
@@ -1821,7 +1841,7 @@ public sealed class AppController : IDisposable
             Preferences.Cli = exePath;
             try
             {
-                Preferences.Save(Path.Combine(_dataDirectory, "settings.json"));
+                Preferences.Save(SettingsFilePath);
             }
             catch
             {

@@ -64,7 +64,11 @@ public sealed partial class MainWindow
             if (_languageCombo.SelectedItem is LanguageOption selected)
             {
                 string chosenCode = selected.Code;
-                _controller.ChangeLanguage(chosenCode);
+                if (!_controller.ChangeLanguage(chosenCode))
+                {
+                    RefreshSettingsControls();
+                    return;
+                }
                 string displayLabel = I18n.GetSupportedOptions()
                     .FirstOrDefault(o => string.Equals(o.Code, chosenCode, StringComparison.OrdinalIgnoreCase))
                     ?.NativeLabel ?? selected.NativeLabel;
@@ -131,7 +135,12 @@ public sealed partial class MainWindow
                 2 => "dark",
                 _ => "system"
             };
-            _controller.ChangeTheme(mode);
+            if (!_controller.ChangeTheme(mode))
+            {
+                RefreshSettingsControls();
+                SyncQuickThemeRadios();
+                return;
+            }
             SyncQuickThemeRadios();
             string label = _themeCombo.SelectedItem?.ToString() ?? mode;
             ShowTransientFooterNotice(I18n.Format("settings.applied_theme_switched_to", label));
