@@ -44,6 +44,8 @@ public sealed class PasswordGeneratorDialog : Window
     private bool _isClosing;
 
     internal Func<DateTime> UtcNow { private get; set; } = () => DateTime.UtcNow;
+    internal bool HideSynchronouslyOnDeactivate { get; set; } = OperatingSystem.IsMacOS();
+    internal Func<bool>? IsWindowActiveForTest { private get; set; }
 
     internal void SetClockForTest(Func<DateTime> utcNow)
     {
@@ -277,11 +279,26 @@ public sealed class PasswordGeneratorDialog : Window
         // the first moments avoids closing on the activation that opened it.
         if ((UtcNow() - _openedUtc).TotalMilliseconds < 180) return;
 
-        // Hide synchronously so macOS AppKit / child-window z-order callbacks cannot flash the
-        // owned window back to the front while Close() runs on the next dispatcher turn.
-        _isClosing = true;
-        Hide();
-        Dispatcher.UIThread.Post(Close);
+        if (HideSynchronouslyOnDeactivate)
+        {
+            // Hide synchronously so macOS AppKit / child-window z-order callbacks cannot flash the
+            // owned window back to the front while Close() runs on the next dispatcher turn.
+            _isClosing = true;
+            Hide();
+            Dispatcher.UIThread.Post(Close);
+            return;
+        }
+
+        // On Windows, hiding an owned window synchronously inside WM_ACTIVATE(WA_INACTIVE) runs
+        // before the clicked owner finishes becoming active, so Win32 falls back to the next
+        // top-level window in z-order and pushes the main window behind it. Let activation settle
+        // first, then close the already-inactive dialog (same pattern as QuickAccessWindow).
+        Dispatcher.UIThread.Post(() =>
+        {
+            bool active = IsWindowActiveForTest?.Invoke() ?? IsActive;
+            if (!_closeOnDeactivate || _isClosing || !IsVisible || active) return;
+            Close();
+        }, DispatcherPriority.Background);
     }
 
     private void Regenerate()

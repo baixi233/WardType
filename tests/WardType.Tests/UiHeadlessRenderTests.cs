@@ -378,7 +378,7 @@ public sealed class UiHeadlessRenderTests
     }
 
     [AvaloniaFact]
-    public async Task DeactivatingThePasswordGeneratorHidesImmediatelyAndCloses()
+    public async Task DeactivatingThePasswordGeneratorUsesPlatformAppropriateCloseTiming()
     {
         var dataDirectory = Directory.CreateTempSubdirectory("wt-gen-blur-close-");
         try
@@ -397,28 +397,59 @@ public sealed class UiHeadlessRenderTests
                 var navGenerator = Assert.Single(main.GetVisualDescendants().OfType<Button>(), button =>
                     button.GetVisualDescendants().OfType<TextBlock>()
                         .Any(text => text.Text == I18n.Get("generator.password_generator")));
+
+                // macOS path: synchronous hide prevents AppKit child-window flicker before Close().
                 navGenerator.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
-                var generator = Assert.Single(main.OwnedWindows.OfType<PasswordGeneratorDialog>());
-                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                generator.Closed += (_, _) => closed.TrySetResult();
+                var macGenerator = Assert.Single(main.OwnedWindows.OfType<PasswordGeneratorDialog>());
+                Assert.Equal(OperatingSystem.IsMacOS(), macGenerator.HideSynchronouslyOnDeactivate);
+                macGenerator.HideSynchronouslyOnDeactivate = true;
+                var macClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                macGenerator.Closed += (_, _) => macClosed.TrySetResult();
 
                 var fakeNow = new DateTime(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
-                generator.SetClockForTest(() => fakeNow);
+                macGenerator.SetClockForTest(() => fakeNow);
 
                 // An immediate open-time bounce inside the 180 ms settle window must leave it visible.
                 fakeNow = fakeNow.AddMilliseconds(50);
-                generator.HandleDeactivated();
-                Assert.True(generator.IsVisible);
+                macGenerator.HandleDeactivated();
+                Assert.True(macGenerator.IsVisible);
 
-                // Past the 180 ms open-settle window, deactivating must hide the generator
-                // synchronously (no child-window re-ordering flicker) and then close it.
+                // Past the 180 ms open-settle window, macOS hides synchronously then closes.
                 fakeNow = fakeNow.AddMilliseconds(200);
-                generator.HandleDeactivated();
-                Assert.False(generator.IsVisible);
+                macGenerator.HandleDeactivated();
+                Assert.False(macGenerator.IsVisible);
 
-                await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await macClosed.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Dispatcher.UIThread.RunJobs();
+                Assert.Empty(main.OwnedWindows.OfType<PasswordGeneratorDialog>());
+
+                // Windows/non-macOS path: never call Hide() synchronously inside Deactivated
+                // (WM_ACTIVATE(WA_INACTIVE)) or Win32 can push the owner behind the next window.
+                navGenerator.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                var winGenerator = Assert.Single(main.OwnedWindows.OfType<PasswordGeneratorDialog>());
+                winGenerator.HideSynchronouslyOnDeactivate = false;
+                var winClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                winGenerator.Closed += (_, _) => winClosed.TrySetResult();
+
+                // First verify that re-activating before the background turn cancels the deferred close.
+                fakeNow = new DateTime(2026, 6, 1, 12, 5, 0, DateTimeKind.Utc);
+                winGenerator.SetClockForTest(() => fakeNow);
+                fakeNow = fakeNow.AddMilliseconds(250);
+                winGenerator.IsWindowActiveForTest = () => true;
+                winGenerator.HandleDeactivated();
+                Assert.True(winGenerator.IsVisible);
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
+                Assert.True(winGenerator.IsVisible);
+
+                // Once inactive on the background turn, the dialog closes cleanly.
+                winGenerator.IsWindowActiveForTest = () => false;
+                winGenerator.HandleDeactivated();
+                Assert.True(winGenerator.IsVisible);
+
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Background);
+                await winClosed.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Assert.Empty(main.OwnedWindows.OfType<PasswordGeneratorDialog>());
             }
             finally
