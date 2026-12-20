@@ -82,9 +82,32 @@ public sealed class MacOsPlatformTests
             Executable=/tmp/bw
             Identifier=com.bitwarden.cli
             Format=Mach-O thin (arm64)
+            TeamIdentifier=LTZ2PFU5D6
             Authority=Developer ID Application: Bitwarden Inc. (LTZ2PFU5D6)
             Authority=Developer ID Certification Authority
             Authority=Apple Root CA
+            """;
+
+        const string missingTeamIdCodesign = """
+            Executable=/tmp/bw
+            Identifier=com.bitwarden.cli
+            Authority=Developer ID Application: Bitwarden Inc. (LTZ2PFU5D6)
+            Authority=Developer ID Certification Authority
+            """;
+
+        const string wrongTeamIdCodesign = """
+            Executable=/tmp/bw
+            Identifier=com.bitwarden.cli
+            TeamIdentifier=WRONGTEAM1
+            Authority=Developer ID Application: Bitwarden Inc. (LTZ2PFU5D6)
+            Authority=Developer ID Certification Authority
+            """;
+
+        const string substringSpoofCodesign = """
+            Executable=/tmp/bw
+            TeamIdentifier=LTZ2PFU5D6
+            Authority=Developer ID Application: Evil Bitwarden Inc Clone (LTZ2PFU5D6)
+            Authority=Developer ID Certification Authority
             """;
 
         const string spoofedCodesign = """
@@ -99,6 +122,11 @@ public sealed class MacOsPlatformTests
             """;
 
         Assert.True(MacOsCodeSignVerifier.HasValidBitwardenAuthority(validCodesign));
+        Assert.True(MacOsCodeSignVerifier.HasValidBitwardenAuthority(validCodesign, requireTeamIdentifier: true));
+        Assert.True(MacOsCodeSignVerifier.HasValidBitwardenAuthority(missingTeamIdCodesign));
+        Assert.False(MacOsCodeSignVerifier.HasValidBitwardenAuthority(missingTeamIdCodesign, requireTeamIdentifier: true));
+        Assert.False(MacOsCodeSignVerifier.HasValidBitwardenAuthority(wrongTeamIdCodesign));
+        Assert.False(MacOsCodeSignVerifier.HasValidBitwardenAuthority(substringSpoofCodesign));
         Assert.False(MacOsCodeSignVerifier.HasValidBitwardenAuthority(spoofedCodesign));
         Assert.False(MacOsCodeSignVerifier.HasValidBitwardenAuthority(adHocCodesign));
         Assert.False(MacOsCodeSignVerifier.HasValidBitwardenAuthority(string.Empty));

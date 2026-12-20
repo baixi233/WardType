@@ -317,6 +317,9 @@ public sealed class AppUpdateManagerTests
                 string license = Path.Combine(unicodeDir, "LICENSE");
                 File.WriteAllText(license, "previous project license");
                 string scriptPath = AppUpdateManager.StageWindowsSelfUpdateScript(zipPath, fakeExe, int.MaxValue, unicodeDir);
+                string scriptText = File.ReadAllText(scriptPath);
+                string expectedHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("MZ-fake-wardtype-binary"))).ToLowerInvariant();
+                Assert.Contains($"$expectedStagedHash = '{expectedHash}'", scriptText, StringComparison.Ordinal);
                 using var updater = AppUpdateManager.LaunchWindowsUpdaterScript(scriptPath);
                 await updater.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
                 Assert.Equal(1, updater.ExitCode);

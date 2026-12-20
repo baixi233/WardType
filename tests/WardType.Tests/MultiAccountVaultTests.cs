@@ -1195,6 +1195,29 @@ public sealed class MultiAccountVaultTests
         finally { directory.Delete(recursive: true); }
     }
 
+    [Fact]
+    public void ChangeLanguage_And_ChangeTheme_RollBack_When_SavePreferences_Fails()
+    {
+        var directory = Directory.CreateTempSubdirectory("wardtype-lang-theme-save-fail-");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(directory.FullName, "settings.json"));
+            var prefs = new Preferences { Language = "zh-CN", ThemeMode = "system" };
+            var vault = new InMemoryTestVault("synthetic", "session", new());
+            using var controller = new AppController(CreateTestPlatform(), vault, prefs,
+                customDataDirectory: directory.FullName);
+
+            Assert.False(controller.ChangeLanguage("en-US"));
+            Assert.Equal("zh-CN", controller.Preferences.Language);
+            Assert.Equal(I18n.Get("settings.could_not_save"), controller.LastStatusMessage);
+
+            Assert.False(controller.ChangeTheme("dark"));
+            Assert.Equal("system", controller.Preferences.ThemeMode);
+            Assert.Equal(I18n.Get("settings.could_not_save"), controller.LastStatusMessage);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     private static PlatformServices CreateTestPlatform(
         DummyAutoTypeInjector? injector = null,
         DummyWindowPlatform? windowPlatform = null,

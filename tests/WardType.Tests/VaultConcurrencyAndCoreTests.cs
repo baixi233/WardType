@@ -68,8 +68,21 @@ public sealed class VaultConcurrencyAndCoreTests
             string supportedCli = await CompileFakeBitwardenCliAsync(Directory.CreateDirectory(Path.Combine(root, "supported")).FullName, "2025.9.0");
             string commercialCli = await CompileFakeBitwardenCliAsync(Directory.CreateDirectory(Path.Combine(root, "bit")).FullName,
                 "2025.9.0", commercial: true);
+            static WardType.App.Platform.PlatformServices CreateUnsignedTestPlatform()
+            {
+                var defaults = WardType.App.Platform.PlatformServices.CreateDefault();
+                return new WardType.App.Platform.PlatformServices
+                {
+                    WindowPlatform = defaults.WindowPlatform,
+                    AutoTypeInjector = defaults.AutoTypeInjector,
+                    HotkeyService = defaults.HotkeyService,
+                    SessionMonitor = defaults.SessionMonitor,
+                    SignatureVerifier = null
+                };
+            }
+
             var prefs = new Preferences { Cli = oldCli, Accounts = new() { new AccountProfile { Id = AccountProfile.DefaultAccountId } } };
-            using var controller = new AppController(customPreferences: prefs, customDataDirectory: root);
+            using var controller = new AppController(CreateUnsignedTestPlatform(), customPreferences: prefs, customDataDirectory: root);
             Assert.Null(controller.CliPath);
 
             await controller.InitializeStatusAsync();
@@ -98,7 +111,7 @@ public sealed class VaultConcurrencyAndCoreTests
             File.Copy(supportedCli, Path.Combine(mislabeled, BitwardenCliVault.CliExecutableName));
             string compatibleCli = Path.Combine(compatible, BitwardenCliVault.CliExecutableName);
             File.Copy(supportedCli, compatibleCli);
-            using var discovered = new AppController(customPreferences: new Preferences(), customDataDirectory: root);
+            using var discovered = new AppController(CreateUnsignedTestPlatform(), customPreferences: new Preferences(), customDataDirectory: root);
             await discovered.InitializeStatusAsync();
             Assert.Equal(compatibleCli, discovered.CliPath);
             Assert.Equal(new Version(2025, 9, 0), discovered.CoreVersion);
@@ -1001,6 +1014,27 @@ public sealed class VaultConcurrencyAndCoreTests
             var fallback = await vault.GetLoginAsync("pipe-item", CancellationToken.None);
             Assert.Equal("pipe-pass", fallback.Password);
             Assert.True(File.Exists(Path.Combine(workDir.FullName, "get_item_log.txt")));
+        }
+        finally
+        {
+            try { workDir.Delete(recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task ValidateExecutableVersionAsync_Verifies_Signature_Before_Running_Executable()
+    {
+        var workDir = Directory.CreateTempSubdirectory("wt-cli-sig-precheck-");
+        try
+        {
+            string fakePath = Path.Combine(workDir.FullName, BitwardenCliVault.CliExecutableName);
+            await File.WriteAllTextAsync(fakePath, "not-a-real-binary");
+            var verifier = new StubSignatureVerifier(_ => throw new CoreException("publisher rejected"));
+
+            var ex = await Assert.ThrowsAsync<CoreException>(() =>
+                CoreManager.ValidateExecutableVersionAsync(fakePath, expectedVersion: null, CancellationToken.None, verifier));
+
+            Assert.Equal("publisher rejected", ex.Message);
         }
         finally
         {

@@ -81,6 +81,24 @@ public sealed class Win32WindowPlatformTests
     }
 
     [Fact]
+    public void IsDirectoryAdminProtected_Rejects_UserWritable_Temp_And_Accepts_SystemDirectory()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var tempDir = Directory.CreateTempSubdirectory("wt-acl-check-");
+        try
+        {
+            Assert.False(StartupAndElevationService.IsDirectoryAdminProtected(tempDir.FullName));
+            Assert.True(StartupAndElevationService.IsDirectoryAdminProtected(Environment.SystemDirectory));
+            Assert.False(StartupAndElevationService.IsDirectoryAdminProtected(null));
+        }
+        finally
+        {
+            try { tempDir.Delete(recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
     public async Task RestoreTargetWindowCoreAsync_RestoresChildControl_WhenRootWindowAlreadyForeground()
     {
         var harness = new RestoreHarness(initialForeground: RootHwnd, initialFocus: ResetFocusHwnd);
