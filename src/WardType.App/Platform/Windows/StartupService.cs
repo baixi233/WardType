@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32;
@@ -169,6 +171,68 @@ public static class StartupAndElevationService
         }
     }
 
+    /// <summary>
+    /// Returns true only when the given Windows directory exists, is owned by a trusted system/admin SID
+    /// (SYSTEM, Administrators, or TrustedInstaller), and does not grant Allow write/modify permissions
+    /// to any other principal (including the current non-admin user). Fails closed when ACL inspection fails.
+    /// </summary>
+    public static bool IsDirectoryAdminProtected(string? directoryPath)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(directoryPath))
+            return false;
+
+        return IsDirectoryAdminProtectedWindows(directoryPath);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool IsDirectoryAdminProtectedWindows(string directoryPath)
+    {
+        try
+        {
+            string fullPath = Path.GetFullPath(directoryPath);
+            if (!Directory.Exists(fullPath))
+                return false;
+
+            // Atomic write/delete/ACL bits only: composite flags (Modify, FullControl, Write) also contain
+            // Read/Execute/Synchronize bits and would false-positive on ReadAndExecute ACEs.
+            const FileSystemRights unsafeRights =
+                FileSystemRights.WriteData |
+                FileSystemRights.AppendData |
+                FileSystemRights.WriteAttributes |
+                FileSystemRights.WriteExtendedAttributes |
+                FileSystemRights.Delete |
+                FileSystemRights.DeleteSubdirectoriesAndFiles |
+                FileSystemRights.ChangePermissions |
+                FileSystemRights.TakeOwnership;
+
+            var trustedSids = new HashSet<SecurityIdentifier>
+            {
+                new(WellKnownSidType.LocalSystemSid, null),
+                new(WellKnownSidType.BuiltinAdministratorsSid, null),
+                new("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464") // NT SERVICE\TrustedInstaller
+            };
+
+            var security = new DirectoryInfo(fullPath).GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
+            if (security.GetOwner(typeof(SecurityIdentifier)) is not SecurityIdentifier owner || !trustedSids.Contains(owner))
+                return false;
+
+            foreach (AuthorizationRule rawRule in security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)))
+            {
+                if (rawRule is not FileSystemAccessRule rule) continue;
+                if (rule.AccessControlType != AccessControlType.Allow) continue;
+                if ((rule.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+                if ((rule.FileSystemRights & unsafeRights) == 0) continue;
+                if (rule.IdentityReference is not SecurityIdentifier sid || !trustedSids.Contains(sid))
+                    return false;
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static bool CreateElevatedAutoStartTask(string exePath)
     {
         if (!OperatingSystem.IsWindows()) return false;
@@ -178,6 +242,11 @@ public static class StartupAndElevationService
             using var identity = WindowsIdentity.GetCurrent();
             string userId = identity.Name;
             string workingDir = Path.GetDirectoryName(exePath) ?? Preferences.AppDirectory;
+            if (!IsDirectoryAdminProtected(workingDir))
+            {
+                Services.DiagnosticsLog.Default.Info("startup", "Refused silent elevated auto-start task for a non-admin-protected directory.");
+                return false;
+            }
 
             string escapedUser = SecurityElement.Escape(userId) ?? userId;
             string escapedExe = SecurityElement.Escape(exePath) ?? exePath;

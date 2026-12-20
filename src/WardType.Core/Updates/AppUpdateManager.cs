@@ -694,6 +694,39 @@ public static class AppUpdateManager
         string scriptPath = Path.Combine(updatesDirectory, $"apply-update-{updateId:N}.ps1");
         string readyPath = WindowsUpdateReadyPath(updatesDirectory, updateId);
 
+        string stagedSha256;
+        try
+        {
+            using var zip = ZipFile.OpenRead(verifiedZipPath);
+            var entry = zip.Entries.FirstOrDefault(e =>
+                string.Equals(Path.GetFileName(e.FullName), "WardType.exe", StringComparison.OrdinalIgnoreCase));
+            if (entry == null || entry.Length <= 0 || entry.Length > MaxArchiveBytes)
+                throw new CoreException(I18n.Get("updates.valid_wardtype_exe_not_found_inside_update_archive"));
+
+            using (var src = entry.Open())
+            {
+                if (src.ReadByte() != 'M' || src.ReadByte() != 'Z')
+                    throw new CoreException(I18n.Get("updates.extracted_wardtype_exe_has_invalid_pe_header"));
+                using var dst = new FileStream(stagedExe, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                dst.Write("MZ"u8);
+                GitHubHttpsClient.CopyBounded(
+                    src,
+                    dst,
+                    MaxArchiveBytes - 2,
+                    () => new CoreException(I18n.Get("updates.package_too_large")));
+            }
+            using (var verifyStream = File.OpenRead(stagedExe))
+                stagedSha256 = Convert.ToHexString(SHA256.HashData(verifyStream)).ToLowerInvariant();
+            StageWindowsUpdateNotices(zip, entry, stagedSupportDirectory);
+        }
+        catch
+        {
+            try { File.Delete(stagedExe); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { Directory.Delete(supportDirectory, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { File.Delete(scriptPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
+
         string script = $$"""
 $ErrorActionPreference = 'Stop'
 $target = {{PowerShellPathLiteral(currentExePath)}}
@@ -703,6 +736,7 @@ $rejected = {{PowerShellPathLiteral(rejectedExe)}}
 $archive = {{PowerShellPathLiteral(verifiedZipPath)}}
 $ready = {{PowerShellPathLiteral(readyPath)}}
 $scriptFile = {{PowerShellPathLiteral(scriptPath)}}
+$expectedStagedHash = '{{stagedSha256}}'
 $supportRoot = {{PowerShellPathLiteral(supportDirectory)}}
 $supportIncoming = Join-Path $supportRoot 'incoming'
 $supportBackup = Join-Path $supportRoot 'backup'
@@ -728,6 +762,19 @@ try {
     $previous = Get-Process -Id {{currentPid.ToString(CultureInfo.InvariantCulture)}} -ErrorAction SilentlyContinue
     if ($previous -and -not $previous.WaitForExit(60000)) { throw 'WardType did not exit.' }
     $previousExited = $true
+
+    $hashStream = [IO.File]::OpenRead($staged)
+    try {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            $actualStagedHash = ([BitConverter]::ToString($sha.ComputeHash($hashStream))).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $sha.Dispose()
+        }
+    } finally {
+        $hashStream.Dispose()
+    }
+    if ($actualStagedHash -ne $expectedStagedHash) { throw 'Staged WardType executable integrity check failed.' }
 
     [IO.File]::Replace($staged, $target, $backup)
     $replaced = $true
@@ -795,25 +842,6 @@ finally {
 
         try
         {
-            using var zip = ZipFile.OpenRead(verifiedZipPath);
-            var entry = zip.Entries.FirstOrDefault(e =>
-                string.Equals(Path.GetFileName(e.FullName), "WardType.exe", StringComparison.OrdinalIgnoreCase));
-            if (entry == null || entry.Length <= 0 || entry.Length > MaxArchiveBytes)
-                throw new CoreException(I18n.Get("updates.valid_wardtype_exe_not_found_inside_update_archive"));
-
-            using (var src = entry.Open())
-            {
-                if (src.ReadByte() != 'M' || src.ReadByte() != 'Z')
-                    throw new CoreException(I18n.Get("updates.extracted_wardtype_exe_has_invalid_pe_header"));
-                using var dst = new FileStream(stagedExe, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                dst.Write("MZ"u8);
-                GitHubHttpsClient.CopyBounded(
-                    src,
-                    dst,
-                    MaxArchiveBytes - 2,
-                    () => new CoreException(I18n.Get("updates.package_too_large")));
-            }
-            StageWindowsUpdateNotices(zip, entry, stagedSupportDirectory);
             File.WriteAllText(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
             return scriptPath;
         }

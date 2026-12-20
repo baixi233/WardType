@@ -77,9 +77,14 @@ public static class CoreManager
     }
 
     public static async Task<Version> ValidateExecutableVersionAsync(
-        string executablePath, Version? expectedVersion, CancellationToken token)
+        string executablePath,
+        Version? expectedVersion,
+        CancellationToken token,
+        ICoreSignatureVerifier? signatureVerifier = null)
     {
         if (expectedVersion != null) EnsureSupportedVersion(expectedVersion);
+        // Verify publisher signature before executing any CLI command (e.g. --version / --help).
+        signatureVerifier?.VerifyPublisher(executablePath, token);
 
         string probeDirectory = Path.Combine(Path.GetTempPath(), "wardtype-cli-probe-" + Guid.NewGuid().ToString("N"));
         using var probe = new BitwardenCliVault(executablePath, probeDirectory);

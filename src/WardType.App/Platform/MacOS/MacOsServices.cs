@@ -249,50 +249,72 @@ public sealed class MacOsHotkeyAndSessionService : IGlobalHotkeyPlatform, ISessi
 /// </summary>
 public sealed class MacOsCodeSignVerifier : ICoreSignatureVerifier
 {
+    public const string BitwardenTeamIdentifier = "LTZ2PFU5D6";
+    private const string BitwardenDesignatedRequirement =
+        "anchor apple generic and certificate leaf[subject.OU] = \"" + BitwardenTeamIdentifier + "\"";
+
     public void VerifyPublisher(string executablePath, CancellationToken token)
     {
         if (!OperatingSystem.IsMacOS()) return;
         token.ThrowIfCancellationRequested();
 
-        RunCodesign(new[] { "--verify", "--deep", "--strict", executablePath }, token, out int verifyExit, out string verifyErr);
+        RunCodesign(
+            new[] { "--verify", "--deep", "--strict", "-R=" + BitwardenDesignatedRequirement, executablePath },
+            token,
+            out int verifyExit,
+            out _);
         if (verifyExit != 0)
         {
             throw new CoreException(I18n.Get("macos.cli_signing_verification_failed"));
         }
 
         RunCodesign(new[] { "-dvv", executablePath }, token, out int infoExit, out string infoErr);
-        if (infoExit != 0 || !HasValidBitwardenAuthority(infoErr))
+        if (infoExit != 0 || !HasValidBitwardenAuthority(infoErr, requireTeamIdentifier: true))
         {
             throw new CoreException(I18n.Get("macos.bw_macos_code_signing_authority_does_not_match"));
         }
     }
 
     /// <summary>
-    /// Parses <c>codesign -dvv</c> output and verifies the leaf signing authority belongs to Bitwarden Inc.
+    /// Parses <c>codesign -dvv</c> output and verifies the leaf signing authority and Team ID belong to Bitwarden Inc.
     /// </summary>
-    public static bool HasValidBitwardenAuthority(string codesignOutput)
+    public static bool HasValidBitwardenAuthority(string codesignOutput, bool requireTeamIdentifier = false)
     {
         if (string.IsNullOrWhiteSpace(codesignOutput))
             return false;
 
+        bool validLeafAuthority = false;
+        bool sawLeafAuthority = false;
+        bool sawTeamId = false;
+        bool validTeamId = false;
+
         foreach (string rawLine in codesignOutput.Split('\n'))
         {
             string line = rawLine.Trim();
-            if (!line.StartsWith("Authority=", StringComparison.Ordinal))
-                continue;
-
-            string authority = line.Substring("Authority=".Length).Trim();
-            if (authority.Contains("Bitwarden Inc", StringComparison.OrdinalIgnoreCase) ||
-                authority.Contains("Bitwarden, Inc", StringComparison.OrdinalIgnoreCase))
+            if (!sawLeafAuthority && line.StartsWith("Authority=", StringComparison.Ordinal))
             {
-                return true;
+                sawLeafAuthority = true;
+                string authority = line.Substring("Authority=".Length).Trim();
+                // Inspect only the first (leaf) Authority= entry so intermediate/root CAs cannot spoof it.
+                validLeafAuthority =
+                    string.Equals(authority, $"Developer ID Application: Bitwarden Inc. ({BitwardenTeamIdentifier})", StringComparison.Ordinal) ||
+                    string.Equals(authority, $"Developer ID Application: Bitwarden, Inc. ({BitwardenTeamIdentifier})", StringComparison.Ordinal);
+                continue;
             }
 
-            // Only inspect the first (leaf) Authority= entry so intermediate/root CAs cannot spoof it
-            return false;
+            if (line.StartsWith("TeamIdentifier=", StringComparison.Ordinal))
+            {
+                sawTeamId = true;
+                string teamId = line.Substring("TeamIdentifier=".Length).Trim();
+                validTeamId = string.Equals(teamId, BitwardenTeamIdentifier, StringComparison.Ordinal);
+            }
         }
 
-        return false;
+        if (!validLeafAuthority)
+            return false;
+        if (requireTeamIdentifier)
+            return validTeamId;
+        return !sawTeamId || validTeamId;
     }
 
     private static void RunCodesign(string[] args, CancellationToken token, out int exitCode, out string combinedOutput)
