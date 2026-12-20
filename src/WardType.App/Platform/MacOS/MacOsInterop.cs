@@ -78,6 +78,68 @@ internal static class MacOsInterop
     [return: MarshalAs(UnmanagedType.I1)]
     internal static extern bool SendBool(nint receiver, nint selector, nint arg1);
 
+    [DllImport(LibObjC, EntryPoint = "objc_msgSend")]
+    [return: MarshalAs(UnmanagedType.I1)]
+    internal static extern bool SendBool(nint receiver, nint selector, nint arg1, nint arg2);
+
+    /// <summary>
+    /// Writes plain UTF-8 text to the macOS general pasteboard marked as concealed and transient
+    /// (per nspasteboard.org conventions) so clipboard history managers and Universal Clipboard avoid storing it.
+    /// </summary>
+    internal static bool TryCopyConcealedText(string text)
+    {
+        if (!OperatingSystem.IsMacOS()) return false;
+        EnsureAppKitLoaded();
+        nint pool = CreateAutoreleasePool();
+        nint nsText = nint.Zero;
+        nint nsUtf8Type = nint.Zero;
+        nint nsConcealedType = nint.Zero;
+        nint nsTransientType = nint.Zero;
+        try
+        {
+            nint pasteboardCls = objc_getClass("NSPasteboard");
+            nint dataCls = objc_getClass("NSData");
+            if (pasteboardCls == nint.Zero || dataCls == nint.Zero)
+                return false;
+
+            nint pasteboard = SendIntPtr(pasteboardCls, sel_registerName("generalPasteboard"));
+            if (pasteboard == nint.Zero)
+                return false;
+
+            nsText = CreateCfString(text);
+            nsUtf8Type = CreateCfString("public.utf8-plain-text");
+            nsConcealedType = CreateCfString("org.nspasteboard.ConcealedType");
+            nsTransientType = CreateCfString("org.nspasteboard.TransientType");
+            if (nsText == nint.Zero || nsUtf8Type == nint.Zero || nsConcealedType == nint.Zero || nsTransientType == nint.Zero)
+                return false;
+
+            SendIntPtr(pasteboard, sel_registerName("clearContents"));
+            bool textOk = SendBool(pasteboard, sel_registerName("setString:forType:"), nsText, nsUtf8Type);
+            if (!textOk) return false;
+
+            nint emptyData = SendIntPtr(dataCls, sel_registerName("data"));
+            if (emptyData != nint.Zero)
+            {
+                nint setDataSel = sel_registerName("setData:forType:");
+                _ = SendBool(pasteboard, setDataSel, emptyData, nsConcealedType);
+                _ = SendBool(pasteboard, setDataSel, emptyData, nsTransientType);
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (nsTransientType != nint.Zero) CFRelease(nsTransientType);
+            if (nsConcealedType != nint.Zero) CFRelease(nsConcealedType);
+            if (nsUtf8Type != nint.Zero) CFRelease(nsUtf8Type);
+            if (nsText != nint.Zero) CFRelease(nsText);
+            DrainAutoreleasePool(pool);
+        }
+    }
+
     internal static string ReadNsString(nint nsString)
     {
         if (nsString == nint.Zero) return string.Empty;

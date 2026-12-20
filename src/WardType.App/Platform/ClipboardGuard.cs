@@ -33,6 +33,12 @@ public sealed class ClipboardGuard : IDisposable
                 data.Set("CanUploadToCloudClipboard", new byte[4]);
                 await clipboard.SetDataObjectAsync(data);
             }
+            else if (OperatingSystem.IsMacOS() &&
+                     string.Equals(clipboard.GetType().Assembly.GetName().Name, "Avalonia.Native", StringComparison.Ordinal) &&
+                     MacOS.MacOsInterop.TryCopyConcealedText(text))
+            {
+                // Written directly with org.nspasteboard.ConcealedType / TransientType.
+            }
             else
             {
                 await clipboard.SetTextAsync(text);

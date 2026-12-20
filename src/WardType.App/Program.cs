@@ -25,9 +25,8 @@ public static class Program
     private static string BuildActivationPipeName()
     {
         string dataDir = Path.GetFullPath(Preferences.DataDirectory);
-        string scope = OperatingSystem.IsWindows()
-            ? $"{dataDir}\n{Process.GetCurrentProcess().SessionId}\n{Environment.UserName}"
-            : $"{dataDir}\n{Environment.UserName}";
+        // Scope by data directory and user only so it matches the cross-session instance.lock file.
+        string scope = $"{dataDir}\n{Environment.UserName}";
         byte[] hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(scope));
         return "WardType.Desktop.Activate.v1." + Convert.ToHexString(hash.AsSpan(0, 8)).ToLowerInvariant();
     }
