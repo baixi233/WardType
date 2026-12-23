@@ -1476,6 +1476,8 @@ public sealed class UiHeadlessRenderTests
         private readonly List<LoginDetails> _items = new();
         public Func<Task>? BeforeGetLogin { get; set; }
         public bool ThrowOnSave { get; set; }
+        public LoginDetails? LastSaved { get; private set; }
+        public List<LoginDetails> Items => _items;
 
         public InMemoryVault(bool englishSample = false)
         {
@@ -1567,10 +1569,13 @@ public sealed class UiHeadlessRenderTests
             return _items.First(x => x.Id == id);
         }
         public Task<string> GetTotpAsync(string id, CancellationToken token) => Task.FromResult("123456");
-        public Task<LoginDetails> SaveAsync(string? id, LoginDetails details, string? expectedRevisionDate, CancellationToken token) =>
-            ThrowOnSave
-                ? throw new WardType.Core.Models.VaultException("Simulated save failure.")
-                : Task.FromResult(details);
+        public Task<LoginDetails> SaveAsync(string? id, LoginDetails details, string? expectedRevisionDate, CancellationToken token)
+        {
+            if (ThrowOnSave)
+                throw new WardType.Core.Models.VaultException("Simulated save failure.");
+            LastSaved = details;
+            return Task.FromResult(details);
+        }
         public Task<LoginDetails> MutateDesktopRulesAsync(string id, IReadOnlyList<DesktopUriRule> rulesToAdd, IReadOnlyList<string> rawUrisToRemove, CancellationToken token) =>
             Task.FromResult(_items.First(x => x.Id == id));
         public Task TrashAsync(string id, CancellationToken token) => Task.CompletedTask;
@@ -1693,6 +1698,362 @@ public sealed class UiHeadlessRenderTests
             finally
             {
                 dialog.Close();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task QuickAccessWindow_DoubleTap_Only_Fills_Clicked_Item()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-qa-dbltap-");
+        try
+        {
+            int fillLookups = 0;
+            var vault = new InMemoryVault();
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                vault,
+                new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
+            vault.BeforeGetLogin = () =>
+            {
+                fillLookups++;
+                return Task.CompletedTask;
+            };
+
+            var qa = new QuickAccessWindow(controller, new CapturedWindowTarget
+            {
+                WindowHandle = 42,
+                Context = new WindowContext { AppName = "App", WindowTitle = "Sign In" }
+            });
+            try
+            {
+                qa.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                var list = Assert.Single(qa.GetVisualDescendants().OfType<ListBox>());
+                Assert.True(list.ItemCount >= 2);
+                int initialIndex = list.SelectedIndex;
+
+                // Double-tapping empty list background must not trigger fill or change selection.
+                await qa.HandleCandidateDoubleTappedAsync(list);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(qa.IsVisible);
+                Assert.Equal(initialIndex, list.SelectedIndex);
+                Assert.Equal(0, fillLookups);
+
+                // Double-tapping inside the second row selects it and triggers the Enter fill flow.
+                var secondContainer = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1));
+                var rowText = Assert.IsAssignableFrom<TextBlock>(secondContainer.GetVisualDescendants().OfType<TextBlock>().First());
+
+                await qa.HandleCandidateDoubleTappedAsync(rowText);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(1, list.SelectedIndex);
+                Assert.Equal(1, fillLookups);
+            }
+            finally
+            {
+                qa.Close();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task QuickAccessWindow_OpenMainButton_Closes_Panel_And_Requests_Main_Window()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-qa-open-main-");
+        try
+        {
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                new InMemoryVault(),
+                new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
+
+            var qa = new QuickAccessWindow(controller, new CapturedWindowTarget
+            {
+                WindowHandle = 42,
+                Context = new WindowContext { AppName = "Browser", ExecutableName = "chrome.exe", WindowTitle = "Login" }
+            });
+            try
+            {
+                int openCount = 0;
+                qa.OpenMainWindowRequested += () => openCount++;
+                qa.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                var escBtn = Assert.Single(qa.GetVisualDescendants().OfType<Button>(),
+                    b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Esc"));
+                var openMainBtn = Assert.Single(qa.GetVisualDescendants().OfType<Button>(),
+                    b => AutomationProperties.GetName(b) == I18n.Get("tray.open_wardtype"));
+
+                Assert.Same(escBtn.Parent, openMainBtn.Parent);
+                Assert.True(Grid.GetColumn(openMainBtn) < Grid.GetColumn(escBtn));
+
+                openMainBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(1, openCount);
+                Assert.False(qa.IsVisible);
+            }
+            finally
+            {
+                qa.Close();
+            }
+
+            // Locked state must still expose the open-main button and close the panel cleanly.
+            controller.LockVault();
+            var lockedQa = new QuickAccessWindow(controller, new CapturedWindowTarget
+            {
+                WindowHandle = 42,
+                Context = new WindowContext { AppName = "Notepad", ExecutableName = "notepad.exe", WindowTitle = "Doc" }
+            });
+            try
+            {
+                int lockedOpenCount = 0;
+                lockedQa.OpenMainWindowRequested += () => lockedOpenCount++;
+                lockedQa.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                var lockedOpenBtn = Assert.Single(lockedQa.GetVisualDescendants().OfType<Button>(),
+                    b => AutomationProperties.GetName(b) == I18n.Get("tray.open_wardtype"));
+                Assert.True(lockedOpenBtn.IsEffectivelyVisible);
+                lockedOpenBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(1, lockedOpenCount);
+                Assert.False(lockedQa.IsVisible);
+            }
+            finally
+            {
+                lockedQa.Close();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MainWindow_Inspector_AssociatedUris_Render_Selectable_Copy_And_SafeOpen()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-inspector-uri-");
+        try
+        {
+            var vault = new InMemoryVault();
+            vault.Items[0].WebsiteUris = new List<VaultUriEntry>
+            {
+                new("https://example.com/login", 0),
+                new("androidapp://com.example.app", 0)
+            };
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                vault,
+                new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
+
+            var main = new MainWindow(controller);
+            try
+            {
+                main.Show();
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(50);
+                Dispatcher.UIThread.RunJobs();
+
+                var httpsText = Assert.Single(main.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                    t => t.Text == "https://example.com/login");
+                var appText = Assert.Single(main.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                    t => t.Text == "androidapp://com.example.app");
+
+                var httpsRow = Assert.IsType<Grid>(httpsText.Parent);
+                var appRow = Assert.IsType<Grid>(appText.Parent);
+
+                var copyBtn = Assert.Single(httpsRow.GetVisualDescendants().OfType<Button>(),
+                    b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("vault.copy")));
+                var openHttpsBtn = Assert.Single(httpsRow.GetVisualDescendants().OfType<Button>(),
+                    b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("vault.open_in_browser")));
+                var openAppBtn = Assert.Single(appRow.GetVisualDescendants().OfType<Button>(),
+                    b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("vault.open_in_browser")));
+
+                Assert.True(copyBtn.IsEnabled);
+                Assert.True(openHttpsBtn.IsEnabled);
+                Assert.False(openAppBtn.IsEnabled);
+
+                copyBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(50);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.NotNull(main.Clipboard);
+                Assert.Equal("https://example.com/login", await main.Clipboard!.GetTextAsync());
+
+                // Verify manual selection works in the non-editing inspector view.
+                httpsText.SelectionStart = 8;
+                httpsText.SelectionEnd = 19;
+                Assert.Equal("example.com", httpsText.SelectedText);
+
+                // Non-http bare host must also keep Open disabled.
+                vault.Items[0].WebsiteUris = new List<VaultUriEntry> { new("example.com", 0) };
+                main.Show();
+                await controller.SyncVaultAsync();
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(50);
+                Dispatcher.UIThread.RunJobs();
+                var bareText = Assert.Single(main.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                    t => t.Text == "example.com");
+                var bareRow = Assert.IsType<Grid>(bareText.Parent);
+                var bareOpenBtn = Assert.Single(bareRow.GetVisualDescendants().OfType<Button>(),
+                    b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("vault.open_in_browser")));
+                Assert.False(bareOpenBtn.IsEnabled);
+            }
+            finally
+            {
+                main.RequestRealExit();
+            }
+        }
+        finally
+        {
+            try { dataDirectory.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task EntryEditorDialog_WebsiteUri_Selectable_And_InlineEditable_PreservesMatch()
+    {
+        var dataDirectory = Directory.CreateTempSubdirectory("wt-entry-edit-uri-");
+        try
+        {
+            var vault = new InMemoryVault();
+            vault.Items[0].WebsiteUris = new List<VaultUriEntry>
+            {
+                new("https://old.example.com/login", Match: 2)
+            };
+            using var controller = new AppController(
+                CreateRuleTestPlatform(new TestRuleWindowPlatform()),
+                vault,
+                new Preferences(),
+                customDataDirectory: dataDirectory.FullName);
+            Assert.True(await controller.UnlockWithMasterPasswordAsync("synthetic"));
+            var details = await controller.LoadLoginDetailsAsync(controller.PrimaryAccount!.Id, "1");
+            Assert.NotNull(details);
+
+            var dialog = new EntryEditorDialog(controller, details);
+            dialog.Show();
+            Dispatcher.UIThread.RunJobs();
+            try
+            {
+                // Non-editing state must use SelectableTextBlock so users can manually select & copy.
+                var uriText = Assert.Single(dialog.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                    t => t.Text == "https://old.example.com/login");
+                uriText.SelectionStart = 8;
+                uriText.SelectionEnd = 23;
+                Assert.Equal("old.example.com", uriText.SelectedText);
+                var uriRow = Assert.IsType<Grid>(uriText.Parent);
+
+                var editBtn = Assert.Single(uriRow.GetVisualDescendants().OfType<Button>(),
+                    b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("common.edit")));
+                editBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                var editBox = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>(),
+                    b => b.Text == "https://old.example.com/login");
+
+                // Inline Cancel discards edits without marking the entry dirty.
+                editBox.Text = "https://canceled.example.com";
+                var cancelWebBtn = Assert.Single(((Grid)editBox.Parent!).GetVisualDescendants().OfType<Button>(),
+                    b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("common.cancel")));
+                cancelWebBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(dialog.HasUnsavedEdits);
+                uriText = Assert.Single(dialog.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                    t => t.Text == "https://old.example.com/login");
+
+                // Pressing Escape inside the inline URL editor must only exit inline editing.
+                uriRow = Assert.IsType<Grid>(uriText.Parent);
+                editBtn = Assert.Single(uriRow.GetVisualDescendants().OfType<Button>(),
+                    b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("common.edit")));
+                editBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                editBox = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>(),
+                    b => b.Text == "https://old.example.com/login");
+                editBox.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Escape
+                });
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.True(dialog.IsVisible);
+                uriText = Assert.Single(dialog.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                    t => t.Text == "https://old.example.com/login");
+
+                // Empty inline Save refuses to overwrite the existing URL.
+                uriRow = Assert.IsType<Grid>(uriText.Parent);
+                editBtn = Assert.Single(uriRow.GetVisualDescendants().OfType<Button>(),
+                    b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("common.edit")));
+                editBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                editBox = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>(),
+                    b => b.Text == "https://old.example.com/login");
+                editBox.Text = "   ";
+                var saveWebBtn = Assert.Single(((Grid)editBox.Parent!).GetVisualDescendants().OfType<Button>(),
+                    b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("common.save")));
+                saveWebBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Contains(dialog.GetVisualDescendants().OfType<TextBox>(), b => b.Text == "   ");
+
+                // Pressing Enter commits the inline edit and marks the dialog dirty.
+                editBox.Text = "https://enter.example.com/login";
+                editBox.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Enter
+                });
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(dialog.HasUnsavedEdits);
+                uriText = Assert.Single(dialog.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                    t => t.Text == "https://enter.example.com/login");
+
+                // Edit again and click outer Save directly to ensure active inline edits commit and preserve Match.
+                uriRow = Assert.IsType<Grid>(uriText.Parent);
+                editBtn = Assert.Single(uriRow.GetVisualDescendants().OfType<Button>(),
+                    b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("common.edit")));
+                editBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                editBox = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>(),
+                    b => b.Text == "https://enter.example.com/login");
+                editBox.Text = "https://new.example.com/login";
+                Dispatcher.UIThread.RunJobs();
+
+                var saveBtn = Assert.Single(dialog.GetVisualDescendants().OfType<Button>(),
+                    b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == I18n.Get("entry.save_item")));
+                saveBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(50);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.NotNull(vault.LastSaved);
+                var savedUri = Assert.Single(vault.LastSaved!.WebsiteUris);
+                Assert.Equal("https://new.example.com/login", savedUri.Uri);
+                Assert.Equal(2, savedUri.Match);
+            }
+            finally
+            {
+                if (dialog.IsVisible) dialog.Close();
             }
         }
         finally
