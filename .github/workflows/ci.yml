@@ -309,6 +309,9 @@ jobs:
           if [[ -f .github/scripts/generate_changelog.py ]]; then
             "$PYTHON_BIN" .github/scripts/generate_changelog.py \
               --tag "${GITHUB_REF_NAME}" \
+              --timeout 120 \
+              --retry-rounds 3 \
+              --retry-delay 10 \
               --output release-notes.md
           else
             printf 'WardType %s\n' "${GITHUB_REF_NAME}" > release-notes.md

@@ -115,13 +115,56 @@ class GenerateChangelogTests(unittest.TestCase):
             "v1.4.0",
             api_key="test-key",
             commits=SAMPLE_COMMITS,
+            retry_rounds=1,
             model_invoker=fake_invoker,
         )
         self.assertEqual(called, ["gemini-4-hydrogen", "gemini-3.8-flash"])
         self.assertIn("## 简体中文", notes)
 
+    def test_retries_transient_errors_across_rounds_with_backoff(self) -> None:
+        called: list[str] = []
+        sleeps: list[float] = []
+
+        def fake_invoker(model: str, prompt: str, api_key: str, timeout: float) -> str:
+            called.append(model)
+            self.assertEqual(timeout, 120.0)
+            if len(called) <= 2:
+                raise RuntimeError("503 UNAVAILABLE: high demand")
+            return VALID_BILINGUAL_NOTES
+
+        notes = gc.build_release_notes(
+            "v1.4.0",
+            api_key="test-key",
+            commits=SAMPLE_COMMITS,
+            model_invoker=fake_invoker,
+            sleep_fn=sleeps.append,
+        )
+        self.assertEqual(called, ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-4-hydrogen"])
+        self.assertEqual(sleeps, [10.0])
+        self.assertIn("## 简体中文", notes)
+
+    def test_does_not_retry_rounds_on_non_transient_format_errors(self) -> None:
+        called: list[str] = []
+        sleeps: list[float] = []
+
+        def fake_invoker(model: str, prompt: str, api_key: str, timeout: float) -> str:
+            called.append(model)
+            return "invalid output without required headings"
+
+        notes = gc.build_release_notes(
+            "v1.4.0",
+            api_key="test-key",
+            commits=SAMPLE_COMMITS,
+            model_invoker=fake_invoker,
+            sleep_fn=sleeps.append,
+        )
+        self.assertEqual(called, ["gemini-4-hydrogen", "gemini-3.8-flash"])
+        self.assertEqual(sleeps, [])
+        self.assertIn("### ✨ Features", notes)
+
     def test_falls_back_to_conventional_commits_when_all_models_fail(self) -> None:
         called: list[str] = []
+        sleeps: list[float] = []
 
         def fake_invoker(model: str, prompt: str, api_key: str, timeout: float) -> str:
             called.append(model)
@@ -132,8 +175,17 @@ class GenerateChangelogTests(unittest.TestCase):
             api_key="test-key",
             commits=SAMPLE_COMMITS,
             model_invoker=fake_invoker,
+            sleep_fn=sleeps.append,
         )
-        self.assertEqual(called, ["gemini-4-hydrogen", "gemini-3.8-flash"])
+        self.assertEqual(
+            called,
+            [
+                "gemini-4-hydrogen", "gemini-3.8-flash",
+                "gemini-4-hydrogen", "gemini-3.8-flash",
+                "gemini-4-hydrogen", "gemini-3.8-flash",
+            ],
+        )
+        self.assertEqual(sleeps, [10.0, 20.0])
         self.assertIn("### ✨ Features", notes)
         self.assertIn("**autotype**: support custom {DELAY} tokens on macOS (`1111111`)", notes)
         self.assertIn("### 🐛 Bug Fixes", notes)
@@ -165,10 +217,27 @@ class GenerateChangelogTests(unittest.TestCase):
                 "v1.4.0",
                 api_key="test-key",
                 commits=SAMPLE_COMMITS,
+                retry_rounds=1,
                 require_ai=True,
                 model_invoker=fake_invoker,
             )
         self.assertNotIn("test-key", str(error.exception))
+
+    def test_emits_github_actions_warning_on_fallback(self) -> None:
+        def fake_invoker(model: str, prompt: str, api_key: str, timeout: float) -> str:
+            raise RuntimeError("503 UNAVAILABLE")
+
+        stderr_buf = io.StringIO()
+        with mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "true"}, clear=False), \
+             mock.patch("sys.stderr", stderr_buf):
+            gc.build_release_notes(
+                "v1.4.0",
+                api_key="test-key",
+                commits=SAMPLE_COMMITS,
+                retry_rounds=1,
+                model_invoker=fake_invoker,
+            )
+        self.assertIn("::warning title=Bilingual release notes fallback::", stderr_buf.getvalue())
 
     def test_falls_back_to_conventional_commits_when_key_missing(self) -> None:
         invoked = False

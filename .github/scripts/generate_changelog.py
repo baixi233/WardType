@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
@@ -19,7 +20,9 @@ DEFAULT_GEMINI_MODELS: tuple[str, ...] = (
     "gemini-3.8-flash",
 )
 MODELS_ENV_VAR = "GEMINI_CHANGELOG_MODELS"
-DEFAULT_TIMEOUT_SECONDS = 60.0
+DEFAULT_TIMEOUT_SECONDS = 120.0
+DEFAULT_RETRY_ROUNDS = 3
+DEFAULT_RETRY_DELAY_SECONDS = 10.0
 MAX_COMMIT_BODY_CHARS = 400
 MAX_PROMPT_COMMITS = 200
 
@@ -375,39 +378,81 @@ def call_gemini_model(
     return response.text or ""
 
 
+def is_retryable_error(exc: BaseException) -> bool:
+    """Return True for transient Gemini API / network / timeout failures worth retrying."""
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+    message = str(exc).upper()
+    return any(
+        token in message
+        for token in (
+            "503",
+            "504",
+            "429",
+            "500",
+            "502",
+            "UNAVAILABLE",
+            "DEADLINE_EXCEEDED",
+            "RESOURCE_EXHAUSTED",
+            "INTERNAL",
+            "TIMED OUT",
+            "TIMEOUT",
+            "HIGH DEMAND",
+            "OVERLOADED",
+        )
+    )
+
+
 def generate_ai_release_notes(
     commits: Sequence[CommitRecord],
     current_tag: str | None,
     api_key: str,
     models: Sequence[str] = DEFAULT_GEMINI_MODELS,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    retry_rounds: int = DEFAULT_RETRY_ROUNDS,
+    retry_delay_seconds: float = DEFAULT_RETRY_DELAY_SECONDS,
     model_invoker: Callable[[str, str, str, float], str] | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> tuple[str, str]:
-    """Try configured Gemini models in order and return (notes, model_used)."""
+    """Try configured Gemini models in order with transient-error retries across rounds."""
     invoker = model_invoker or call_gemini_model
     prompt = build_prompt(commits, current_tag)
+    normalized_models = [m.strip() for m in models if m.strip()]
+    rounds = max(1, retry_rounds)
     errors: list[str] = []
 
-    for index, model_name in enumerate(models):
-        model_name = model_name.strip()
-        if not model_name:
-            continue
-        try:
-            _warn(f"Generating bilingual release notes with {model_name}...")
-            raw = invoker(model_name, prompt, api_key, timeout_seconds)
-            notes = normalize_and_validate_ai_notes(raw)
-            _warn(f"Successfully generated release notes with {model_name}.")
-            return notes, model_name
-        except Exception as exc:  # noqa: BLE001 — intentionally catch SDK, HTTP, 429, timeout & validation errors
-            message = str(exc)
-            if api_key:
-                message = message.replace(api_key, "***")
-            detail = f"{model_name}: {type(exc).__name__}: {message}"
-            errors.append(detail)
-            if index + 1 < len(models):
-                _warn(f"{detail}; falling back to next model...")
-            else:
-                _warn(f"{detail}.")
+    for round_index in range(rounds):
+        round_had_retryable = False
+        for model_index, model_name in enumerate(normalized_models):
+            try:
+                _warn(
+                    f"Generating bilingual release notes with {model_name} "
+                    f"(round {round_index + 1}/{rounds}, timeout {int(timeout_seconds)}s)..."
+                )
+                raw = invoker(model_name, prompt, api_key, timeout_seconds)
+                notes = normalize_and_validate_ai_notes(raw)
+                _warn(f"Successfully generated release notes with {model_name}.")
+                return notes, model_name
+            except Exception as exc:  # noqa: BLE001 — intentionally catch SDK, HTTP, 429, timeout & validation errors
+                message = str(exc)
+                if api_key:
+                    message = message.replace(api_key, "***")
+                detail = f"round {round_index + 1} {model_name}: {type(exc).__name__}: {message}"
+                errors.append(detail)
+                if is_retryable_error(exc):
+                    round_had_retryable = True
+                if model_index + 1 < len(normalized_models):
+                    _warn(f"{detail}; falling back to next model...")
+                else:
+                    _warn(f"{detail}.")
+
+        if round_index + 1 < rounds and round_had_retryable:
+            delay = max(0.0, retry_delay_seconds * (round_index + 1))
+            _warn(f"All models failed with transient error(s); waiting {delay:.0f}s before round {round_index + 2}/{rounds}...")
+            if delay > 0:
+                sleep_fn(delay)
+        elif not round_had_retryable:
+            break
 
     raise RuntimeError("All Gemini models failed: " + " | ".join(errors))
 
@@ -431,10 +476,13 @@ def build_release_notes(
     api_key: str | None = None,
     models: Sequence[str] = DEFAULT_GEMINI_MODELS,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    retry_rounds: int = DEFAULT_RETRY_ROUNDS,
+    retry_delay_seconds: float = DEFAULT_RETRY_DELAY_SECONDS,
     use_ai: bool = True,
     require_ai: bool = False,
     commits: Sequence[CommitRecord] | None = None,
     model_invoker: Callable[[str, str, str, float], str] | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> str:
     """Build bilingual AI release notes or fall back to Conventional Commits."""
     commit_records = (
@@ -456,17 +504,33 @@ def build_release_notes(
                 api_key=resolved_key,
                 models=models,
                 timeout_seconds=timeout_seconds,
+                retry_rounds=retry_rounds,
+                retry_delay_seconds=retry_delay_seconds,
                 model_invoker=model_invoker,
+                sleep_fn=sleep_fn,
             )
             return notes
         except Exception as exc:  # noqa: BLE001
             if require_ai:
                 raise
-            _warn(f"Falling back to Conventional Commits changelog ({exc}).")
+            warning_msg = f"Falling back to Conventional Commits changelog ({exc})."
+            _warn(warning_msg)
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                print(
+                    "::warning title=Bilingual release notes fallback::"
+                    "Gemini failed to generate bilingual release notes; published English Conventional Commits fallback. "
+                    "Re-run 'Regenerate Release Notes' workflow to update.",
+                    file=sys.stderr,
+                )
     elif use_ai:
         if require_ai:
             raise RuntimeError("Gemini API key is not configured (set GEMINI_API_KEY).")
         _warn("Gemini API key not configured; using Conventional Commits changelog.")
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(
+                "::warning title=Bilingual release notes skipped::GEMINI_API_KEY is not configured; using Conventional Commits fallback.",
+                file=sys.stderr,
+            )
 
     return build_conventional_release_notes(commit_records)
 
@@ -500,6 +564,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=float,
         default=DEFAULT_TIMEOUT_SECONDS,
         help=f"Per-model request timeout in seconds (default: {int(DEFAULT_TIMEOUT_SECONDS)})",
+    )
+    parser.add_argument(
+        "--retry-rounds",
+        type=int,
+        default=DEFAULT_RETRY_ROUNDS,
+        help=f"Number of rounds to retry all models on transient errors (default: {DEFAULT_RETRY_ROUNDS})",
+    )
+    parser.add_argument(
+        "--retry-delay",
+        type=float,
+        default=DEFAULT_RETRY_DELAY_SECONDS,
+        help=f"Base backoff delay in seconds between retry rounds (default: {int(DEFAULT_RETRY_DELAY_SECONDS)})",
     )
     parser.add_argument(
         "--no-ai",
@@ -536,6 +612,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             api_key=args.gemini_api_key,
             models=parse_models(args.models),
             timeout_seconds=args.timeout,
+            retry_rounds=args.retry_rounds,
+            retry_delay_seconds=args.retry_delay,
             use_ai=not args.no_ai,
             require_ai=args.require_ai,
         )
