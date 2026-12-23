@@ -683,6 +683,9 @@ public static class I18n
         Seed("vault.desktop_auto_type_matching_rules", "桌面 Auto-Type 匹配规则", "Desktop Auto-Type Matching Rules", "デスクトップ Auto-Type 一致ルール");
         Seed("vault.saved_as_never_match_bitwarden_so_browser_autofill", "在 Bitwarden 中设为「永不匹配」，不影响网页扩展填充", "Saved as 'Never match' in Bitwarden so browser autofill is unaffected", "Bitwarden 側では「一致しない (Never)」として保存され、ブラウザ拡張機能に影響しません");
         Seed("vault.website_uris", "关联网站 URI", "Website URIs", "関連ウェブサイト URI");
+        Seed("vault.uri_copied", "已复制 URI。", "URI copied.", "URI をコピーしました。");
+        Seed("vault.open_in_browser", "打开", "Open", "開く");
+        Seed("vault.open_in_browser_tip", "在默认浏览器中打开", "Open in default browser", "既定のブラウザで開く");
         Seed("vault.secure_notes", "安全备注", "Secure Notes", "セキュリティメモ");
         Seed("vault.capturing_window_drag_onto_target_desktop_window_release", "拖到目标窗口后松开，按 Esc 取消。", "Drag to the target window and release. Press Esc to cancel.", "対象ウィンドウにドラッグして離します。Esc でキャンセル。", "拖到目標視窗後放開，按 Esc 取消。");
         Seed("vault.target_release_to_preview_rule", "松开预览，Esc 取消 · {0} · {1}", "Release to preview, Esc to cancel · {0} · {1}", "離してプレビュー、Esc でキャンセル · {0} · {1}", "放開預覽，Esc 取消 · {0} · {1}");
@@ -1023,6 +1026,7 @@ public static class I18n
         Seed("rules.e_g_wechat_exe_or_finance", "例如：wechat.exe 或 ^财务系统.*", "e.g. wechat.exe or ^Finance.*", "例: slack.exe または ^社内システム.*");
         Seed("entry.e_g_wechat_steam_finance_erp", "例如：企业微信 / Steam / 财务系统", "e.g. WeChat / Steam / Finance ERP", "例: Slack / Steam / 社内システム");
         Seed("common.save", "保存", "Save", "保存");
+        Seed("common.cancel", "取消", "Cancel", "キャンセル");
         Seed("entry.save_item", "保存到保管库", "Save Item", "保管庫に保存");
         Seed("entry.failed_save_check_connection_or_sync_first", "保存失败，请检查网络连接或同步后重试。", "Failed to save. Check your connection or sync first.", "保存に失敗しました。ネットワーク接続を確認するか同期後に再試行してください。");
         Seed("rules.save_desktop_rule", "保存桌面规则", "Save Desktop Rule", "デスクトップルールを保存");

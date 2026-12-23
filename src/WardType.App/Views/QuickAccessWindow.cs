@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.VisualTree;
 using Avalonia.Controls.ApplicationLifetimes;
 using WardType.App.Platform.Windows;
 using WardType.App.Services;
@@ -69,6 +70,9 @@ public sealed class QuickAccessWindow : Window
 
     /// <summary>Raised when auto-type aborted after typing had already started.</summary>
     internal event Action<Screen?, string>? FillFailed;
+
+    /// <summary>Raised when the user requests opening the main window from the Quick Access header.</summary>
+    internal event Action? OpenMainWindowRequested;
 
     public QuickAccessWindow(AppController controller, CapturedWindowTarget target)
     {
@@ -202,12 +206,35 @@ public sealed class QuickAccessWindow : Window
             UiPalette.AmberBg, UiPalette.AmberBorder, UiPalette.AmberText, 11);
         _browserNoticeBadge.IsVisible = target.Context.IsBrowser;
 
+        var openMainBtn = UiControls.Accessible(
+            new Button
+            {
+                Content = UiIcons.Create(UiIcons.ExternalLink, 14),
+                Width = 30,
+                Height = 30,
+                MinHeight = 30,
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = new Cursor(StandardCursorType.Hand)
+            },
+            I18n.Get("tray.open_wardtype"));
+        UiControls.WithSemiTheme(openMainBtn, "BorderlessButton");
+        openMainBtn.Classes.Add("Tertiary");
+        ToolTip.SetTip(openMainBtn, I18n.Get("tray.open_wardtype"));
+        openMainBtn.Click += (_, _) =>
+        {
+            if (_submittingOrModal || _isClosing) return;
+            Close();
+            OpenMainWindowRequested?.Invoke();
+        };
+
         var closeBtn = UiControls.ActionButton("Esc", borderless: true, padding: new Thickness(8, 4));
         closeBtn.Click += (_, _) => Close();
 
         var targetHeader = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,10,*,10,Auto,6,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,10,*,10,Auto,6,Auto,4,Auto"),
             Children =
             {
                 appVisual,
@@ -244,8 +271,10 @@ public sealed class QuickAccessWindow : Window
         };
         Grid.SetColumn((Control)targetHeader.Children[1], 2);
         Grid.SetColumn(badgesRight, 4);
-        Grid.SetColumn(closeBtn, 6);
+        Grid.SetColumn(openMainBtn, 6);
+        Grid.SetColumn(closeBtn, 8);
         targetHeader.Children.Add(badgesRight);
+        targetHeader.Children.Add(openMainBtn);
         targetHeader.Children.Add(closeBtn);
 
         // --- Inline Locked Pane ---
@@ -510,11 +539,11 @@ public sealed class QuickAccessWindow : Window
                 RefreshCandidateList();
         };
         _candidatesList.SelectionChanged += (_, _) => UpdateActionButtonsState();
-        _candidatesList.DoubleTapped += async (_, _) =>
+        _candidatesList.DoubleTapped += async (_, e) =>
         {
-            FlushPendingSearch();
-            if (!_submittingOrModal && !_isClosing && SelectedCandidate != null)
-                await TriggerSelectedFillAsync(SelectedFillPreset);
+            if (FindCandidateFromSource(e.Source) == null) return;
+            e.Handled = true;
+            await HandleCandidateDoubleTappedAsync(e.Source);
         };
 
         AddHandler(KeyDownEvent, OnPreviewKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
@@ -836,6 +865,7 @@ public sealed class QuickAccessWindow : Window
 
         var rowGrid = new Grid
         {
+            Background = Brushes.Transparent,
             ColumnDefinitions = new ColumnDefinitions("Auto,10,*,10,Auto"),
             Margin = new Thickness(4, 2)
         };
@@ -1007,6 +1037,29 @@ public sealed class QuickAccessWindow : Window
         FillPreset.StandardSequence => I18n.Get("quick_access.action.standard_fill"),
         _ => I18n.Get("quick_access.action.smart_fill")
     };
+
+    internal async Task HandleCandidateDoubleTappedAsync(object? source)
+    {
+        var clicked = FindCandidateFromSource(source);
+        if (clicked == null || _submittingOrModal || _isClosing) return;
+
+        FlushPendingSearch();
+        int idx = _ranked.FindIndex(x => x.Entry.CompositeKey == clicked.Entry.CompositeKey);
+        if (idx < 0) return;
+
+        _candidatesList.SelectedIndex = idx;
+        await TriggerSelectedFillAsync(SelectedFillPreset);
+    }
+
+    private static RankedCandidate? FindCandidateFromSource(object? source)
+    {
+        for (var visual = source as Visual; visual != null; visual = visual.GetVisualParent())
+        {
+            if (visual is ListBoxItem item)
+                return item.DataContext as RankedCandidate;
+        }
+        return null;
+    }
 
     private async Task TriggerSelectedFillAsync(FillPreset preset)
     {

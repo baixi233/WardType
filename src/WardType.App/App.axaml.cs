@@ -76,7 +76,8 @@ public partial class App : Application
             _quickAccess = new QuickAccessCoordinator(
                 _controller,
                 () => CurrentWindow?.TryGetPlatformHandle()?.Handle ?? nint.Zero,
-                () => CurrentWindow?.HasVisibleSensitiveDialog == true);
+                () => CurrentWindow?.HasVisibleSensitiveDialog == true,
+                onOpenMainWindow: () => Dispatcher.UIThread.Post(ActivateFromTray));
             _quickAccess.NoticeRequested += OnQuickAccessNotice;
             _controller.AttachMainWindowHandle(nint.Zero);
 

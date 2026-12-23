@@ -15,6 +15,7 @@ public sealed class QuickAccessCoordinator : IDisposable
     private readonly AppController _controller;
     private readonly Func<nint> _mainWindowHandle;
     private readonly Func<bool> _isSensitiveDialogOpen;
+    private readonly Action? _onOpenMainWindow;
 
     private QuickAccessWindow? _activePanel;
     private bool _disposed;
@@ -22,11 +23,13 @@ public sealed class QuickAccessCoordinator : IDisposable
     public QuickAccessCoordinator(
         AppController controller,
         Func<nint> mainWindowHandle,
-        Func<bool> isSensitiveDialogOpen)
+        Func<bool> isSensitiveDialogOpen,
+        Action? onOpenMainWindow = null)
     {
         _controller = controller;
         _mainWindowHandle = mainWindowHandle;
         _isSensitiveDialogOpen = isSensitiveDialogOpen;
+        _onOpenMainWindow = onOpenMainWindow;
         _controller.QuickAccessRequested += ShowOrActivate;
     }
 
@@ -65,6 +68,7 @@ public sealed class QuickAccessCoordinator : IDisposable
         _activePanel = panel;
         panel.FillCompleted += ShowFillToast;
         panel.FillFailed += ShowFillFailureToast;
+        panel.OpenMainWindowRequested += () => _onOpenMainWindow?.Invoke();
         panel.Closed += (_, _) =>
         {
             if (_activePanel == panel)

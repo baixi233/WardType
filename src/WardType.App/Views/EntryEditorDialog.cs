@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using WardType.App.Services;
 using WardType.App.UI;
 using WardType.Core.Localization;
@@ -42,6 +43,8 @@ public sealed class EntryEditorDialog : Window
     private readonly CheckBox _newFieldHiddenCheck;
     private readonly StackPanel _websitesListPanel;
     private readonly TextBox _newWebsiteBox;
+    private int _editingWebsiteIndex = -1;
+    private TextBox? _editingWebsiteBox;
     private readonly StackPanel _rulesListPanel;
     private readonly Border _generatorPanel;
     private readonly Slider _lengthSlider;
@@ -290,6 +293,8 @@ public sealed class EntryEditorDialog : Window
         {
             string raw = (_newWebsiteBox.Text ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(raw)) return;
+            if (_editingWebsiteIndex >= 0)
+                CommitWebsiteEdit(cancelIfEmpty: true);
             _workingCopy.WebsiteUris.Add(new VaultUriEntry(raw, Match: null));
             _newWebsiteBox.Text = string.Empty;
             MarkDirty();
@@ -657,6 +662,8 @@ public sealed class EntryEditorDialog : Window
             _workingCopy.FolderName = latest.FolderName;
             _workingCopy.RevisionDate = latest.RevisionDate;
             _workingCopy.WebsiteUris = new List<VaultUriEntry>(latest.WebsiteUris);
+            _editingWebsiteIndex = -1;
+            _editingWebsiteBox = null;
             _workingCopy.DesktopRules = new List<DesktopUriRule>(latest.DesktopRules);
             _workingCopy.CustomFields = new List<CustomFieldEntry>(latest.CustomFields);
 
@@ -784,9 +791,47 @@ public sealed class EntryEditorDialog : Window
         }
     }
 
+    private void CommitWebsiteEdit(bool cancelIfEmpty = false)
+    {
+        if (_editingWebsiteIndex < 0 || _editingWebsiteIndex >= _workingCopy.WebsiteUris.Count || _editingWebsiteBox == null)
+        {
+            CancelWebsiteEdit();
+            return;
+        }
+
+        string trimmed = (_editingWebsiteBox.Text ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            if (cancelIfEmpty)
+                CancelWebsiteEdit();
+            else
+                _editingWebsiteBox.Focus();
+            return;
+        }
+
+        var existing = _workingCopy.WebsiteUris[_editingWebsiteIndex];
+        if (!string.Equals(trimmed, existing.Uri, StringComparison.Ordinal))
+        {
+            _workingCopy.WebsiteUris[_editingWebsiteIndex] = existing with { Uri = trimmed };
+            MarkDirty();
+        }
+
+        _editingWebsiteIndex = -1;
+        _editingWebsiteBox = null;
+        RebuildWebsitesList();
+    }
+
+    private void CancelWebsiteEdit()
+    {
+        _editingWebsiteIndex = -1;
+        _editingWebsiteBox = null;
+        RebuildWebsitesList();
+    }
+
     private void RebuildWebsitesList()
     {
         _websitesListPanel.Children.Clear();
+        _editingWebsiteBox = null;
         if (_workingCopy.WebsiteUris.Count == 0)
         {
             _websitesListPanel.Children.Add(new TextBlock
@@ -798,25 +843,108 @@ public sealed class EntryEditorDialog : Window
             return;
         }
 
-        foreach (var web in _workingCopy.WebsiteUris.ToList())
+        for (int i = 0; i < _workingCopy.WebsiteUris.Count; i++)
         {
+            int index = i;
+            var web = _workingCopy.WebsiteUris[i];
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
-            row.Children.Add(new TextBlock
+
+            if (i == _editingWebsiteIndex)
             {
-                Text = web.Uri,
-                VerticalAlignment = VerticalAlignment.Center,
-                Foreground = UiPalette.InkPrimary,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
-            var del = UiControls.ActionButton(I18n.Get("vault.remove"), padding: new Thickness(8, 3));
-            del.Click += (_, _) =>
+                var editBox = UiControls.Accessible(
+                    new TextBox
+                    {
+                        Text = web.Uri,
+                        Height = 34,
+                        CornerRadius = new CornerRadius(8)
+                    },
+                    I18n.Get("a11y.entry_uri"));
+                _editingWebsiteBox = editBox;
+                editBox.KeyDown += (_, e) =>
+                {
+                    if (e.Key == Key.Enter)
+                    {
+                        e.Handled = true;
+                        CommitWebsiteEdit();
+                    }
+                    else if (e.Key == Key.Escape)
+                    {
+                        e.Handled = true;
+                        CancelWebsiteEdit();
+                    }
+                };
+
+                var saveWebBtn = UiControls.ActionButton(I18n.Get("common.save"), primary: true, padding: new Thickness(10, 3));
+                saveWebBtn.Click += (_, _) => CommitWebsiteEdit();
+                var cancelWebBtn = UiControls.ActionButton(I18n.Get("common.cancel"), padding: new Thickness(8, 3));
+                cancelWebBtn.Click += (_, _) => CancelWebsiteEdit();
+
+                var editActions = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { saveWebBtn, cancelWebBtn }
+                };
+
+                Grid.SetColumn(editBox, 0);
+                Grid.SetColumn(editActions, 2);
+                row.Children.Add(editBox);
+                row.Children.Add(editActions);
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (ReferenceEquals(_editingWebsiteBox, editBox))
+                    {
+                        editBox.Focus();
+                        editBox.SelectAll();
+                    }
+                });
+            }
+            else
             {
-                _workingCopy.WebsiteUris.Remove(web);
-                MarkDirty();
-                RebuildWebsitesList();
-            };
-            Grid.SetColumn(del, 2);
-            row.Children.Add(del);
+                var uriText = new SelectableTextBlock
+                {
+                    Text = web.Uri,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = UiPalette.InkPrimary,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                ToolTip.SetTip(uriText, web.Uri);
+
+                var editBtn = UiControls.ActionButton(I18n.Get("common.edit"), UiIcons.Edit, padding: new Thickness(8, 3));
+                editBtn.Click += (_, _) =>
+                {
+                    _editingWebsiteIndex = index;
+                    RebuildWebsitesList();
+                };
+
+                var del = UiControls.ActionButton(I18n.Get("vault.remove"), danger: true, padding: new Thickness(8, 3));
+                del.Click += (_, _) =>
+                {
+                    if (_editingWebsiteIndex >= 0)
+                    {
+                        _editingWebsiteIndex = -1;
+                        _editingWebsiteBox = null;
+                    }
+                    _workingCopy.WebsiteUris.RemoveAt(index);
+                    MarkDirty();
+                    RebuildWebsitesList();
+                };
+
+                var actionBtns = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { editBtn, del }
+                };
+
+                Grid.SetColumn(uriText, 0);
+                Grid.SetColumn(actionBtns, 2);
+                row.Children.Add(uriText);
+                row.Children.Add(actionBtns);
+            }
 
             _websitesListPanel.Children.Add(new Border
             {
@@ -881,6 +1009,9 @@ public sealed class EntryEditorDialog : Window
             _nameBox.Focus();
             return;
         }
+
+        if (_editingWebsiteIndex >= 0)
+            CommitWebsiteEdit(cancelIfEmpty: true);
 
         string pendingWeb = (_newWebsiteBox.Text ?? string.Empty).Trim();
         if (!string.IsNullOrEmpty(pendingWeb))

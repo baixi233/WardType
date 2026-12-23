@@ -775,13 +775,47 @@ public sealed partial class MainWindow
             extraStack.Children.Add(UiControls.SectionLabel(I18n.Get("vault.website_uris")));
             foreach (var w in d.WebsiteUris)
             {
-                extraStack.Children.Add(new TextBlock
+                bool canOpen = Uri.TryCreate(w.Uri, UriKind.Absolute, out var parsedUri) &&
+                               (parsedUri.Scheme == Uri.UriSchemeHttp || parsedUri.Scheme == Uri.UriSchemeHttps);
+
+                var uriText = new SelectableTextBlock
                 {
                     Text = w.Uri,
                     FontSize = 13,
                     Foreground = UiPalette.Accent,
+                    VerticalAlignment = VerticalAlignment.Center,
                     TextTrimming = TextTrimming.CharacterEllipsis
-                });
+                };
+                ToolTip.SetTip(uriText, w.Uri);
+
+                var copyUriBtn = UiControls.ActionButton(I18n.Get("vault.copy"), UiIcons.Copy, padding: new Thickness(10, 4));
+                copyUriBtn.IsEnabled = !string.IsNullOrEmpty(w.Uri);
+                string uriValue = w.Uri;
+                copyUriBtn.Click += async (_, _) =>
+                {
+                    if (Clipboard != null) await Clipboard.SetTextAsync(uriValue);
+                    ShowTransientFooterNotice(I18n.Get("vault.uri_copied"));
+                };
+
+                var openUriBtn = UiControls.ActionButton(I18n.Get("vault.open_in_browser"), UiIcons.ExternalLink, padding: new Thickness(10, 4));
+                openUriBtn.IsEnabled = canOpen;
+                ToolTip.SetTip(openUriBtn, I18n.Get(canOpen ? "vault.open_in_browser_tip" : "about.blocked_opening_invalid_or_non_http_s_link"));
+                openUriBtn.Click += (_, _) => OpenExternalUrl(uriValue);
+
+                var uriActions = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { copyUriBtn, openUriBtn }
+                };
+
+                var uriRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,Auto") };
+                Grid.SetColumn(uriText, 0);
+                Grid.SetColumn(uriActions, 2);
+                uriRow.Children.Add(uriText);
+                uriRow.Children.Add(uriActions);
+                extraStack.Children.Add(uriRow);
             }
         }
         if (!string.IsNullOrWhiteSpace(d.Notes))
