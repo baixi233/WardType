@@ -67,7 +67,7 @@ internal sealed class NoticeToastWindow : Window
             FontWeight = FontWeight.SemiBold,
             TextWrapping = TextWrapping.Wrap,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxLines = 2,
+            MaxLines = level is NoticeLevel.Error or NoticeLevel.Warning ? 6 : 2,
             MaxWidth = MaxToastWidth - 40
         };
         // Screen readers cannot focus this window, so announce it as a live region instead.

@@ -144,7 +144,12 @@ public sealed class NoticeCenterTests
             Assert.True(toast.Bounds.Width >= 204 - 2, $"toast width was {toast.Bounds.Width}");
             Assert.True(toast.Bounds.Height >= 52 - 2, $"toast height was {toast.Bounds.Height}");
             var text = Assert.Single(toast.GetVisualDescendants().OfType<TextBlock>());
-            Assert.Equal(2, text.MaxLines);
+            Assert.Equal(6, text.MaxLines);
+
+            center.Show("short info message", NoticeLevel.Info);
+            Dispatcher.UIThread.RunJobs();
+            var infoText = Assert.Single(center.ActiveToast!.GetVisualDescendants().OfType<TextBlock>());
+            Assert.Equal(2, infoText.MaxLines);
         }
         finally
         {
