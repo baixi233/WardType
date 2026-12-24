@@ -87,20 +87,22 @@ public sealed class AccountLoginDialog : Window
             }
         };
 
-        _labelBox = new TextBox
+        _labelBox = UiControls.Accessible(new TextBox
         {
             Text = existingSession?.Profile.Label ?? string.Empty,
             Watermark = I18n.Get("accounts.optional_e_g_personal_work_vault"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        };
+        }, I18n.Get("a11y.vault_alias"));
         _labelBox.Classes.Add("clearButton");
 
         string initialColor = createNewAccount
             ? AccountProfile.PickNextBadgeColor(controller.Preferences.Accounts)
             : (existingSession?.BadgeColor ?? "Blue");
 
-        _colorCombo = new ComboBox { Height = 36, HorizontalAlignment = HorizontalAlignment.Stretch };
+        _colorCombo = UiControls.Accessible(
+            new ComboBox { Height = 36, HorizontalAlignment = HorizontalAlignment.Stretch },
+            I18n.Get("a11y.badge_color"));
         var colorChoices = BuildColorChoices();
         _colorCombo.ItemsSource = colorChoices;
         _colorCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(ColorChoice.Label));
@@ -193,12 +195,12 @@ public sealed class AccountLoginDialog : Window
             Height = 36,
             CornerRadius = new CornerRadius(8)
         }, I18n.Get("a11y.email"));
-        _totpCodeBox = UiControls.DisableImeAndBlockNonAscii(new TextBox
+        _totpCodeBox = UiControls.DisableImeAndBlockNonAscii(UiControls.Accessible(new TextBox
         {
             Watermark = I18n.Get("accounts.optional_6_digit_totp_code_if_2fa_enabled"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        });
+        }, I18n.Get("a11y.totp_secret")));
 
         _emailFieldsPanel = new StackPanel
         {

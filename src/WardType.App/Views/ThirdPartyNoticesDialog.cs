@@ -54,7 +54,9 @@ public sealed class ThirdPartyNoticesDialog : Window
 
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape) Close();
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            Close();
         };
     }
 

@@ -245,7 +245,7 @@ public sealed class QuickAccessWindow : Window
                     {
                         new TextBlock
                         {
-                            Text = $"{I18n.Get("quick_access.target_app")}  ·  {target.DisplayApp}",
+                            Text = $"{I18n.Get("quick_access.target_app")}: {target.DisplayApp}",
                             FontSize = 11.5,
                             FontWeight = FontWeight.SemiBold,
                             Foreground = UiPalette.Accent
@@ -490,6 +490,11 @@ public sealed class QuickAccessWindow : Window
             FontSize = 12,
             Foreground = UiPalette.InkSecondary,
             TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        _statusText.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty)
+                ToolTip.SetTip(_statusText, _statusText.Text);
         };
 
         var headerDragHost = new Border
@@ -803,7 +808,7 @@ public sealed class QuickAccessWindow : Window
         {
             subtitle = string.IsNullOrEmpty(subtitle)
                 ? item.Entry.PrimaryWebsiteHost
-                : $"{subtitle}  ·  {item.Entry.PrimaryWebsiteHost}";
+                : $"{subtitle} ({item.Entry.PrimaryWebsiteHost})";
         }
 
         var textCol = new StackPanel

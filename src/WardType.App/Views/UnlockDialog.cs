@@ -99,13 +99,13 @@ public sealed class UnlockDialog : Window
             .Select(a => new AccountChoice(a.Id, $"{a.DisplayLabel}  ({a.Server})"))
             .ToList();
 
-        _accountCombo = new ComboBox
+        _accountCombo = UiControls.Accessible(new ComboBox
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Height = 36,
             ItemsSource = choices,
             DisplayMemberBinding = new Avalonia.Data.Binding(nameof(AccountChoice.Label))
-        };
+        }, I18n.Get("a11y.select_account"));
         int selectedIdx = _fixedAccountId != null
             ? choices.FindIndex(c => string.Equals(c.Id, _fixedAccountId, StringComparison.OrdinalIgnoreCase))
             : 0;

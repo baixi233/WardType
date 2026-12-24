@@ -68,15 +68,15 @@ public sealed class PasswordGeneratorDialog : Window
         ShowInTaskbar = false;
         Background = UiPalette.CanvasBg;
 
-        _outputBox = new TextBox
+        _outputBox = UiControls.Accessible(new TextBox
         {
             IsReadOnly = true,
-            FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+            FontFamily = UiPalette.MonoFont,
             FontSize = 15.5,
             Height = 44,
             CornerRadius = new CornerRadius(9),
             VerticalContentAlignment = VerticalAlignment.Center
-        };
+        }, I18n.Get("a11y.generated_password"));
 
         _passwordModeRadio = new RadioButton { Content = I18n.Get("generator.random_password"), IsChecked = true, GroupName = "GenMode" };
         UiControls.WithSemiTheme(_passwordModeRadio, "ButtonRadioButton");
@@ -84,9 +84,11 @@ public sealed class PasswordGeneratorDialog : Window
         UiControls.WithSemiTheme(_passphraseModeRadio, "ButtonRadioButton");
 
         // Password options
-        _lengthSlider = new Slider { Minimum = 8, Maximum = 64, Value = 20, VerticalAlignment = VerticalAlignment.Center };
+        _lengthSlider = UiControls.Accessible(
+            new Slider { Minimum = 8, Maximum = 64, Value = 20, VerticalAlignment = VerticalAlignment.Center },
+            I18n.Get("a11y.password_length"));
         _lengthSlider.Classes.Add("ToolTip");
-        _lengthLabel = new TextBlock { Text = "20", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Width = 30 };
+        _lengthLabel = new TextBlock { Text = "20", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, MinWidth = 24, TextAlignment = TextAlignment.Right };
         _upperCheck = new CheckBox { Content = "A-Z", IsChecked = true };
         _lowerCheck = new CheckBox { Content = "a-z", IsChecked = true };
         _digitsCheck = new CheckBox { Content = "0-9", IsChecked = true };
@@ -100,22 +102,33 @@ public sealed class PasswordGeneratorDialog : Window
         lenGrid.Children.Add(_lengthSlider);
         lenGrid.Children.Add(_lengthLabel);
 
+        var charChecksWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+        foreach (var chk in new[] { _upperCheck, _lowerCheck, _digitsCheck, _symbolsCheck })
+        {
+            chk.Margin = new Thickness(0, 0, 16, 4);
+            charChecksWrap.Children.Add(chk);
+        }
+
         _passwordOptionsPanel = new StackPanel
         {
             Spacing = 10,
             Children =
             {
                 lenGrid,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { _upperCheck, _lowerCheck, _digitsCheck, _symbolsCheck } },
+                charChecksWrap,
                 _avoidAmbiguousCheck
             }
         };
 
         // Passphrase options
-        _wordCountSlider = new Slider { Minimum = 3, Maximum = 10, Value = 5, VerticalAlignment = VerticalAlignment.Center };
+        _wordCountSlider = UiControls.Accessible(
+            new Slider { Minimum = 3, Maximum = 10, Value = 5, VerticalAlignment = VerticalAlignment.Center },
+            I18n.Get("a11y.passphrase_words"));
         _wordCountSlider.Classes.Add("ToolTip");
-        _wordCountLabel = new TextBlock { Text = "5", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Width = 30 };
-        _separatorBox = new TextBox { Text = "-", Width = 60, MaxLength = 3, Height = 32, CornerRadius = new CornerRadius(7) };
+        _wordCountLabel = new TextBlock { Text = "5", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, MinWidth = 24, TextAlignment = TextAlignment.Right };
+        _separatorBox = UiControls.Accessible(
+            new TextBox { Text = "-", Width = 60, MaxLength = 3, Height = 32, CornerRadius = new CornerRadius(7) },
+            I18n.Get("a11y.passphrase_separator"));
         _capitalizeCheck = new CheckBox { Content = I18n.Get("generator.capitalize"), IsChecked = true };
         _includeNumberCheck = new CheckBox { Content = I18n.Get("generator.include_number"), IsChecked = true };
 
@@ -126,6 +139,16 @@ public sealed class PasswordGeneratorDialog : Window
         wordsGrid.Children.Add(_wordCountSlider);
         wordsGrid.Children.Add(_wordCountLabel);
 
+        var sepLabel = new TextBlock { Text = I18n.Get("generator.separator"), VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary, Margin = new Thickness(0, 0, 8, 4) };
+        _separatorBox.Margin = new Thickness(0, 0, 12, 4);
+        _capitalizeCheck.Margin = new Thickness(0, 0, 12, 4);
+        _includeNumberCheck.Margin = new Thickness(0, 0, 0, 4);
+        var phraseOptionsWrap = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Children = { sepLabel, _separatorBox, _capitalizeCheck, _includeNumberCheck }
+        };
+
         _passphraseOptionsPanel = new StackPanel
         {
             Spacing = 10,
@@ -133,19 +156,7 @@ public sealed class PasswordGeneratorDialog : Window
             Children =
             {
                 wordsGrid,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 12,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Children =
-                    {
-                        new TextBlock { Text = I18n.Get("generator.separator"), VerticalAlignment = VerticalAlignment.Center, Foreground = UiPalette.InkSecondary },
-                        _separatorBox,
-                        _capitalizeCheck,
-                        _includeNumberCheck
-                    }
-                }
+                phraseOptionsWrap
             }
         };
 

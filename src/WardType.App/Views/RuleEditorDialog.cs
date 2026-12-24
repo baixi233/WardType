@@ -73,6 +73,7 @@ public sealed class RuleEditorDialog : Window
             : I18n.Get("rules.edit_desktop_rule");
         Icon = UiPalette.CreateBrandWindowIcon();
         Width = 620;
+        MaxHeight = 680;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -80,6 +81,12 @@ public sealed class RuleEditorDialog : Window
 
         Opened += (_, _) =>
         {
+            if (Screens.ScreenFromWindow(this) is { } screen)
+            {
+                double availableHeight = screen.WorkingArea.Height / screen.Scaling - 24;
+                if (availableHeight > 0)
+                    MaxHeight = Math.Min(MaxHeight, availableHeight);
+            }
             var h = TryGetPlatformHandle()?.Handle ?? nint.Zero;
             if (h != nint.Zero) _ignoredWindowHandles.Add(h);
         };
@@ -159,7 +166,9 @@ public sealed class RuleEditorDialog : Window
             Child = _warningText
         };
 
-        _fieldCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 34 };
+        _fieldCombo = UiControls.Accessible(
+            new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 34 },
+            I18n.Get("a11y.rule_target_field"));
         foreach (var opt in GetPlatformFieldOptions(_platform))
             _fieldCombo.Items.Add(opt);
         _fieldCombo.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(FieldOption.Label));
@@ -170,12 +179,12 @@ public sealed class RuleEditorDialog : Window
         _regexRadio = new RadioButton { Content = I18n.Get("pro.regular_expression_pro"), GroupName = "MatchMode" };
         UiControls.WithSemiTheme(_regexRadio, "ButtonRadioButton");
 
-        _patternBox = new TextBox
+        _patternBox = UiControls.Accessible(new TextBox
         {
             Watermark = I18n.Get("rules.e_g_wechat_exe_or_finance"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        };
+        }, I18n.Get("a11y.rule_match_value"));
         _patternBox.Classes.Add("clearButton");
 
         _checkWindowButton = UiControls.ActionButton(I18n.Get("rules.check_window"), UiIcons.Search);
@@ -188,17 +197,19 @@ public sealed class RuleEditorDialog : Window
             IsVisible = false
         };
 
-        _generatedUriBox = new TextBox
+        _generatedUriBox = UiControls.Accessible(new TextBox
         {
             IsReadOnly = true,
-            FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+            FontFamily = UiPalette.MonoFont,
             FontSize = 12,
             Background = UiPalette.SubtleSurfaceBg,
             Height = 34,
             CornerRadius = new CornerRadius(8)
-        };
+        }, I18n.Get("a11y.generated_rule_uri"));
 
-        _sequencePresetCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 34 };
+        _sequencePresetCombo = UiControls.Accessible(
+            new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 34 },
+            I18n.Get("a11y.rule_sequence_preset"));
         _sequencePresetCombo.Items.Add(I18n.Format(
             "settings.auto_type.default_global",
             _controller.Edition.DefaultSequence(_controller.Preferences)));
@@ -208,14 +219,14 @@ public sealed class RuleEditorDialog : Window
         _sequencePresetCombo.Items.Add(I18n.Get("pro.custom_keystroke_sequence_pro"));
         _sequencePresetCombo.SelectedIndex = 0;
 
-        _customSequenceBox = new TextBox
+        _customSequenceBox = UiControls.Accessible(new TextBox
         {
             Watermark = I18n.Get("rules.sample_custom_sequence"),
-            FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+            FontFamily = UiPalette.MonoFont,
             Height = 34,
             CornerRadius = new CornerRadius(8),
             IsVisible = false
-        };
+        }, I18n.Get("a11y.custom_sequence"));
 
         _validationErrorText = new TextBlock
         {
@@ -368,11 +379,18 @@ public sealed class RuleEditorDialog : Window
             Children = { cancelBtn, _saveButton }
         };
 
+        var bodyScroll = new ScrollViewer
+        {
+            Content = mainCard,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+        };
+
         Content = UiControls.WrapImmersiveDialogChrome(
             this,
             Title,
             I18n.Get("rules.bind_desktop_app_executable_or_window_title_prioritize"),
-            body: mainCard,
+            body: bodyScroll,
             footer: ruleFooter,
             onClose: () => Close(null));
 
@@ -444,7 +462,7 @@ public sealed class RuleEditorDialog : Window
         {
             string appPart = GetPrimaryIdentityLabel(inspected.Context, I18n.Get("rules.unknown"));
             string titlePart = string.IsNullOrEmpty(inspected.Context.WindowTitle) ? I18n.Get("quick_access.untitled_window") : inspected.Context.WindowTitle;
-            _detectedSummaryText.Text = $"{I18n.Get("rules.target")}: {appPart}  ·  {titlePart}";
+            _detectedSummaryText.Text = $"{I18n.Get("rules.target")}: {appPart} / {titlePart}";
         }
         else
         {
@@ -487,7 +505,7 @@ public sealed class RuleEditorDialog : Window
         _detectedContext = inspected.Context;
         string appPart = GetPrimaryIdentityLabel(inspected.Context, I18n.Get("rules.no_app_id"));
         string titlePart = string.IsNullOrEmpty(inspected.Context.WindowTitle) ? I18n.Get("rules.no_title") : inspected.Context.WindowTitle;
-        _detectedSummaryText.Text = $"{I18n.Get("rules.captured")}: {appPart}  ·  {titlePart}";
+        _detectedSummaryText.Text = $"{I18n.Get("rules.captured")}: {appPart} / {titlePart}";
 
         if (inspected.Context.IsBrowser)
         {

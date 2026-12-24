@@ -137,13 +137,13 @@ public sealed class EntryEditorDialog : Window
         if (existing == null && unlockedAccounts.Count > 1)
         {
             var accChoices = unlockedAccounts.Select(a => new AccountChoice(a.Id, $"{a.DisplayLabel}  ({a.Server})")).ToList();
-            _accountCombo = new ComboBox
+            _accountCombo = UiControls.Accessible(new ComboBox
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Height = 35,
                 ItemsSource = accChoices,
                 DisplayMemberBinding = new Avalonia.Data.Binding(nameof(AccountChoice.Label))
-            };
+            }, I18n.Get("a11y.select_account"));
             int accIdx = accChoices.FindIndex(a => string.Equals(a.Id, _targetAccountId, StringComparison.OrdinalIgnoreCase));
             _accountCombo.SelectedIndex = accIdx >= 0 ? accIdx : 0;
             _accountCombo.SelectionChanged += (_, _) =>
@@ -174,7 +174,7 @@ public sealed class EntryEditorDialog : Window
             height: 36,
             initialText: _workingCopy.Password);
 
-        var genToggleBtn = UiControls.ActionButton(I18n.Get("entry.generate"), UiIcons.Sparkles, padding: new Thickness(10, 6));
+        var genToggleBtn = UiControls.ActionButton(I18n.Get("entry.generate"), UiIcons.Shuffle, padding: new Thickness(10, 6));
 
         _lengthSlider = new Slider { Minimum = 8, Maximum = 48, Value = 20, Width = 220 };
         _lengthSlider.Classes.Add("ToolTip");
@@ -257,13 +257,13 @@ public sealed class EntryEditorDialog : Window
         passwordRow.Children.Add(_passwordBox);
         passwordRow.Children.Add(genToggleBtn);
 
-        _totpBox = UiControls.DisableImeAndBlockNonAscii(new TextBox
+        _totpBox = UiControls.DisableImeAndBlockNonAscii(UiControls.Accessible(new TextBox
         {
             Text = _workingCopy.Totp,
             Watermark = I18n.Get("entry.base32_secret_or_otpauth_totp_optional"),
             Height = 36,
             CornerRadius = new CornerRadius(8)
-        });
+        }, I18n.Get("a11y.totp_secret")));
         _totpBox.Classes.Add("clearButton");
 
         _rulesListPanel = new StackPanel { Spacing = 6 };
@@ -320,8 +320,8 @@ public sealed class EntryEditorDialog : Window
         _notesBox.Classes.Add("TextArea");
 
         _customFieldsListPanel = new StackPanel { Spacing = 6 };
-        _newFieldNameBox = new TextBox { Watermark = I18n.Get("vault.field_name_e_g_tenantid_pin"), Height = 34, CornerRadius = new CornerRadius(8) };
-        _newFieldValueBox = new TextBox { Watermark = I18n.Get("vault.field_value"), Height = 34, CornerRadius = new CornerRadius(8) };
+        _newFieldNameBox = UiControls.Accessible(new TextBox { Watermark = I18n.Get("vault.field_name_e_g_tenantid_pin"), Height = 34, CornerRadius = new CornerRadius(8) }, I18n.Get("a11y.custom_field_name"));
+        _newFieldValueBox = UiControls.Accessible(new TextBox { Watermark = I18n.Get("vault.field_value"), Height = 34, CornerRadius = new CornerRadius(8) }, I18n.Get("a11y.custom_field_value"));
         _newFieldHiddenCheck = new CheckBox { Content = I18n.Get("vault.hidden"), VerticalAlignment = VerticalAlignment.Center };
         _newFieldHiddenCheck.IsCheckedChanged += (_, _) =>
         {
@@ -705,7 +705,7 @@ public sealed class EntryEditorDialog : Window
         {
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,8,*,8,Auto") };
             row.Children.Add(UiControls.Pill(
-                $"{rule.Platform.ToSchemeHost()} · {rule.FieldDisplayName}",
+                $"{rule.Platform.ToSchemeHost()} / {rule.FieldDisplayName}",
                 UiPalette.BlueBg, UiPalette.BlueBorder, UiPalette.BlueText));
 
             var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
