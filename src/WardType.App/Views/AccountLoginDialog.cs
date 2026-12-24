@@ -76,7 +76,7 @@ public sealed class AccountLoginDialog : Window
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = UiPalette.CanvasBg;
+        Background = UiPalette.CardBg;
         Opened += (_, _) =>
         {
             if (Screens.ScreenFromWindow(this) is { } screen)
@@ -347,9 +347,10 @@ public sealed class AccountLoginDialog : Window
         footerGrid.Children.Add(_cancelBtn);
         footerGrid.Children.Add(_connectBtn);
 
-        var formCard = UiControls.Card(new StackPanel
+        var formContent = new StackPanel
         {
             Spacing = 12,
+            Margin = new Thickness(0, 0, 4, 0),
             Children =
             {
                 identityGrid,
@@ -386,7 +387,7 @@ public sealed class AccountLoginDialog : Window
                 _totpFieldsPanel,
                 _saveEncryptedCheck
             }
-        });
+        };
 
         var body = new Grid
         {
@@ -395,7 +396,7 @@ public sealed class AccountLoginDialog : Window
             {
                 new ScrollViewer
                 {
-                    Content = formCard,
+                    Content = formContent,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
                 },
@@ -619,7 +620,7 @@ public sealed class AccountProfileEditDialog : Window
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = UiPalette.CanvasBg;
+        Background = UiPalette.CardBg;
 
         var labelBox = new TextBox
         {
@@ -709,7 +710,7 @@ public sealed class AccountProfileEditDialog : Window
             Children = { cancelBtn, saveBtn }
         };
 
-        var body = UiControls.Card(new StackPanel
+        var body = new StackPanel
         {
             Spacing = 12,
             Children =
@@ -728,7 +729,7 @@ public sealed class AccountProfileEditDialog : Window
                 },
                 errorText
             }
-        });
+        };
 
         Content = UiControls.WrapImmersiveDialogChrome(
             this,

@@ -66,7 +66,7 @@ public sealed class PasswordGeneratorDialog : Window
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        Background = UiPalette.CanvasBg;
+        Background = UiPalette.CardBg;
 
         _outputBox = UiControls.Accessible(new TextBox
         {
@@ -239,7 +239,7 @@ public sealed class PasswordGeneratorDialog : Window
             this,
             Title,
             I18n.Get("generator.description"),
-            body: UiControls.Card(new StackPanel
+            body: new StackPanel
             {
                 Spacing = 12,
                 Children =
@@ -251,7 +251,7 @@ public sealed class PasswordGeneratorDialog : Window
                     _passphraseOptionsPanel,
                     _statusLabel
                 }
-            }),
+            },
             footer: genFooter);
 
         // Escape must work wherever focus sits: as a tunnel handler it also fires when a child

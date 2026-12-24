@@ -77,7 +77,7 @@ public sealed class RuleEditorDialog : Window
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = UiPalette.CanvasBg;
+        Background = UiPalette.CardBg;
 
         Opened += (_, _) =>
         {
@@ -354,9 +354,10 @@ public sealed class RuleEditorDialog : Window
             }
         };
 
-        var mainCard = UiControls.Card(new StackPanel
+        var formContent = new StackPanel
         {
             Spacing = 13,
+            Margin = new Thickness(0, 0, 4, 0),
             Children =
             {
                 _dragPad,
@@ -369,7 +370,7 @@ public sealed class RuleEditorDialog : Window
                 },
                 advanced
             }
-        });
+        };
 
         var ruleFooter = new StackPanel
         {
@@ -381,7 +382,7 @@ public sealed class RuleEditorDialog : Window
 
         var bodyScroll = new ScrollViewer
         {
-            Content = mainCard,
+            Content = formContent,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
         };

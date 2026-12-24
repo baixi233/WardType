@@ -1212,13 +1212,13 @@ public sealed partial class MainWindow
             heading: multipleProfiles
                 ? I18n.Format("accounts.sign_out_of", profile.GetDisplayLabel())
                 : I18n.Get("settings.sign_out_of_bitwarden"),
-            body: UiControls.Card(new TextBlock
+            body: new TextBlock
             {
                 Text = desc,
                 FontSize = 13,
                 Foreground = UiPalette.InkSecondary,
                 TextWrapping = TextWrapping.Wrap
-            }),
+            },
             confirmText: I18n.Get("settings.sign_out"));
 
         if (confirmed)
@@ -1233,7 +1233,7 @@ public sealed partial class MainWindow
         bool confirmed = await ConfirmActionAsync(
             windowTitle: I18n.Get("accounts.remove_vault"),
             heading: I18n.Format("accounts.remove", profile.GetDisplayLabel()),
-            body: UiControls.Card(new TextBlock
+            body: new TextBlock
             {
                 Text = I18n.Format(
                     "accounts.remove_vault_signs_out_account_deletes_its_isolated",
@@ -1242,7 +1242,7 @@ public sealed partial class MainWindow
                 FontSize = 13,
                 Foreground = UiPalette.InkSecondary,
                 TextWrapping = TextWrapping.Wrap
-            }),
+            },
             confirmText: I18n.Get("accounts.confirm_remove_vault"));
 
         if (confirmed)
@@ -1264,7 +1264,7 @@ public sealed partial class MainWindow
         bool confirmed = await ConfirmActionAsync(
             windowTitle: I18n.Get("settings.confirm_app_reset"),
             heading: I18n.Get("settings.reset_wardtype_to_defaults"),
-            body: UiControls.Card(new StackPanel
+            body: new StackPanel
             {
                 Spacing = 12,
                 Children =
@@ -1278,7 +1278,7 @@ public sealed partial class MainWindow
                     },
                     deleteCoreCheck
                 }
-            }),
+            },
             confirmText: I18n.Get("settings.reset_app"),
             width: 480);
 

@@ -29,7 +29,7 @@ public sealed class ThirdPartyNoticesDialog : Window
         CanResize = true;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
-        Background = UiPalette.CanvasBg;
+        Background = UiPalette.CardBg;
 
         var notices = new SelectableTextBlock
         {
@@ -50,7 +50,8 @@ public sealed class ThirdPartyNoticesDialog : Window
             this,
             Title,
             null,
-            body: UiControls.Card(scroller, padding: new Thickness(0)));
+            body: scroller,
+            bodyPadding: new Thickness(0));
 
         KeyDown += (_, e) =>
         {
