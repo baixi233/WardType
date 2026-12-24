@@ -246,6 +246,7 @@ public sealed partial class MainWindow
         if (!_controller.IsUnlocked)
         {
             _inspectedDetails = null;
+            _inspectorLoadError = null;
             RenderInspectorPane();
             return;
         }
@@ -254,11 +255,13 @@ public sealed partial class MainWindow
         if (summary == null)
         {
             _inspectedDetails = null;
+            _inspectorLoadError = null;
             RenderInspectorPane();
             return;
         }
 
         _inspectorPasswordVisible = false;
+        _inspectorLoadError = null;
         long targetVersion = _controller.VaultDataVersion;
         var details = await _controller.LoadLoginDetailsAsync(summary.AccountId, summary.Id, countsAsActivity);
         if ((_entriesListBox.SelectedItem as LoginSummary)?.CompositeKey != summary.CompositeKey)
@@ -267,6 +270,7 @@ public sealed partial class MainWindow
         if (details != null)
         {
             _inspectedDetails = details;
+            _inspectorLoadError = null;
             _inspectedDataVersion = targetVersion;
             RenderInspectorPane();
         }
@@ -274,6 +278,9 @@ public sealed partial class MainWindow
         {
             _inspectedDetails = null;
             _inspectedDataVersion = -1;
+            _inspectorLoadError = string.IsNullOrWhiteSpace(_controller.LastStatusMessage)
+                ? I18n.Get("vault.failed_to_load_entry")
+                : _controller.LastStatusMessage;
             RenderInspectorPane();
             if (!string.IsNullOrWhiteSpace(_controller.LastStatusMessage))
                 ShowTransientFooterNotice(_controller.LastStatusMessage, isError: true);
@@ -298,6 +305,47 @@ public sealed partial class MainWindow
 
         if (_inspectedDetails == null)
         {
+            if (_inspectorLoadError != null)
+            {
+                var retryBtn = UiControls.ActionButton(I18n.Get("common.retry"), UiIcons.Refresh, primary: true, padding: new Thickness(14, 7));
+                retryBtn.HorizontalAlignment = HorizontalAlignment.Center;
+                retryBtn.Click += async (_, _) => await LoadSelectedEntryIntoInspectorAsync();
+
+                _inspectorHost.Children.Add(new Border
+                {
+                    Padding = new Thickness(36),
+                    Child = new StackPanel
+                    {
+                        MaxWidth = 420,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Spacing = 12,
+                        Children =
+                        {
+                            UiIcons.Create(UiIcons.Error, 34, UiPalette.DangerText),
+                            new TextBlock
+                            {
+                                Text = I18n.Get("vault.failed_to_load_entry"),
+                                FontSize = 16,
+                                FontWeight = FontWeight.SemiBold,
+                                Foreground = UiPalette.InkPrimary,
+                                HorizontalAlignment = HorizontalAlignment.Center
+                            },
+                            new TextBlock
+                            {
+                                Text = _inspectorLoadError,
+                                FontSize = 13,
+                                Foreground = UiPalette.InkMuted,
+                                TextAlignment = TextAlignment.Center,
+                                TextWrapping = TextWrapping.Wrap
+                            },
+                            retryBtn
+                        }
+                    }
+                });
+                return;
+            }
+
             _inspectorHost.Children.Add(new Border
             {
                 Padding = new Thickness(36),
@@ -425,20 +473,22 @@ public sealed partial class MainWindow
             copyUserBtn));
 
         // Password row
-        var pwdValueLabel = new TextBlock
+        var pwdValueLabel = new SelectableTextBlock
         {
             Text = string.IsNullOrEmpty(d.Password) ? I18n.Get("vault.not_set") : (_inspectorPasswordVisible ? d.Password : "••••••••••••••••"),
-            FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+            FontFamily = UiPalette.MonoFont,
             FontSize = 14,
             Foreground = UiPalette.InkPrimary,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
+        ToolTip.SetTip(pwdValueLabel, _inspectorPasswordVisible && !string.IsNullOrEmpty(d.Password) ? d.Password : null);
         var togglePwdBtn = UiControls.ActionButton(_inspectorPasswordVisible ? I18n.Get("vault.hide") : I18n.Get("vault.show"), UiIcons.Eye, padding: new Thickness(10, 5));
         togglePwdBtn.IsEnabled = !string.IsNullOrEmpty(d.Password);
         togglePwdBtn.Click += (_, _) =>
         {
             _inspectorPasswordVisible = !_inspectorPasswordVisible;
             pwdValueLabel.Text = _inspectorPasswordVisible ? d.Password : "••••••••••••••••";
+            ToolTip.SetTip(pwdValueLabel, _inspectorPasswordVisible && !string.IsNullOrEmpty(d.Password) ? d.Password : null);
             togglePwdBtn.Content = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -475,7 +525,7 @@ public sealed partial class MainWindow
                 _liveTotpCodeText = new TextBlock
                 {
                     Text = "--- ---",
-                    FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+                    FontFamily = UiPalette.MonoFont,
                     FontSize = 18,
                     FontWeight = FontWeight.Bold,
                     Foreground = UiPalette.Accent,
@@ -579,6 +629,22 @@ public sealed partial class MainWindow
                 var rmBtn = UiControls.ActionButton(I18n.Get("vault.remove"), danger: true, padding: new Thickness(10, 4));
                 rmBtn.Click += async (_, _) =>
                 {
+                    bool confirmed = await ConfirmActionAsync(
+                        windowTitle: I18n.Get("vault.confirm_remove_rule"),
+                        heading: I18n.Get("vault.confirm_remove_rule"),
+                        body: new TextBlock
+                        {
+                            Text = I18n.Format("vault.confirm_remove_rule_message", rule.Value),
+                            FontSize = 13,
+                            Foreground = UiPalette.InkSecondary,
+                            TextWrapping = TextWrapping.Wrap
+                        },
+                        confirmText: I18n.Get("vault.remove"),
+                        danger: true,
+                        confirmIcon: UiIcons.Trash,
+                        width: 420);
+                    if (!confirmed) return;
+
                     var updated = await _controller.MutateDesktopRulesAsync(
                         d.AccountId,
                         d.Id!,
@@ -706,7 +772,7 @@ public sealed partial class MainWindow
             {
                 bool isHidden = cf.Type == 1;
                 bool fieldRevealed = !isHidden;
-                var valText = new TextBlock
+                var valText = new SelectableTextBlock
                 {
                     Text = isHidden ? "••••••••••••" : cf.Value,
                     FontSize = 13.5,
@@ -714,7 +780,8 @@ public sealed partial class MainWindow
                     TextTrimming = TextTrimming.CharacterEllipsis
                 };
                 if (isHidden)
-                    valText.FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace");
+                    valText.FontFamily = UiPalette.MonoFont;
+                ToolTip.SetTip(valText, !isHidden && !string.IsNullOrEmpty(cf.Value) ? cf.Value : null);
 
                 var copyFieldBtn = UiControls.ActionButton(I18n.Get("vault.copy"), UiIcons.Copy, padding: new Thickness(10, 4));
                 copyFieldBtn.IsEnabled = !string.IsNullOrEmpty(cf.Value);
@@ -732,6 +799,7 @@ public sealed partial class MainWindow
                     {
                         fieldRevealed = !fieldRevealed;
                         valText.Text = fieldRevealed ? cf.Value : "••••••••••••";
+                        ToolTip.SetTip(valText, fieldRevealed && !string.IsNullOrEmpty(cf.Value) ? cf.Value : null);
                         revFieldBtn.Content = new StackPanel
                         {
                             Orientation = Orientation.Horizontal,
@@ -1295,6 +1363,7 @@ public sealed partial class MainWindow
     {
         _quickRuleOutline.Clear();
         _inspectedDetails = null;
+        _inspectorLoadError = null;
         _inspectedDataVersion = -1;
         _inspectorPasswordVisible = false;
         if (_activeSensitiveDialog?.IsVisible == true)

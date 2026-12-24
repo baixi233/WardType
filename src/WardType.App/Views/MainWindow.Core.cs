@@ -31,7 +31,7 @@ public sealed partial class MainWindow
 
     private static Control BuildFieldDisplayRow(string label, string value, bool monospace, params Button[] actions)
     {
-        var valText = new TextBlock
+        var valText = new SelectableTextBlock
         {
             Text = value,
             FontSize = 14,
@@ -39,7 +39,8 @@ public sealed partial class MainWindow
             TextTrimming = TextTrimming.CharacterEllipsis
         };
         if (monospace)
-            valText.FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace");
+            valText.FontFamily = UiPalette.MonoFont;
+        ToolTip.SetTip(valText, string.IsNullOrEmpty(value) ? null : value);
         return BuildCustomFieldRow(label, valText, actions);
     }
 
@@ -178,7 +179,9 @@ public sealed partial class MainWindow
             }
         };
 
-        _installedCoresCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 36 };
+        _installedCoresCombo = UiControls.Accessible(
+            new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 36 },
+            I18n.Get("a11y.installed_cli_version"));
         _switchCoreBtn = UiControls.ActionButton(I18n.Get("cli.activate_selected_version"));
         _switchCoreBtn.Click += async (_, _) =>
         {
@@ -224,7 +227,9 @@ public sealed partial class MainWindow
 
         var coreMirrorStrip = BuildGitHubMirrorChannelStrip(out _coreMirrorStatusText);
 
-        _remoteReleasesCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 36 };
+        _remoteReleasesCombo = UiControls.Accessible(
+            new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 36 },
+            I18n.Get("a11y.available_cli_release"));
         _fetchReleasesBtn = UiControls.ActionButton(
             I18n.Get("cli.find_available_versions"),
             UiIcons.Download, primary: true);

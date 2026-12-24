@@ -188,7 +188,7 @@ public sealed partial class MainWindow
         navAboutBadge = UiControls.SemiTag(string.Empty, "Green", 10);
         navAboutBadge.IsVisible = false;
         navAbout = CreateRailNavButton(I18n.Get("updates.about_and_updates"), UiIcons.Info, () => SwitchPage(4), out navAboutLabel, navAboutBadge);
-        navGenerator = CreateRailNavButton(I18n.Get("generator.password_generator"), UiIcons.Sparkles, () => OpenPasswordGenerator(), out navGeneratorLabel);
+        navGenerator = CreateRailNavButton(I18n.Get("generator.password_generator"), UiIcons.Shuffle, () => OpenPasswordGenerator(), out navGeneratorLabel);
 
         bottomTitle = new TextBlock { Text = I18n.Get("navigation.global_auto_type"), FontSize = 11, Foreground = UiPalette.RailTextMuted };
         hotkeyLabel = new TextBlock

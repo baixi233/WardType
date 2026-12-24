@@ -452,7 +452,7 @@ public sealed partial class MainWindow
                     Text = isRecordingThis
                         ? I18n.Get("shortcuts.press_keys_esc_to_cancel")
                         : label,
-                    FontFamily = isRecordingThis ? FontFamily.Default : new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+                    FontFamily = isRecordingThis ? FontFamily.Default : UiPalette.MonoFont,
                     FontWeight = FontWeight.SemiBold,
                     FontSize = 12.5,
                     Foreground = isRecordingThis ? UiPalette.Accent : (conflict ? UiPalette.DangerText : UiPalette.InkPrimary),

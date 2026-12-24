@@ -90,11 +90,14 @@ public sealed partial class MainWindow
         };
         var verTag = UiControls.SemiTag($"v{currentVer}", "Blue", 11.5);
         verTag.Margin = new Thickness(0, 0, 6, 0);
-        var ridTag = UiControls.SemiTag($"{rid} · {distLabel}", "Grey", 11.5);
+        var ridTag = UiControls.SemiTag(rid, "Grey", 11.5);
         ridTag.Margin = new Thickness(0, 0, 6, 0);
+        var distTag = UiControls.SemiTag(distLabel, "Grey", 11.5);
+        distTag.Margin = new Thickness(0, 0, 6, 0);
         var licTag = UiControls.SemiTag(_controller.Edition.LicenseLabel, "Grey", 11.5);
         versionTags.Children.Add(verTag);
         versionTags.Children.Add(ridTag);
+        versionTags.Children.Add(distTag);
         versionTags.Children.Add(licTag);
 
         var brandHeader = new Grid
@@ -271,7 +274,9 @@ public sealed partial class MainWindow
         });
 
         // 3. Changelog Card
-        _changelogVersionCombo = new ComboBox { MinWidth = 210, Height = 34 };
+        _changelogVersionCombo = UiControls.Accessible(
+            new ComboBox { MinWidth = 210, Height = 34 },
+            I18n.Get("a11y.changelog_version"));
         _changelogVersionCombo.SelectionChanged += (_, _) =>
         {
             if (_suppressChangelogComboEvent) return;

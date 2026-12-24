@@ -276,7 +276,7 @@ public sealed partial class MainWindow
                     new TextBlock
                     {
                         Text = I18n.Format("settings.language_packs.locales_folder", _controller.LocalesDirectory),
-                        FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+                        FontFamily = UiPalette.MonoFont,
                         FontSize = 11.5,
                         Foreground = UiPalette.InkMuted,
                         Margin = new Thickness(0, 3, 0, 0),
@@ -330,7 +330,9 @@ public sealed partial class MainWindow
             RefreshSettingsControls();
         };
 
-        _autoLockCombo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 };
+        _autoLockCombo = UiControls.Accessible(
+            new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Height = 35 },
+            I18n.Get("a11y.auto_lock_policy"));
         _autoLockCombo.Items.Add(I18n.Get("security.auto_lock.after_1_minute_of_inactivity"));
         _autoLockCombo.Items.Add(I18n.Get("security.auto_lock.after_5_minutes_of_inactivity"));
         _autoLockCombo.Items.Add(I18n.Get("security.auto_lock.after_15_minutes_inactivity_recommended"));
@@ -568,7 +570,7 @@ public sealed partial class MainWindow
         _defaultSequenceBox = UiControls.Accessible(new TextBox
         {
             Watermark = AutoTypeSequence.DefaultSequence,
-            FontFamily = new FontFamily("Consolas, Cascadia Mono, Menlo, monospace"),
+            FontFamily = UiPalette.MonoFont,
             Height = 36,
             CornerRadius = new CornerRadius(8)
         }, I18n.Get("a11y.default_fill_sequence"));
@@ -590,7 +592,9 @@ public sealed partial class MainWindow
                 ? I18n.Get("settings.enabled_quick_access_auto_hides_when_unfocused")
                 : I18n.Get("settings.auto_type.hide_on_blur_disabled"));
         };
-        _defaultFillPresetCombo = UiControls.CreateFillPresetCombo();
+        _defaultFillPresetCombo = UiControls.Accessible(
+            UiControls.CreateFillPresetCombo(),
+            I18n.Get("a11y.default_fill_mode"));
         _defaultFillPresetCombo.Height = 36;
         _defaultFillPresetCombo.HorizontalAlignment = HorizontalAlignment.Stretch;
         _defaultFillPresetCombo.SelectionChanged += (_, _) =>
@@ -1074,7 +1078,7 @@ public sealed partial class MainWindow
             }
 
             string detailLine = loadedCred != null
-                ? $"{profile.Server}  ·  {loadedCred.DisplayIdentity}"
+                ? $"{profile.Server} ({loadedCred.DisplayIdentity})"
                 : profile.Server;
 
             var infoCol = new StackPanel

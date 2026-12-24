@@ -82,6 +82,9 @@ public sealed partial class MainWindow : Window
     private readonly RadioButton _themeSystemRadio;
     private bool _suppressQuickThemeEvent;
     private readonly PathIcon _winMaxIcon;
+    private readonly Button _winMinBtn;
+    private readonly Button _winMaxBtn;
+    private readonly Button _winCloseBtn;
     private readonly Border _footerStatusDot;
     private readonly TextBlock _footerStatusText;
     private readonly DispatcherTimer _footerToastTimer;
@@ -117,6 +120,7 @@ public sealed partial class MainWindow : Window
 
     // Live Inspector State
     private LoginDetails? _inspectedDetails;
+    private string? _inspectorLoadError;
     private long _inspectedDataVersion = -1;
     private bool _inspectorPasswordVisible;
     private TextBlock? _loadingStatusSubtitle;
@@ -290,6 +294,12 @@ public sealed partial class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
+        ToolTip.SetTip(_footerStatusText, _steadyFooterStatus);
+        _footerStatusText.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty)
+                ToolTip.SetTip(_footerStatusText, _footerStatusText.Text);
+        };
 
         _footerToastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
         _footerToastTimer.Tick += (_, _) =>
@@ -347,22 +357,23 @@ public sealed partial class MainWindow : Window
             return b;
         }
 
-        var winMinBtn = CreateCaptionButton(UiIcons.Create(UiIcons.WinMin, 12));
-        winMinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        _winMinBtn = CreateCaptionButton(UiIcons.Create(UiIcons.WinMin, 12));
+        _winMinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
 
         _winMaxIcon = UiIcons.Create(UiIcons.WinMax, 11.5);
-        var winMaxBtn = CreateCaptionButton(_winMaxIcon);
-        winMaxBtn.Click += (_, _) =>
+        _winMaxBtn = CreateCaptionButton(_winMaxIcon);
+        _winMaxBtn.Click += (_, _) =>
             WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
-        var winCloseBtn = CreateCaptionButton(UiIcons.Create(UiIcons.WinClose, 12), danger: true);
-        winCloseBtn.Click += (_, _) => Close();
+        _winCloseBtn = CreateCaptionButton(UiIcons.Create(UiIcons.WinClose, 12), danger: true);
+        _winCloseBtn.Click += (_, _) => Close();
+        SyncCaptionButtonLabels();
 
         var captionButtons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             IsVisible = !OperatingSystem.IsMacOS(),
-            Children = { winMinBtn, winMaxBtn, winCloseBtn }
+            Children = { _winMinBtn, _winMaxBtn, _winCloseBtn }
         };
 
         static RadioButton CreateThemeModeRadio(string iconData, string tip, string mode)
@@ -377,6 +388,7 @@ public sealed partial class MainWindow : Window
             };
             UiControls.WithSemiTheme(rb, "ButtonRadioButton");
             rb.Classes.Add("Small");
+            UiControls.Accessible(rb, tip);
             ToolTip.SetTip(rb, tip);
             rb.Tag = mode;
             return rb;
@@ -498,6 +510,7 @@ public sealed partial class MainWindow : Window
             {
                 bool isMax = WindowState == WindowState.Maximized;
                 _winMaxIcon.Data = StreamGeometry.Parse(isMax ? UiIcons.WinRestore : UiIcons.WinMax);
+                SyncCaptionButtonLabels();
                 Padding = isMax && !OperatingSystem.IsMacOS() ? OffScreenMargin : new Thickness(0);
             }
         };
@@ -562,6 +575,22 @@ public sealed partial class MainWindow : Window
         SyncQuickThemeRadios();
         SwitchPage(0);
         OnControllerStateChanged();
+    }
+
+    private void SyncCaptionButtonLabels()
+    {
+        string minLabel = I18n.Get("a11y.minimize_window");
+        string maxLabel = WindowState == WindowState.Maximized
+            ? I18n.Get("a11y.restore_window")
+            : I18n.Get("a11y.maximize_window");
+        string closeLabel = I18n.Get("a11y.close_window");
+
+        UiControls.Accessible(_winMinBtn, minLabel);
+        ToolTip.SetTip(_winMinBtn, minLabel);
+        UiControls.Accessible(_winMaxBtn, maxLabel);
+        ToolTip.SetTip(_winMaxBtn, maxLabel);
+        UiControls.Accessible(_winCloseBtn, closeLabel);
+        ToolTip.SetTip(_winCloseBtn, closeLabel);
     }
 
     private void OnControllerStatusMessage(string msg)
@@ -748,9 +777,15 @@ public sealed partial class MainWindow : Window
 
         // 1. Update Navigation Rail & Quick Theme Switcher ToolTips
         _railBrandTagline.Text = I18n.Get("navigation.brand_tagline");
-        ToolTip.SetTip(_themeLightRadio, I18n.Get("settings.light_theme"));
-        ToolTip.SetTip(_themeDarkRadio, I18n.Get("settings.dark_theme"));
-        ToolTip.SetTip(_themeSystemRadio, I18n.Get("settings.follow_system"));
+        SyncCaptionButtonLabels();
+        static void SetNamedTip(Control control, string label)
+        {
+            UiControls.Accessible(control, label);
+            ToolTip.SetTip(control, label);
+        }
+        SetNamedTip(_themeLightRadio, I18n.Get("settings.light_theme"));
+        SetNamedTip(_themeDarkRadio, I18n.Get("settings.dark_theme"));
+        SetNamedTip(_themeSystemRadio, I18n.Get("settings.follow_system"));
         _navVaultLabel.Text = I18n.Get("navigation.vault");
         _navCoreLabel.Text = I18n.Get("navigation.core_cli");
         _navShortcutsLabel.Text = I18n.Get("shortcuts.shortcuts");
