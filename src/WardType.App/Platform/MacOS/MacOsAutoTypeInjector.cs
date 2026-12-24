@@ -63,6 +63,8 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
 
         public bool IsConfirmKeyDown() => MacOsAutoTypeInjector.IsConfirmKeyDown();
 
+        public bool IsMouseButtonDown() => AreMouseButtonsDown();
+
         public Task AfterHotkeyReleaseAsync(CapturedWindowTarget target, CancellationToken token)
         {
             if (IsConfirmKeyDown())
@@ -169,9 +171,7 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
             if (IsKeyDown(MacKeyCodeMapper.KeyEscape))
                 throw new AutoTypeException(I18n.Get("macos.auto_type.esc_pressed_autofill_aborted"));
 
-            if (MacOsInterop.CGEventSourceButtonState(MacOsInterop.kCGEventSourceStateHIDSystemState, MacOsInterop.kCGMouseButtonLeft) ||
-                MacOsInterop.CGEventSourceButtonState(MacOsInterop.kCGEventSourceStateHIDSystemState, MacOsInterop.kCGMouseButtonRight) ||
-                MacOsInterop.CGEventSourceButtonState(MacOsInterop.kCGEventSourceStateHIDSystemState, MacOsInterop.kCGMouseButtonCenter))
+            if (AreMouseButtonsDown())
             {
                 throw new AutoTypeException(I18n.Get("macos.auto_type.mouse_click_detected_autofill_aborted_safely"));
             }
@@ -224,6 +224,11 @@ public sealed class MacOsAutoTypeInjector : IAutoTypeInjector
 
     private static bool AreModifiersDown() =>
         (MacOsInterop.CGEventSourceFlagsState(MacOsInterop.kCGEventSourceStateHIDSystemState) & AnyModifierMask) != 0;
+
+    private static bool AreMouseButtonsDown() =>
+        MacOsInterop.CGEventSourceButtonState(MacOsInterop.kCGEventSourceStateHIDSystemState, MacOsInterop.kCGMouseButtonLeft) ||
+        MacOsInterop.CGEventSourceButtonState(MacOsInterop.kCGEventSourceStateHIDSystemState, MacOsInterop.kCGMouseButtonRight) ||
+        MacOsInterop.CGEventSourceButtonState(MacOsInterop.kCGEventSourceStateHIDSystemState, MacOsInterop.kCGMouseButtonCenter);
 
     private static bool IsKeyDown(ushort macKeyCode) =>
         MacOsInterop.CGEventSourceKeyState(MacOsInterop.kCGEventSourceStateHIDSystemState, macKeyCode);

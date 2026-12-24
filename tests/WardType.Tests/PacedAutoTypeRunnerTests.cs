@@ -122,6 +122,41 @@ public sealed class PacedAutoTypeRunnerTests
     }
 
     [Fact]
+    public async Task Mouse_Button_Down_At_Start_Waits_For_Release_Before_Typing()
+    {
+        var io = new RecordingIo { MouseDownChecksRemaining = 3 };
+        await PacedAutoTypeRunner.RunAsync(
+            CreateTarget(),
+            new AutoTypeStep[] { new TextAutoTypeStep("user", IsSensitive: false) },
+            new AutoTypeExecutionOptions(AbortOnUserInput: true),
+            io,
+            CancellationToken.None);
+
+        // Wait loop: initial sample (true), poll 1 (true), poll 2 (true), poll 3 (false) + step 0 verify = 4.
+        Assert.Contains("text:user", io.Log);
+        Assert.Equal(4, io.VerifyCalls);
+    }
+
+    [Fact]
+    public async Task Held_Mouse_Button_At_Start_Still_Aborts_Before_Typing()
+    {
+        var io = new RecordingIo { MouseDown = true };
+        int started = 0;
+        var exception = await Assert.ThrowsAsync<AutoTypeException>(() =>
+            PacedAutoTypeRunner.RunAsync(
+                CreateTarget(),
+                new AutoTypeStep[] { new TextAutoTypeStep("secret", IsSensitive: true) },
+                new AutoTypeExecutionOptions(AbortOnUserInput: true, OnTypingStarted: () => started++),
+                io,
+                CancellationToken.None));
+
+        Assert.Equal("mouse button down", exception.Message);
+        Assert.Equal(PacedAutoTypeRunner.HotkeyReleasePollCount, io.VerifyCalls);
+        Assert.Equal(0, started);
+        Assert.DoesNotContain("text:secret", io.Log);
+    }
+
+    [Fact]
     public async Task Leading_Delay_Does_Not_Report_Typing_Started_Before_Input_Begins()
     {
         var io = new RecordingIo();
@@ -173,6 +208,8 @@ public sealed class PacedAutoTypeRunnerTests
         public List<string> Log { get; } = new();
         public List<nint> VerifyExpectations { get; } = new();
         public bool ModifiersDown { get; init; }
+        public bool MouseDown { get; init; }
+        public int MouseDownChecksRemaining { get; set; }
         public nint LiveFocus { get; init; }
         public Queue<nint>? LiveFocusSequence { get; init; }
         public int AbortOnGuardCall { get; init; } = -1;
@@ -200,10 +237,20 @@ public sealed class PacedAutoTypeRunnerTests
 
         public bool IsConfirmKeyDown() => false;
 
+        public bool IsMouseButtonDown()
+        {
+            if (MouseDown) return true;
+            if (MouseDownChecksRemaining <= 0) return false;
+            MouseDownChecksRemaining--;
+            return true;
+        }
+
         public void GuardUserInterruption(bool enabled, bool allowShift = false)
         {
             GuardCalls++;
             Log.Add(allowShift ? "guard:shift" : "guard");
+            if (enabled && IsMouseButtonDown())
+                throw new AutoTypeException("mouse button down");
             if (AbortOnGuardCall >= 0 && GuardCalls >= AbortOnGuardCall)
                 throw new AutoTypeException("user interrupted");
         }

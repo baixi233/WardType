@@ -61,6 +61,8 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
 
     bool IAutoTypeStepIo.IsConfirmKeyDown() => IsKeyDown(VK_RETURN);
 
+    bool IAutoTypeStepIo.IsMouseButtonDown() => AreMouseButtonsDown();
+
     Task IAutoTypeStepIo.AfterHotkeyReleaseAsync(CapturedWindowTarget target, CancellationToken token)
     {
         if (IsKeyDown(VK_RETURN))
@@ -226,7 +228,7 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
         if (IsKeyDown(VK_ESCAPE))
             throw new AutoTypeException(I18n.Get("auto_type.esc_pressed"));
 
-        if (IsKeyDown(VK_LBUTTON) || IsKeyDown(VK_RBUTTON) || IsKeyDown(VK_MBUTTON))
+        if (AreMouseButtonsDown())
             throw new AutoTypeException(I18n.Get("auto_type.mouse_click_detected"));
 
         if (IsKeyDown(VK_CONTROL) || IsKeyDown(VK_MENU) || IsKeyDown(VK_LWIN) || IsKeyDown(VK_RWIN) ||
@@ -238,6 +240,9 @@ public sealed class Win32AutoTypeInjector : IAutoTypeInjector, IAutoTypeStepIo
 
     private static bool AreModifiersDown() =>
         IsKeyDown(VK_SHIFT) || IsKeyDown(VK_CONTROL) || IsKeyDown(VK_MENU) || IsKeyDown(VK_LWIN) || IsKeyDown(VK_RWIN);
+
+    private static bool AreMouseButtonsDown() =>
+        IsKeyDown(VK_LBUTTON) || IsKeyDown(VK_RBUTTON) || IsKeyDown(VK_MBUTTON);
 
     private static bool IsKeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 

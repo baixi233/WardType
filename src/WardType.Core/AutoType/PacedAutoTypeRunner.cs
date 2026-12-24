@@ -20,6 +20,8 @@ public interface IAutoTypeStepIo
 
     bool IsConfirmKeyDown();
 
+    bool IsMouseButtonDown();
+
     /// <summary>Aborts when the user presses Esc, forbidden modifiers, Back/Delete or clicks the mouse.</summary>
     void GuardUserInterruption(bool enabled, bool allowShift = false);
 
@@ -52,11 +54,15 @@ public static class PacedAutoTypeRunner
         IAutoTypeStepIo io,
         CancellationToken token)
     {
+        // Double-clicking a picker item fires on the second press while the mouse button is still down.
+        bool waitForMouseRelease = io.IsMouseButtonDown();
         for (int i = 0; i < HotkeyReleasePollCount; i++)
         {
             token.ThrowIfCancellationRequested();
             io.VerifyTarget(target, expectedControlFocus: nint.Zero);
-            if (!io.AreHotkeyModifiersDown() && !io.IsConfirmKeyDown())
+            if (waitForMouseRelease && !io.IsMouseButtonDown())
+                waitForMouseRelease = false;
+            if (!io.AreHotkeyModifiersDown() && !io.IsConfirmKeyDown() && !waitForMouseRelease)
                 break;
             await Task.Delay(DelaySliceMs, token);
         }
